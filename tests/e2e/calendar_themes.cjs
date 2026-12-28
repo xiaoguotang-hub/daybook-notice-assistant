@@ -1,0 +1,231 @@
+// Run with node tests/e2e/calendar_themes.cjs (Playwright and Edge/Chromium).
+// All requests are intercepted. No live account, database or network is used.
+"use strict";
+const {chromium}=require("playwright");
+const assert=require("node:assert/strict");
+const path=require("node:path");
+const web=path.resolve(__dirname,"../../notice_app/web");
+const today="2032-02-29";
+const tasks=Array.from({length:13},(_,i)=>({
+  id:"row"+i,category:"work",title:(i===0?"<b>未定时</b>":"设计报告 "+i)+"很长的标题".repeat(4),
+  user_status:i===12?"done":"open",display_status:"event",starred:i===1,
+  action:"检查实验数据",steps:[],evidence:[],uncertainties:[],review_reasons:[],event_start:{at:i===0?today:today+"T"+String(i-1).padStart(2,"0")+":00:00+08:00",precision:i===0?"date":"datetime"},
+}));
+// Two visible segments in the same month and one open event still count as one open task.
+tasks[2].plan={segments:[
+  {at:"2032-02-01T11:00:00+08:00",result:"complete"},
+  {at:"2032-02-02T11:00:00+08:00",result:"complete"},
+]};
+tasks.push({...tasks[1],id:"tomorrow",title:"下个月的任务",starred:false,event_start:{at:"2032-03-01T19:00:00+08:00",precision:"datetime"}});
+tasks.push({...tasks[2],id:"undated",title:"待定任务",event_start:null,plan:null});
+const capacity=Array.from({length:8},(_,i)=>({
+  date:i?"2032-03-0"+i:today,weekday_label:"周"+"日一二三四五六日"[i],
+  used_minutes:i*59,pending_minutes:i*59,budget_minutes:480,level:i%4,weather:"小雨",items:[]
+}));
+const state={ok:true,tasks,runtime:{},settings:{},sources:[],category_rules:[["work","作业与文稿"]],capacity,wechat:{},reminders:{inbox:[]}};
+async function run() {
+  const browser=await chromium.launch({headless:true,channel:process.env.BROWSER_CHANNEL||"msedge"});
+  try {
+    const page=await browser.newPage({locale:"zh-CN",timezoneId:"Asia/Shanghai",reducedMotion:"reduce"});
+    const errors=[],writes=[];
+    page.on("pageerror",e=>errors.push(e.message));
+    page.on("console",m=>{if(m.type()==="error")errors.push(m.text().slice(0,160))});
+    page.setDefaultTimeout(3500);
+    await page.clock.setFixedTime(new Date(today+"T08:00:00+08:00"));
+    await page.route("**/*",r=>{
+      const u=new URL(r.request().url()).pathname;
+      if(u==="/api/planner/context")
+        return r.fulfill({json:{ok:true,horizon:{start:today,end:"2032-03-07"},tasks:[],fixed:[],missing:[]}});
+      if(u==="/api/planner/preview" && r.request().method()==="POST")
+        return r.fulfill({json:{ok:false,error:"离线试算"}}); // Preview never adopts a plan.
+      if(r.request().method()!=="GET"){writes.push(u);return r.abort()}
+      if(u.startsWith("/api/"))return r.fulfill({json:u==="/api/state"?state:{ok:true,backups:[]}});
+      return r.fulfill({path:path.join(web,u==="/"?"index.html":path.basename(u)),
+        headers:{"Content-Security-Policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
+    });
+    const click=s=>page.locator(s).first().click();
+    const esc=()=>page.keyboard.press("Escape");
+    const visible=s=>page.locator(s).first().waitFor({state:"visible"});
+    const choose=async name=>{
+      await click("#open-settings");
+      assert.equal(await page.locator("[data-theme-choice]").count(),4);
+      await click('[data-theme-choice="'+name+'"]');
+      assert.equal(await page.locator('[data-theme-choice][aria-pressed=true]').getAttribute("data-theme-choice"),name);
+      await esc();
+      await visible("#db-home > .home-"+name);
+      assert.equal(await page.locator("#db-home > *").count(),1);
+    };
+    await page.goto("http://127.0.0.1:8765/");
+    async function checkPage(button, panel) {
+      await visible("#"+panel);
+      assert.equal(await page.locator(".db-nav [aria-current=page]").getAttribute("id"),button);
+      assert.deepEqual(await page.locator("#main > :visible").evaluateAll(nodes=>nodes.map(n=>n.id)),[panel]);
+    }
+    await checkPage("db-overview","db-work");
+    assert.deepEqual(await page.locator(".db-nav button").evaluateAll(nodes=>nodes.map(n=>n.id)),
+      ["db-overview","desk-month","desk-list","open-planner"]);
+    await visible("#db-undated:not([hidden])");
+    for(const [theme,day,month,now] of [
+      ["rhine",".rh-selected .rh-num",".rh-stamp",".rh-today"],
+      ["orbit",".o-focusDay",".o-monthBtn",".o-todayBtn"],
+      ["folio",".fo-picked .fo-num",".fo-stamp",".fo-today"],
+      ["blue",".bb-active.bb-day",".bb-mast",".bb-today"],
+    ]){
+      await choose(theme);
+      for (const width of [1680,1366,1024,820,768,390,345]) {
+        await page.setViewportSize({width,height:width>1100?850:785});
+        const extra=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
+        assert(extra<=1,theme+" overview overflow at "+width+": "+extra);
+      }
+      await page.setViewportSize({width:1366,height:768});
+      const [task,date,brief,star,bar]={
+        rhine:[".hr-open",".hr-date",".hr-brief",".hr-star"],
+        orbit:[".oh-task",".oh-date",".oh-metric:last-child",".oh-focus",".oh-bar"],
+        folio:[".fh-entry",".fh-cover",".fh-index button:nth-child(2)",".fh-date"],
+        blue:[".hb-item",".hb-date",".hb-metric:last-child",".hb-star",".hb-day"]
+      }[theme];
+      if(theme==="rhine") {
+        const title=await page.locator(".hr-copy h1").textContent();
+        await click(".hr-switch:last-child");
+        assert.notEqual(await page.locator(".hr-copy h1").textContent(),title);
+      }
+      for(const row of [task,star]) {
+        await click(row);
+        await visible(".month-target");await checkPage("desk-list","desk-tasks");
+        assert.match(await page.locator(".month-back").innerText(),/返回概览/);
+        await click(".month-back");await checkPage("db-overview","db-work");
+      }
+      await click(brief);
+      assert.equal(await page.evaluate(()=>document.activeElement.id),"db-work-title");
+      await click("#db-to-home");
+      if(bar) {
+        await click(bar);await visible("#capacity-alert");
+        await click("#capacity-alert [data-capacity-close]");
+        await click("#db-to-home");
+      }
+      await click(date);
+      await visible(".db-"+theme);
+      if(theme==="blue"){
+        await visible(".bb-undated");
+        assert.match(await page.locator(".bb-week").innerText(),/00:00/);
+        await click(".bb-toggle:last-child");await visible(".bb-month");
+      }
+      if(theme==="orbit"){
+        assert.equal(await page.locator(".tick").count(),29);
+        await click(".o-switch");await visible(".matCells");await click(".o-switch");
+      }
+      const stats=await page.locator(".rh-stats,.o-stats,.fo-stat,.bb-summary").textContent();
+      assert.match(stats.replace(/\s/g,""),/本月13项.*已完成0?1(?:项|\/13)/,theme+" "+stats);
+      if(theme==="blue")await click(".bb-toggle:first-child");
+      await click(day);
+      assert.equal(await page.locator("#month-agenda .month-strip").count(),13);
+      assert.match(await page.locator("#month-agenda").innerText(),/<b>未定时<\/b>/);
+      await esc();
+      await click("#db-overview");await click("#db-undated");assert.equal(await page.locator("#month-agenda .month-strip").count(),1);await esc();
+      await click("#db-details");await visible("#month-panel");await click("#db-return");
+      await click(month);await page.selectOption("#db-year","2038");await click("#db-pick-month button:nth-child(6)");
+      await click(month);assert.equal(await page.inputValue("#db-year"),"2038");await esc();
+      await click(now);
+      for(const width of [1680,1366,1024,820,768,390,345]){
+        await page.setViewportSize({width,height:width>1100?850:785});
+        const [overflow,end]=await page.evaluate(()=>[document.documentElement.scrollWidth-innerWidth,document.getElementById("open-manual").getBoundingClientRect().right-innerWidth]);
+        assert(overflow<=1&&end<=1,theme+" at "+width+": overflow "+overflow+" / "+end);
+      }
+      await page.setViewportSize({width:1366,height:768});
+      await click("#desk-list");await visible("#desk-tasks");
+      await click("#db-overview");await visible("#db-work");
+      await click("#open-planner");await checkPage("open-planner","planner-dialog");
+      assert.equal(await page.locator("dialog[open]").count(),0);
+      await click("#planner-pages [data-tab=time]");await visible("#planner-setup");
+      await click("#db-overview");await checkPage("db-overview","db-work");
+      console.log(theme+" passed");
+    }
+    await page.reload();await visible("#db-work");assert.equal(await page.locator("html").getAttribute("data-theme"),"blue");
+    await click("#desk-list");await click("#open-settings");await click('[data-theme-choice="folio"]');await esc();
+    await visible("#desk-tasks");await click("#desk-month");await visible(".db-folio");
+    state.tasks=[];state.capacity=[];
+    await page.reload();
+    for(const theme of ["folio","rhine","blue","orbit"]){
+      await choose(theme);
+      assert.match(await page.locator("#db-home").innerText(),/暂无安排|暂无今日安排/);
+    }
+    // Exercise the eight illustrations with real animation frames and isolated storage.
+    await page.setViewportSize({width:1440,height:840});
+    assert.equal(await page.locator("[data-motion=static]").count(),1);
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    async function animated(selector) {
+      const art=page.locator(selector+"[data-playing]");
+      await art.waitFor({state:"visible"});
+      await page.waitForTimeout(510);
+      assert.equal(await page.locator("[data-playing]").count(),1);
+      assert.equal(await page.locator(".motion-out").count(),0);
+      const sample=()=>art.evaluate(node=>{
+        if(node.tagName==="CANVAS") return node.toDataURL();
+        const part=node.querySelector(".hr-module,.orbit-track,.rh-flares i,.fh-boat") || node.querySelector(".folio-sun");
+        const style=getComputedStyle(part);
+        return style.transform+" "+style.translate;
+      });
+      const first=await sample();
+      await page.waitForTimeout(290);
+      const next=await sample();
+      assert(next!==first,selector+" should animate");
+    }
+    for(const [theme,home,calendar] of [
+      ["rhine",".hr-model",".rh-visual"],["orbit",".oh-sky canvas",".shell-orbit"],
+      ["folio",".fh-print",".fo-print"],["blue",".hb-ribbon",".bb-mesh canvas"]
+    ]){
+      await choose(theme);
+      await animated(home);
+      await click("#desk-month");
+      await animated(calendar);
+      if (theme==="orbit") {
+        const selected=await page.evaluate(async()=>{
+          document.querySelector(".o-grid .tick:not(.lit)").click();
+          await new Promise(requestAnimationFrame);
+          return {
+            moving:document.querySelector(".orbit-marker").getAnimations().length,
+            day:document.querySelector(".o-focusDay").textContent
+          };
+        });
+        assert.equal(selected.moving,1);
+        assert.equal(selected.day,"01");
+      }
+      await click("#db-overview");
+    }
+    await click("#open-settings");
+    await click('[data-motion-choice="light"]');
+    await click("#folio-daylight");
+    await click('[data-theme-choice="folio"]');
+    await esc();
+    await visible(".fh-print[data-playing][data-motion=light]");
+    assert.equal(await page.locator("html").getAttribute("data-daylight"),"day");
+    await page.reload();
+    await visible(".fh-print[data-playing][data-motion=light]");
+    await click("#open-settings");
+    assert.equal(await page.locator("#folio-daylight").isChecked(),true);
+    await click('[data-motion-choice="static"]');
+    await esc();
+    await click("#desk-month");await visible(".fo-print[data-motion=static]");
+    assert.equal(await page.locator("[data-playing],.motion-out").count(),0);
+    assert.equal(await page.locator(".fo-print").evaluate(n=>n.getAnimations({subtree:true}).length),0);
+    await click("#db-overview");
+    await click("#open-settings");
+    await click('[data-motion-choice="full"]');
+    await esc();
+    await visible(".fh-print[data-playing]");
+    await page.evaluate(()=>window.scrollTo({top:document.body.scrollHeight,behavior:"instant"}));
+    await page.waitForSelector("[data-playing]",{state:"detached"});
+    await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+    await visible(".fh-print[data-playing]");
+    await click("#desk-list");
+    assert.equal(await page.locator("[data-playing]").count(),0);
+    await click("#db-overview");
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await visible(".fh-print[data-motion=static]");
+    console.log("Eight motion scenes and preferences passed");
+    state.runtime.last_error="模拟同步中断";
+    await page.reload();await visible("#db-work > #banner.banner--danger");
+    assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
+  } finally {await browser.close()}
+}
+run().catch(err=>{console.error(err);process.exitCode=1});

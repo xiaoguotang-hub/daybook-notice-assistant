@@ -1,0 +1,15 @@
+python-dotenv==1.2.4
+pycryptodome==4.8.0
+numpy==2.5.5
+zstandard==0.26.0
+pillow==13.0.0
+pdfplumber==0.11.11
+pywin32==312
+winrt-runtime==4.2.1
+winrt-Windows.Foundation==4!10.0.28000.3231
+winrt-Windows.Foundation.Collections==4!10.0.28000.3231
+winrt-Windows.Globalization==4!10.0.28000.3231
+winrt-Windows.Graphics==4!10.0.28000.3231
+winrt-Windows.Graphics.Imaging==4!10.0.28000.3231
+winrt-Windows.Media.Ocr==4!10.0.28000.3231
+winrt-Windows.Storage.Streams==4!10.0.28000.3231

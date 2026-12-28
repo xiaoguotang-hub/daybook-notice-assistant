@@ -1,0 +1,261 @@
+# DAYBOOK · 通知助手
+
+> 把群聊里的重要通知，变成排得开的时间。
+
+DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
+
+**当前版本：1.0.0（2026-12-28）** · 公开脱敏快照
+
+<p align="center">
+  <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
+</p>
+
+<p align="center"><a href="media/daybook-promo-1080x1920-60fps.mp4">观看 2 分 07 秒发布演示片</a>（1080×1920 · 60fps，含 BGM 与演示数据）</p>
+
+> 公开仓库只包含脱敏后的代码、测试、虚构演示数据和发布影片；不含原使用者的真实待办、群聊、截图、数据库、日志、API Key 或历史提交。演示中的任务、群聊与日期均为虚构。
+
+> **开源项目与致谢**：DAYBOOK 使用了多个开源项目。完整清单、用途与许可证见 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**。随仓库分发的是 **chatlog-keeper**（MIT，Copyright © 2026 labazhou2024）的本地修改版。
+
+## 主要功能
+
+- **群消息到待办**：QQ（`chatlog-keeper` 只读导入）与微信群（本机窗口 OCR）的增量读取；只整理启用的群。
+- **可核对的结构化任务**：每条事项带标题、动作、步骤、截止/开始时间、分类、原文证据与来源；不确定的信息进入「待确认」。
+- **个人简报**：按紧急、变更、待核对、新增汇总，点开可跳回任务详情。
+- **四页导航**：概览、日历、任务清单、时间沙盘；刷新回到概览。
+- **时间沙盘**：结合可用时间、课程、已排计划、资源、前置依赖、通勤、截止时间与收工时间，试算「今晚几点能收工」和未来七天安排；先预览/对比，确认后才进入个人计划。
+- **七日负荷**：用「任务天气」看每天有多忙，找到需要提前安排的日子。
+- **提前准备**：从考试、面试、会议等日程生成准备步骤，准备完成后原日程仍留在日历。
+- **重复任务 / 习惯**：每周、每月、每天重复；识别重复的手动记录并提议设为习惯。
+- **课表**：本地 PDF 课表预览导入（常见本科课表版式，导入前可逐项修改）与 ICS 导入。
+- **资源与通勤**：任务间步行时间、独占资源、前置依赖与压力测试。
+- **搜索 / 筛选 / 批量操作 / 撤销**：按文字、来源、状态、时间筛选；多选完成、稍后、忽略，可撤销。
+- **提醒与备份**：到期提醒、收件箱、自动/手动备份、恢复、任务 JSON 导出。
+- **四套界面主题**：莱茵、轨道、月刊、蓝图；概览与日历各有配套主视觉。
+- **动态插画**：设置 → 界面主题 → 动态视觉可选「完整 / 轻量 / 静态」，尊重系统「减少动态效果」；月刊可选昼夜配色。
+
+## 界面预览
+
+四套主题的**概览**各有不同的设计语言：莱茵看今日焦点、轨道看倒计时与七日负荷、月刊看头版式日程、蓝图看一周负荷。
+
+| 莱茵 · 今日焦点 | 轨道 · 倒计时与负荷 |
+|:---:|:---:|
+| ![莱茵概览](assets/overview-rhine.jpg) | ![轨道概览](assets/overview-orbit.jpg) |
+| 月刊 · 纸质头版 | 蓝图 · 一周负荷 |
+| ![月刊概览](assets/overview-folio.jpg) | ![蓝图概览](assets/overview-blue.jpg) |
+
+四主题总览：[assets/overview-four-themes.jpg](assets/overview-four-themes.jpg)。截图来自 `examples/demo_20261228/` 的虚构演示数据。
+
+## 快速开始
+
+### 前置条件
+
+- Windows 10/11；Python 3.11+。
+- 一个 DeepSeek API Key（用于消息与手动录入的 AI 解析）。没有 Key 时仍可打开界面和运行纯计算/测试，但无法进行模型抽取。
+- 微信群 OCR 需要已登录的 Windows 微信、中文 OCR 语言包和未锁屏的桌面。
+- QQ 导入依赖随仓库附带的 [tools/chatlog-keeper](tools/chatlog-keeper/)；其说明见该目录的 README。
+
+### 安装与启动
+
+在 PowerShell 中，从仓库根目录执行：
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -U pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+Copy-Item .env.example .env
+# 编辑 .env，至少填写 NOTICE_PARSER_DEEPSEEK_API_KEY
+
+Copy-Item config\profile.example.json config\profile.json
+# 按自己的情况编辑 config\profile.json（可选但推荐）
+
+.\.venv\Scripts\python.exe -m notice_app daemon
+```
+
+浏览器打开 **http://127.0.0.1:8765/**；或运行 `.\.venv\Scripts\python.exe -m notice_app open`。首次启动会在 `data/` 下创建 SQLite 数据库与备份目录。
+
+只启动网页、不启用后台同步线程（调试用）：
+
+```powershell
+.\.venv\Scripts\python.exe -m notice_app daemon --no-worker
+```
+
+如需终端命令 `notice-assistant` / `notice-parser`，可在激活的虚拟环境中执行 `pip install -e .`；以下示例均使用等价的 `python -m` 形式。
+
+### 环境变量
+
+`.env.example` 已带注释，常用项：
+
+| 变量 | 说明 |
+|---|---|
+| `NOTICE_PARSER_DEEPSEEK_API_KEY` | 必填。自己的 DeepSeek API Key；不会写进仓库。也兼容 `DEEPSEEK_API_KEY`。 |
+| `DEEPSEEK_MODEL` | 模型名，默认 `deepseek-flash`。 |
+| `DEEPSEEK_THINKING` / `DEEPSEEK_MAX_TOKENS` / `DEEPSEEK_TIMEOUT_SECONDS` | 解析模型行为。 |
+| `NOTICE_ASSISTANT_PORT` | 本地网页端口，默认 8765。 |
+| `NOTICE_ASSISTANT_DB` | 可选，自定义 SQLite 路径（默认 `data/notice_assistant.sqlite3`）。 |
+| `CHATLOG_KEEPER_SRC` / `CHATLOG_KEEPER_BIN` | QQ 导入工具的位置（按 `tools/chatlog-keeper` 的说明配置）。 |
+| `NOTICE_SYNC_OVERLAP_SECONDS` / `NOTICE_INITIAL_LOOKBACK_SECONDS` | 同步窗口参数。 |
+
+**不要提交 `.env`。** 它和 `data/`、`logs/`、`.cache/`、`config/profile.json` 等已在 `.gitignore` 中。
+
+## 接入消息来源
+
+### QQ 群
+
+1. 按 [tools/chatlog-keeper](tools/chatlog-keeper/) 的 README 在本机准备好只读聊天导入环境。
+2. 可用以下命令查看帮助、发现本机会话并添加来源：
+
+```powershell
+.\.venv\Scripts\python.exe -m notice_app sources --help
+.\.venv\Scripts\python.exe -m notice_app sources discover
+.\.venv\Scripts\python.exe -m notice_app sources add --source qq --account-id <账号> --conversation-id <会话> --name <显示名>
+.\.venv\Scripts\python.exe -m notice_app sources list
+```
+
+也可以在网页的「管理微信群 / 来源管理」中查看并启停已配置来源。
+
+### 微信群（本机窗口 OCR）
+
+```powershell
+.\.venv\Scripts\python.exe -m notice_app sources add-visual --name "课程通知群"
+```
+
+- 只读取白名单中的完整群名（不含末尾人数）；可在网页中启用、停用、改名。
+- 读取时会把微信主窗口切到前台、打开指定群并逐屏向上 OCR；**可能改变消息已读状态；读取期间请不要操作鼠标键盘**。
+- 仅适用于已登录、未锁屏且保持登录的微信窗口；没有可见时间的文字不会拿来冒充发送时间。
+- 不发送消息、不点链接、不读取私聊。OCR 可能识别错字/少行；不确定时进入待确认或报错。
+
+### 同步触发
+
+默认**登录 Windows 后自动执行一轮**，之后只由用户在网页点击「立即同步」或命令手动触发；没有定时轮询。手动触发一次（后台 daemon 没运行时）：
+
+```powershell
+.\.venv\Scripts\python.exe -m notice_app sync-once
+```
+
+网页每 3 秒只刷新本地状态，不触发采集；提醒线程只读本地数据库，不联网。
+
+## 使用指南
+
+### 概览
+
+打开/刷新默认进入概览。顶部看今日安排、个人简报、重大事项倒计时、七日负荷；各主题概览分别强调不同的今日焦点。概览下方的「简报与详情」保留完整列表、同步详情与明细日历入口。点击概览上的日期可回到今天（即使之前翻过其他月份）。
+
+### 日历
+
+- 月历 / 周历 / 分时视图随主题不同；点击日期查看当日全部安排。
+- 点击任务可进入任务清单详情，并可「返回概览」。
+- 没有具体时刻的安排在蓝图周历中单独列出。
+
+### 任务清单
+
+- 可按关键词、来源、状态、时间筛选；多选后批量完成/稍后/忽略，可统一撤销。
+- 卡片支持编辑标题、动作、步骤，用自然语言改时间/重复；查看原文与修改记录。
+- 「提前准备」会为考试/面试/会议等日程生成准备清单。
+- 手动录入入口在右上角；无法解析时仍会把原文保留为待确认，不丢内容。
+
+### 时间沙盘
+
+1. 在「时间沙盘」中检查默认每日可用时段（08:00–23:00，可逐日修改，也可留出午休或设为休息）。
+2. 打开课表/安排资源/设置地点间步行时间；安排有依赖或需独占资源的事项。
+3. 在「今晚几点能收工」拖动目标时间，或看「对比与采用」里的最早收工与留余量两种策略。
+4. 查看新增任务带来的冲突、缺口与排程方案；**只有勾选确认并点「采用方案」才写入个人计划**。
+5. 方案比较、压力测试与收工试算都是本地计算；不修改正式截止时间。
+
+### 主题与动效
+
+- 设置 → 界面主题：**莱茵 / 轨道 / 月刊 / 蓝图**。
+- 设置 → 动态视觉：**完整 / 轻量 / 静态**；系统开启「减少动态效果」时自动使用静态。
+- 月刊可单独启用昼夜配色（晨光 / 白昼 / 日落 / 夜景）。
+- 偏好只保存在当前浏览器；修改主题源文件后运行 `python scripts/build_themes.py`，并用 `--check` 校验。
+
+### 提醒、备份与恢复
+
+- 设置里可开关到期提醒，查看收件箱与通知记录。
+- 设置 → 数据与备份：立即备份、查看备份、恢复、导出任务 JSON。
+- 自动备份位于 `data/backups/`；恢复前会自动再留一份安全备份，并检查 SQLite 完整性。
+
+## 演示数据与发布影片
+
+- `examples/demo_20261228/fixture.json`：31 条**虚构**校园事项、5 个虚构群、分类规则与提前准备模板；用于截图与发布片。
+- 它**不会在应用启动时自动加载**，也没有写入任何真实数据库。
+- 用途说明见 [examples/demo_20261228/README.md](examples/demo_20261228/README.md)。
+- `media/daybook-promo-1080x1920-60fps.mp4`：2 分 07 秒发布演示片（1080×1920、60fps、H.264 + AAC）；BGM 为 Fulton Lee — Lottery，121 BPM 对齐；BGM 署名与发布文案见 [media/README.md](media/README.md)。
+- 封面与四主题截图在 `assets/`；截图中的任务/群名都是演练数据。
+
+## 数据与隐私
+
+- 数据保存在本机 `data/notice_assistant.sqlite3`；服务只绑定 `127.0.0.1`。
+- **被请求分析的相关消息与必要档案会发送给 DeepSeek** 用于 AI 抽取；API Key 只读取自本机 `.env`。如果不想发送到外部模型，请不要启用同步/手动解析。
+- 微信群 OCR 截屏不保存到磁盘；识别出的文字才进入本地消息库并在需要时送模型。
+- `data/`、`logs/`、`.env`、`.cache/`、`config/profile.json`、`out/`、`.runtime/` 等都被 `.gitignore` 排除，切勿外传。
+- 分享或反馈问题前，请用「诊断 → 复制诊断信息」或在设置里导出前自行检查是否包含敏感文字；不要直接贴数据库、原始聊天或 `.env`。
+- 本仓库是脱敏快照：不包含原有个人数据库/日志/截图，旧 Git 历史也未带入（只做新的公开快照提交）。
+
+## 测试
+
+公开快照当前已通过：
+
+- Python：**495 tests OK（skipped=1）**（`unittest discover -s tests -q`；移除了 3 条依赖私人 PDF/旧交接文件的测试）。
+- 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
+- 主题构建检查：`python scripts\build_themes.py --check` → 0。
+- 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
+
+```powershell
+.\.venv\Scripts\python.exe -B -X utf8 -m unittest discover -s tests -q
+node --test tests\js\planner_sync.test.mjs
+.\.venv\Scripts\python.exe scripts\build_themes.py --check
+node tests\e2e\calendar_themes.cjs   # 需 Playwright + Edge（另装）
+```
+
+`tests/e2e/pdfdraft_ui_e2e.mjs` 是隔离临时库的 PDF 草稿冲突浏览器回归；需自行安装 Playwright 并设置 `PDFDRAFT_PYTHON`。
+
+## 项目结构
+
+```text
+daybook-notice-assistant/
+├─ notice_app/             本地网页服务、SQLite Store、同步/OCR、四主题前端
+│  ├─ planner/             时间沙盘（约束、求解、验证、试算服务）
+│  ├─ web/                 概览 / 日历 / 任务清单 / 时间沙盘 / 四主题
+│  └─ web/themes/          主题源文件与 motion 动效层
+├─ notice_parser/          DeepSeek 抽取、提示词、证据/时间校验
+├─ tools/chatlog-keeper/   QQ 只读导入器（其自身 LICENSE）
+├─ examples/demo_20261228/ 纯虚构演示快照
+├─ assets/                 演示截图与封面
+├─ media/                  发布演示片与媒体说明
+├─ THIRD_PARTY_NOTICES.md  开源项目、版本、用途与许可证
+├─ tests/                  离线 Python/JS/浏览器测试
+├─ scripts/                主题构建与 Windows 自启动脚本
+├─ config/profile.example.json
+├─ .env.example
+├─ requirements.txt
+└─ pyproject.toml
+```
+
+## 已知边界
+
+- 面向 Windows 的本地个人工具；没有云端账号、同步、移动端或多人权限系统。**不是上架的云服务**。
+- 消息抽取依赖 DeepSeek，网络与模型输出都可能出错；所有结论请以原文证据和人工确认为准。
+- 微信视觉读取会被窗口遮挡/锁屏/键鼠操作中断，OCR 也可能错字或漏行；不能保证读到群里的全部历史。
+- PDF 课表解析按常见本科课表版式设计，导入前必须在预览中核对；默认作息的钟点可在界面逐条修改。
+- 演示片使用了用户自行提供的 Fulton Lee — Lottery；发布时请保留署名并遵守平台版权规则。
+- 这是一份自用工具的公开快照，不提供商业 SLA 或任何形式的适用性保证。
+
+## 开源项目与致谢
+
+完整清单、版本与许可证：**[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**。概览：
+
+- **随仓库分发**：**chatlog-keeper**（QQ 只读导入，MIT，Copyright © 2026 labazhou2024）本地修改版；原许可证保留在 `tools/chatlog-keeper/LICENSE`。
+- **直接运行依赖**：python-dotenv、pycryptodome、NumPy、python-zstandard、Pillow、pdfplumber、pywin32、WinRT Python 绑定（Windows OCR）；传递依赖含 pdfminer.six、pypdfium2 等。
+- **开发/测试/视频制作**：Playwright（Apache-2.0）、Node.js（MIT）、@napi-rs/canvas（MIT）、FFmpeg（按其构建许可）、Python（PSF License）、Noto Sans SC / Noto Serif SC（SIL OFL 1.1）。
+- **非开源素材**：BGM 为 Fulton Lee — Lottery（版权归原权利人，片尾与 `media/README.md` 已署名；未随仓库分发音频文件）。
+
+各项目版权归各自作者所有；许可证以对应发行物/仓库原文为准。本项目自身暂未附开源许可证。
+
+## 许可
+
+本项目暂未附带公开开源许可证，默认保留所有权利。若要复用、二次分发或商用，请先联系仓库所有者。
+
+## 版本
+
+- **1.0.0** — 2026-12-28：四页导航、四主题概览/日历、动态插画、四主题概览重设计、时间沙盘与发布演示片。详见 [RELEASE_NOTES_1.0.0.md](RELEASE_NOTES_1.0.0.md)。

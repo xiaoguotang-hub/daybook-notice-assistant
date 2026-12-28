@@ -1,0 +1,135 @@
+/* Motion preferences are independent of the selected layout. */
+.motion-settings {margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--line);color:var(--ink)}
+.motion-line,.motion-daylight,.motion-options {display:flex;align-items:center}
+.motion-line {justify-content:space-between;gap:.6em;flex-wrap:wrap}
+.motion-settings .motion-options button {background:var(--paper);color:var(--ink);border:1px solid var(--line-strong);border-radius:0;box-shadow:none;min-height:36px;padding:.42em 1em;font-size:.91em}
+.motion-settings .motion-options button+button {margin-left:-1px}
+.motion-settings .motion-options button[aria-pressed=true] {background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.motion-settings .motion-options button:focus-visible {outline:2px solid var(--accent-strong);outline-offset:2px;z-index:1}
+.motion-description {color:var(--muted);font-size:.88em;margin:.55em 0 1em}
+.motion-settings .motion-daylight {gap:.6em;cursor:pointer;font-size:.94em}
+.motion-daylight input[type=checkbox] {margin:0;accent-color:var(--teal);width:1.1em;height:1.1em;min-height:0}
+.motion-out {position:fixed!important;pointer-events:none!important;z-index:3;overflow:hidden;fill:none;stroke:none}
+.motion-out.motion-card {background:#0d1412;color:#f7f6f2;display:grid;place-items:center;line-height:1;font:bold 1em Arial}
+.motion-out.motion-card b {font-size:min(5.2vw,9vh)}
+.motion-out.motion-card small,.motion-out.motion-card span {display:none}
+.motion-out.hr-model {mask-image:linear-gradient(to right, transparent,#000 8% 92%,transparent)}
+.motion-out.fo-print {background:var(--paper)}
+svg[data-motion] *,[data-motion]:not([data-playing]) *,[data-motion]:not([data-playing]) *::after,
+[data-motion]:not([data-playing]) *::before {animation-play-state:paused!important}
+
+/* 莱茵 · Axial travel, with a fixed base and registration field. */
+.hr-model:is([data-motion=full],[data-motion=light]) .hr-lid {animation:plate-lift 7.5s ease-in-out infinite}
+.hr-model[data-motion=full] .hr-foot {--lift:6px;animation:plate-lift 7.5s -.6s ease-in-out infinite}
+.hr-model[data-motion=full] .hr-core {--lift:3px;animation:plate-lift 7.5s -.35s ease-in-out infinite}
+.hr-model[data-motion=full] .hr-film {--lift:-2px;animation:plate-lift 7.5s -.12s ease-in-out infinite}
+.hr-model[data-motion=full] .hr-pad {--lift:-5px;animation:plate-lift 7.5s ease-in-out infinite}
+.hr-model[data-motion=full] .hr-tier-1 {--shift:-4px;animation:plate-open 15s ease-in-out infinite}
+.hr-model[data-motion=full] .hr-tier-2 {--shift:-10px;animation:plate-open 15s ease-in-out infinite}
+.hr-model[data-motion=full] .hr-pointer {opacity:1;animation:plate-read 7.5s ease-in-out infinite alternate}
+.hr-model[data-motion=full] .hr-pulse {stroke-dasharray:18 180;animation:plate-signal 5s linear infinite}
+@keyframes plate-lift {0%,100%{transform:translateY(0)}50%{transform:translateY(var(--lift,-13px))}}
+@keyframes plate-open {0%,100%{transform:translateY(var(--shift))}28%,65%{transform:translateY(0)}}
+@keyframes plate-read {to{transform:translateY(130px)}}
+@keyframes plate-signal {0%,52%{opacity:0;stroke-dashoffset:20}58%,87%{opacity:.9}94%,100%{opacity:0;stroke-dashoffset:-170}}
+.rh-visual[data-motion=full] .rh-rays i {animation:rh-align 8s ease-in-out infinite alternate}
+.rh-visual[data-motion=full] .rh-rays i:is(:nth-child(2),:nth-child(3)) {animation-direction:alternate-reverse}
+.rh-visual:is([data-motion=full],[data-motion=light]) .rh-flares i:nth-child(-n+3) {animation:rh-float 11s ease-in-out infinite alternate}
+.rh-visual .rh-flares i:nth-child(2) {animation-delay:-8s!important;animation-direction:alternate-reverse!important}
+.rh-visual .rh-flares i:nth-child(3) {animation-delay:-4s!important}
+.rh-visual[data-motion=full] .rh-flares i:nth-child(n+4) {animation:rh-mark 5s ease-in-out infinite alternate}
+.rh-visual[data-motion=full] .rh-flares i:nth-child(5) {animation-delay:-4s}
+.rh-visual[data-motion=full] .rh-flares i:nth-child(6) {animation-delay:-2s}
+.rh-visual:is([data-motion=full],[data-motion=light]) .rh-plate::after {animation:rh-register 10s ease-in-out infinite}
+.rh-visual[data-motion=full] .rh-plate::before {content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--rh-lime,#bfe252);animation:rh-scan 7s linear infinite;pointer-events:none}
+@keyframes rh-align {from{rotate:-3deg}to{rotate:3deg}}
+@keyframes rh-float {from{transform:translate(-8%,-19%) rotate(-10deg)}to{transform:translate(12%,24%) rotate(18deg)}}
+@keyframes rh-mark {from{opacity:.4;scale:.8}to{opacity:1;scale:1.07}}
+@keyframes rh-register {0%,22%,100%{translate:0 0}40%,47%{translate:-82cqw 0}65%,73%{translate:0 0}85%{translate:0 22cqw}}
+@keyframes rh-scan {0%,55%{opacity:0;transform:translateY(0)}60%,90%{opacity:.48}97%,100%{opacity:0;transform:translateY(100cqw)}}
+
+/* 轨道 · decorative coordinates move independently of the hit targets. */
+.shell-orbit .orbit-marker,.shell-orbit .orbit-scale,.shell-orbit circle[r="218"] {transform-origin:center;transform-box:view-box}
+.shell-orbit[data-motion=full] .orbit-scale {animation:dial-turn 180s linear infinite}
+.shell-orbit[data-motion=full] circle[r="218"] {animation:dial-turn 90s linear infinite reverse}
+.shell-orbit[data-motion=full] .orbit-second {opacity:1}
+@keyframes dial-turn {to {transform:rotate(360deg)}}
+
+/* 月刊 · flat ink, separate planes of movement. Keep the paper grain stationary. */
+.db-folio .fo-art .fo-grain {position:absolute;inset:0;width:100%;height:100%;pointer-events:none;stroke:none}
+.folio-star {display:none}
+[data-daylight=dawn] .folio-sky {fill:#eee3d8}
+[data-daylight=dawn] .folio-sun {fill:#dc6440}
+[data-daylight=sunset] .folio-sky {fill:#f3d9b5}
+[data-daylight=sunset] .folio-sun {fill:#c43520}
+[data-daylight=sunset] .folio-terrain {opacity:.92}
+[data-daylight=night] .folio-sky {fill:#152f35}
+[data-daylight=night] .folio-star {display:block}
+[data-daylight=night] .folio-sun {fill:#fff0ca}
+/* Keep the moon behind solid ridges and the waterline. */
+[data-daylight=night] .folio-terrain path[stroke] {opacity:.3}
+[data-daylight=night] .folio-terrain :is([fill="#c6bead"],[fill="#c9bea5"]) {fill:#7c8b85}
+[data-daylight=night] .folio-terrain :is([fill="#a6a495"],[fill="#99a192"]) {fill:#536e70}
+[data-daylight=night] .folio-terrain :is([fill="#767f76"],[fill="#5b7874"],[fill="#7c9187"]) {fill:#435b5b}
+[data-daylight=night] .folio-terrain :is([fill="#505c57"],[fill="#83a49c"],[fill="#53706b"]) {fill:#2c5154}
+[data-daylight=night] .folio-terrain :is([fill="#a8b9ac"],[fill="#ede9db"]) {fill:#547271}
+[data-daylight=night] .folio-terrain :is([fill="#577f79"],[fill="#3d5851"],[fill="#365857"]) {fill:#214144}
+[data-daylight=night] .folio-terrain .fh-foam {opacity:.4}
+[data-daylight=night] .folio-terrain .fh-light {fill:#efe9cd}
+[data-daylight=night] .fh-tower [fill="#192f2f"] {fill:#081a1c}
+[data-daylight=night] .fh-tower [fill="#c74027"] {fill:#b45539}
+[data-daylight=night] .fo-print text {fill:#183536}
+[data-daylight=night] .fo-print .folio-bird path,[data-daylight=night] .fh-print .folio-bird path {fill:#eee4cb}
+[data-daylight=night] .home-folio .fh-cover {background:#152f35}
+[data-daylight=night] .home-folio .fh-cover :is(.fh-edition,.fh-day,.fh-day span,.fh-month),
+[data-daylight=night] .db-folio .fo-art :is(.fo-seal,.fo-vertical) {color:#fff1cf}
+[data-daylight=night] .fh-cloud {opacity:.22}
+[data-daylight=night] .fh-haze {opacity:.4;fill:#193537}
+[data-daylight=night] .fh-window {fill:#ffe797}
+:is(.fh-print,.fo-print):is([data-motion=full],[data-motion=light]) .folio-bird {animation:gull-glide 17s ease-in-out infinite alternate}
+.fo-print .folio-bird {--flight:-43px}
+.folio-bird:nth-child(2n) {animation-duration:22s!important;animation-delay:-5s!important}
+.folio-bird:nth-child(3n) {animation-duration:25s!important;animation-delay:-11s!important}
+.folio-bird:nth-child(5n) {animation-delay:-2s!important}
+[data-motion=full] .folio-bird path {animation:gull-wing 5.8s ease-in-out infinite}
+[data-motion=full] .folio-bird:nth-child(2n) path {animation-delay:-3.3s;animation-duration:4.8s}
+[data-motion=full] .folio-bird:nth-child(3n) path {animation-delay:-2.2s;animation-duration:6.5s}
+@keyframes gull-glide {0%{transform:translate(0,0)}46%{transform:translate(calc(var(--flight,64px)*.47),-9px)}100%{transform:translate(var(--flight,64px),4px)}}
+@keyframes gull-wing {
+  0%,53%,100%{d:path("M-18 -5Q-9 -6 0 0Q9 -9 19 -8Q5 -4 0 4Q-7 -2 -18 -5Z")}
+  61%,79%{d:path("M-15 3Q-7 -2 0 0Q8 -4 16 1Q6 0 0 4Q-7 0 -15 3Z")}
+  70%,88%{d:path("M-14 -12Q-7 -10 0 0Q8 -12 15 -14Q5 -6 0 4Q-7 -5 -14 -12Z")}
+}
+.fh-print:is([data-motion=full],[data-motion=light]) .fh-boat {transform-box:fill-box;transform-origin:50% 93%;animation:cutter 90s ease-in-out infinite, swell 5.6s ease-in-out infinite}
+.fh-print:is([data-motion=full],[data-motion=light]) .fh-wake {animation:cutter 90s ease-in-out infinite, wake 4.3s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:50% 0%}
+.fh-print[data-motion=full] .fh-sail {transform-box:fill-box;transform-origin:63% 0%;animation:sail 6.4s ease-in-out infinite alternate}
+.fh-print[data-motion=full] .fh-foam {animation:ripple 10s ease-in-out infinite alternate}
+.fh-print[data-motion=full] .fh-chop {animation:ripple 14s -6s ease-in-out infinite alternate-reverse}
+.fh-print:is([data-motion=full],[data-motion=light]) .fh-light {transform-box:fill-box;transform-origin:50% 20%;animation:shimmer 4.5s ease-in-out infinite alternate}
+.fh-print .fh-light-1 {animation-delay:-3.1s!important;animation-duration:5.7s!important}
+.fh-print .fh-light-2 {animation-delay:-1.7s!important;animation-duration:3.8s!important}
+.fh-print[data-motion=full] .fh-haze {animation:crossing 32s ease-in-out infinite alternate}
+.fh-print[data-motion=full] .fh-cloud {animation:crossing 54s -32s ease-in-out infinite alternate-reverse}
+.fh-print[data-motion=full] .fh-beam {transform-box:fill-box;transform-origin:100% 59.375%;animation:beacon 16s ease-in-out infinite}
+.fh-print[data-motion=full] .fh-glint {animation:glint 16s ease-in-out infinite}
+.fh-print[data-motion=full] .fh-window {animation:lamp 16s ease-in-out infinite}
+@keyframes cutter {0%,100%{translate:0}28%{translate:73px -3px}72%{translate:-68px 4px}}
+@keyframes swell {0%,100%{transform:translateY(-1px) rotate(-1.5deg)}50%{transform:translateY(2px) rotate(1.7deg)}}
+@keyframes sail {from{scale:.97 1}to{scale:1.04 1}}
+@keyframes wake {from{transform:scale(.88,1);opacity:.5}to{transform:scale(1.15,.8);opacity:1}}
+@keyframes ripple {from{translate:-12px 0}to{translate:15px 1px}}
+@keyframes shimmer {from{transform:translateX(-4px) scale(.92,1);opacity:.52}to{transform:translateX(6px) scale(1.06,1);opacity:1}}
+@keyframes crossing {from{translate:-34px 0}to{translate:44px 0}}
+@keyframes beacon {0%,61%{transform:rotate(9deg) scaleX(.4);opacity:0}74%{opacity:.42}92%{transform:rotate(-45deg) scaleX(.83);opacity:.29}100%{transform:rotate(-60deg) scaleX(.46);opacity:0}}
+@keyframes glint {0%,87%,100%{opacity:0}93%{opacity:.88}}
+@keyframes lamp {0%,60%,100%{fill:#f3ecda}75%,91%{fill:#ffcf62}}
+.fo-print:is([data-motion=full],[data-motion=light]) .folio-sun {animation:fo-sun 30s ease-in-out infinite}
+.fo-print:is([data-motion=full],[data-motion=light]) .fo-mist {animation:fo-drift 25s ease-in-out infinite}
+.fo-print .fo-mist-4 {animation-delay:-16s!important;animation-direction:reverse!important;animation-duration:36s!important}
+.fo-print[data-motion=full] .fo-pines {transform-box:fill-box;transform-origin:50% 100%;animation:fo-pines 9s ease-in-out infinite alternate}
+.fo-print[data-motion=full] .fo-ridge-1 {animation:fo-banks 28s ease-in-out infinite alternate}
+.fo-print[data-motion=full] .fo-ridge-2 {animation:fo-banks 22s -6s ease-in-out infinite alternate-reverse}
+@keyframes fo-banks {from{transform:translateY(-2px)}to{transform:translateY(1px)}}
+@keyframes fo-sun {0%,100%{transform:translateY(3px)}50%{transform:translateY(-5px)}}
+@keyframes fo-drift {0%{opacity:0;transform:translateX(-90px)}26%,67%{opacity:.57}100%{opacity:0;transform:translateX(84px)}}
+@keyframes fo-pines {from{transform:skewX(-.4deg)}to{transform:skewX(.48deg)}}

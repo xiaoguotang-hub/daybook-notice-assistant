@@ -1,0 +1,34 @@
+/* The first viewport belongs to the active theme. Details keep their original controls. */
+#db-home{isolation:isolate;position:relative;scroll-margin-top:var(--desk-top)}
+#db-home button:focus-visible{outline:2px solid currentColor;outline-offset:3px;z-index:3}
+#db-home button{touch-action:manipulation}
+#db-work > .banner:not([hidden]){margin:.75em var(--db-pad);overflow-wrap:anywhere}
+#db-info.shell{scroll-margin-top:var(--desk-top);min-height:calc(100svh - var(--db-header));width:100%;max-width:2100px;padding:clamp(25px,4.7vh,60px) var(--db-pad) 52px;margin-inline:auto}
+#db-info .db-workbar{gap:.8rem;align-items:center}
+#db-info .db-workbar h2{font-size:clamp(20px,1.55vw,30px);letter-spacing:.035em}
+#db-info .lookout-links{border:0;padding:0;gap:.4rem;flex-wrap:wrap}
+#db-info .lookout-links button{display:inline-flex;flex:auto;flex-direction:row;gap:.55em;align-items:center;justify-content:center}
+#db-info .lookout-links b{font:600 1em/1.3 var(--db-font);color:inherit}
+#db-info :is(#capacity-panel,#briefing,#db-work-title){scroll-margin-top:calc(var(--desk-top) + 18px)}
+#db-info .workspace #planner-entry{order:-2}
+#db-info .workspace :is(.footer,#coverage[open]){grid-column:1/-1}
+#db-info .workspace #coverage:not([open]){grid-column:span 1}
+#db-info .lookout-links button:not(:last-child){padding-right:.95em}
+#db-work #db-info .workspace #banner:not([hidden]){order:-5}
+#db-work #db-info .workspace #briefing{order:-2}
+[data-theme=folio] #db-info .db-workbar{border-bottom:4px double var(--ink)}
+[data-theme=folio] #db-info :is(.brief-kicker,#priority-heading,#briefing h1,.planner-entry h2){font-family:"Noto Serif SC",SimSun,serif}
+[data-theme=blue] #db-info .db-workbar h2{color:var(--teal)}
+@media(max-width:1080px){
+  #db-info .workspace #planner-entry{grid-column:1/-1}
+  #db-info .workspace #planner-entry:not([hidden]){display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap}
+  #db-info .db-workbar {gap:.55em}
+}
+@media(max-width:760px){
+  #db-info .db-workbar .lookout-links{order:1;width:100%}
+  #db-info .lookout-links button:not(:last-child){padding-right:.4em}
+  #db-info .db-workbar button{min-height:36px}
+  #db-info .db-workbar h2{width:100%}
+  #db-info .db-workbar #db-to-home{margin-left:auto}
+}
+@media(prefers-reduced-motion:reduce){#db-home *,#db-home *::after,#db-home *::before{animation:none!important;transition:none!important}}

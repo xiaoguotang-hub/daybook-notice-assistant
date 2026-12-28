@@ -1,0 +1,292 @@
+/* ── Shared chrome and main-page surfaces ───────────────────────────────── */
+body { background: var(--page-bg); }
+::selection { color: var(--ink); background: var(--accent-soft); }
+:focus-visible { outline-color: color-mix(in srgb, var(--teal) 42%, transparent); }
+
+.topbar { background: var(--masthead-bg); }
+.brand__mark { color: var(--brand-ink); background: var(--brand-bg); }
+.brand__name { color: var(--masthead-ink); }
+.topbar .btn-quiet { color: var(--masthead-soft); }
+.topbar .btn-quiet:hover:not(:disabled) { color: var(--masthead-ink); }
+.topbar .btn-primary { color: var(--masthead-cta-ink); background: var(--masthead-cta-bg); }
+.topbar .btn-primary:hover:not(:disabled) { color: var(--masthead-cta-ink); background: var(--masthead-cta-bg-hover); }
+.topbar .btn-outline { color: var(--masthead-ink); }
+.topbar .sync-pill {
+  color: var(--masthead-soft);
+  border-color: color-mix(in srgb, var(--masthead-ink) 20%, transparent);
+  background: color-mix(in srgb, var(--masthead-ink) 8%, transparent);
+}
+.topbar .sync-pill.is-ok {
+  color: var(--teal-soft);
+  border-color: color-mix(in srgb, var(--teal-soft) 34%, transparent);
+  background: color-mix(in srgb, var(--teal) 36%, transparent);
+}
+.topbar .sync-pill.is-warn {
+  color: var(--amber-soft);
+  border-color: color-mix(in srgb, var(--amber-soft) 34%, transparent);
+  background: color-mix(in srgb, var(--amber) 50%, transparent);
+}
+.topbar .sync-pill.is-danger {
+  color: var(--red-soft);
+  border-color: color-mix(in srgb, var(--red-soft) 34%, transparent);
+  background: color-mix(in srgb, var(--red) 50%, transparent);
+}
+.topbar .sync-pill.is-muted { color: var(--masthead-soft); }
+
+#briefing {
+  background:
+    radial-gradient(460px 220px at 105% -15%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 70%),
+    linear-gradient(150deg, var(--paper) 0%, var(--paper) 55%, color-mix(in srgb, var(--teal-soft) 55%, var(--paper)) 100%);
+}
+.planner-entry {
+  background:
+    radial-gradient(520px 190px at 100% -20%, color-mix(in srgb, var(--teal) 20%, transparent), transparent 72%),
+    linear-gradient(135deg, var(--paper) 0%, var(--paper) 58%, color-mix(in srgb, var(--teal-soft) 60%, var(--paper)) 100%);
+}
+.capacity-panel {
+  background:
+    radial-gradient(700px 240px at 100% -30%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%),
+    linear-gradient(145deg, var(--paper) 0%, var(--paper-2) 100%);
+}
+.event-prep {
+  border-color: color-mix(in srgb, var(--teal) 20%, var(--line));
+  background:
+    radial-gradient(300px 140px at 100% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 70%),
+    linear-gradient(135deg, color-mix(in srgb, var(--teal-soft) 56%, var(--paper)) 0%, var(--paper-2) 100%);
+}
+.event-prep--linked {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--teal-soft) 56%, var(--paper)) 0%, var(--paper-2) 100%);
+}
+.task-card { background: linear-gradient(180deg, var(--paper) 0%, var(--paper-2) 100%); }
+.task-card[data-status="needs_review"] { background: color-mix(in srgb, var(--amber-soft) 35%, var(--paper)); }
+.task-card[data-status="dismissed"] { background: color-mix(in srgb, var(--bg) 86%, var(--paper)); }
+
+.tab:hover { background: color-mix(in srgb, var(--teal) 8%, transparent); }
+.tab[aria-selected="true"] {
+  color: var(--paper);
+  background: linear-gradient(135deg, var(--teal), color-mix(in srgb, var(--teal) 62%, #000));
+  box-shadow: 0 5px 15px color-mix(in srgb, var(--teal) 22%, transparent);
+}
+.tab-count { background: color-mix(in srgb, var(--teal) 12%, transparent); color: var(--teal); }
+.tab[aria-selected="true"] .tab-count { color: var(--paper); background: rgba(255, 255, 255, 0.17); }
+.task-filters input[type="search"]:focus,
+.task-filters select:focus { background: var(--paper); }
+
+.btn-primary {
+  color: var(--primary-ink);
+  background: var(--primary-bg);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--primary-ink) 18%, transparent);
+}
+.btn-primary:hover:not(:disabled) { color: var(--primary-ink-hover); background: var(--primary-bg-hover); }
+.dialog::backdrop { background: color-mix(in srgb, var(--ink) 58%, transparent); }
+
+.capacity-today:focus-visible,
+button.capacity-day:focus-visible { outline-color: color-mix(in srgb, var(--teal) 42%, transparent); }
+button.capacity-day[aria-pressed="true"] { box-shadow: 0 0 0 2px color-mix(in srgb, var(--teal) 16%, transparent); }
+.capacity-detail__advice { color: var(--warning-ink); background: var(--amber-soft); }
+.capacity-day[data-level="2"] {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  background: color-mix(in srgb, var(--accent-soft) 44%, var(--paper));
+}
+.capacity-day[data-level="3"] {
+  border-color: color-mix(in srgb, var(--accent) 66%, var(--line-strong));
+  background: var(--accent-soft);
+}
+.capacity-day[data-level="3"] .capacity-day__weather { color: var(--warning-ink); }
+.capacity-day[data-level="4"] {
+  border-color: color-mix(in srgb, var(--red) 48%, var(--accent));
+  background: color-mix(in srgb, var(--red-soft) 66%, var(--paper));
+}
+.capacity-day[data-level="4"] .capacity-day__weather { color: var(--red); }
+.capacity-alert__title { color: var(--warning-ink); }
+
+.task-tag--prep {
+  color: var(--teal);
+  border-color: color-mix(in srgb, var(--teal) 35%, var(--line));
+  background: var(--teal-soft);
+}
+.task-card.is-new-prep { border-color: var(--teal); }
+
+/* ── Planner dialog follows the same palette ───────────────────────────── */
+.planner-dialog { background: var(--paper-2); }
+.planner-shell {
+  background:
+    radial-gradient(1100px 500px at 100% 0%, color-mix(in srgb, var(--accent) 6.5%, transparent), transparent 62%),
+    linear-gradient(180deg, var(--paper-2) 0%, var(--bg) 100%);
+}
+.planner-head { color: var(--masthead-ink); background: var(--masthead-bg); }
+.planner-head .kicker { color: var(--accent-soft); }
+.planner-head h2 { color: var(--masthead-ink); }
+.planner-head .icon-button { color: var(--masthead-soft); }
+.planner-head .icon-button:hover { color: var(--masthead-ink); }
+#planner-pages button { color: var(--masthead-soft); }
+#planner-pages button[aria-current] { color: var(--teal); background: var(--paper); }
+.planner-chip:hover { background: var(--paper-2); }
+.planner-chip[aria-selected="true"] {
+  color: var(--paper);
+  border-color: var(--teal);
+  background: linear-gradient(135deg, var(--teal), color-mix(in srgb, var(--teal) 62%, #000));
+  box-shadow: 0 5px 15px color-mix(in srgb, var(--teal) 20%, transparent);
+}
+.planner-strip {
+  border-color: color-mix(in srgb, var(--teal) 22%, var(--line));
+  background: color-mix(in srgb, var(--teal-soft) 55%, var(--paper));
+}
+.planner-control {
+  background:
+    radial-gradient(520px 210px at 100% 0%, color-mix(in srgb, var(--teal) 11%, transparent), transparent 70%),
+    linear-gradient(155deg, var(--paper) 0%, var(--paper-2) 100%);
+}
+.planner-time-row { background: var(--paper-2); }
+
+/* ── Settings: palette picker ──────────────────────────────────────────── */
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 4px;
+}
+.theme-option {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--ink) 4%, transparent);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+.theme-option:hover {
+  border-color: var(--line-strong);
+  transform: translateY(-1px);
+}
+.theme-option[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.theme-option:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--teal) 45%, transparent);
+  outline-offset: 2px;
+}
+.theme-swatch {
+  display: grid;
+  flex: 0 0 66px;
+  width: 66px;
+  height: 50px;
+  grid-template-columns: 1.15fr 0.85fr 16px;
+  grid-template-rows: 16px 1fr;
+  grid-template-areas:
+    "top top top"
+    "paper accent ink";
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #fff 28%, transparent);
+}
+.theme-swatch > span { display: block; min-width: 0; }
+.theme-swatch__top { grid-area: top; background: var(--masthead-bg); }
+.theme-swatch__paper { grid-area: paper; background: var(--page-bg); }
+.theme-swatch__accent { grid-area: accent; background: var(--primary-bg); }
+.theme-swatch__ink { grid-area: ink; background: var(--teal); }
+.theme-option__copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.theme-option__copy strong {
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.45;
+}
+.theme-option__copy small {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.theme-option__current {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+
+@media (max-width: 560px) {
+  .theme-grid { grid-template-columns: 1fr; gap: 8px; }
+  .theme-swatch { flex-basis: 60px; width: 60px; height: 46px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .theme-option { transition: none; }
+  .theme-option:hover { transform: none; }
+}
+
+/* ── Semantic states follow the palette (warnings stay distinguishable) ── */
+.brief-sun { color: var(--accent-strong); }
+.kind-change, .kind-review { color: var(--warning-ink); background: var(--amber-soft); }
+.kind-new { color: var(--teal); background: var(--teal-soft); }
+.brief-gap { color: var(--warning-ink); background: var(--amber-soft); }
+.banner--warn {
+  color: var(--warning-ink);
+  border-color: color-mix(in srgb, var(--amber) 28%, var(--line));
+  background: var(--amber-soft);
+}
+.banner--danger {
+  color: var(--red);
+  border-color: color-mix(in srgb, var(--red) 28%, var(--line));
+  background: var(--red-soft);
+}
+.banner--info {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--paper) 74%, transparent);
+}
+.review-reasons {
+  color: var(--warning-ink);
+  border-color: color-mix(in srgb, var(--amber) 30%, var(--line));
+  background: var(--amber-soft);
+}
+.review-reasons strong { color: var(--warning-ink); }
+.evidence--unverified {
+  border-left-color: var(--amber);
+  background: var(--amber-soft);
+}
+.btn-confirm {
+  color: var(--warning-ink);
+  border-color: color-mix(in srgb, var(--amber) 35%, var(--line));
+  background: var(--amber-soft);
+}
+.btn-confirm:hover:not(:disabled) {
+  border-color: var(--amber);
+  background: color-mix(in srgb, var(--amber-soft) 72%, var(--paper));
+}
+.task-tag--needs_review { color: var(--warning-ink); background: var(--amber-soft); }
+.task-tag--done, .task-tag--dismissed, .status-chip { background: var(--bg-deep); }
+.task-tag--recurring {
+  color: var(--teal);
+  border-color: color-mix(in srgb, var(--teal) 32%, var(--line));
+  background: var(--teal-soft);
+}
+.habit-panel {
+  border-color: color-mix(in srgb, var(--amber) 28%, var(--line));
+  background: var(--amber-soft);
+}
+.habit-suggestion { border-top-color: color-mix(in srgb, var(--amber) 28%, var(--line)); }
+.toast--error { background: var(--red); }
+.toast button { color: var(--accent-soft); }
+
+:root { --warning-ink: color-mix(in srgb, var(--amber) 62%, var(--ink)); }

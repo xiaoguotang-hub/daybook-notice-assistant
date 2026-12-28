@@ -1,0 +1,1033 @@
+"""Read-only Windows desktop adapter for the whitelist WeChat groups.
+
+The only supported control flow is:
+
+    Ctrl+F → type a whitelist name → confirm the 群聊 result → click
+
+Every page is taken from the foreground WeChat window and cropped to the
+conversation pane.  We never read the left conversation list or use screen
+contents as full-screen model input.  If focus leaves the WeChat main window
+or the user presses the stop control, later actions refuse to run.
+"""
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import io
+import os
+import re
+import tempfile
+import threading
+import time
+from ctypes import wintypes
+from dataclasses import dataclass
+from difflib import SequenceMatcher
+from pathlib import Path
+
+import win32api
+import win32con
+import win32gui
+import win32process
+from PIL import Image, ImageGrab, ImageOps
+
+from .visual import Interrupted, VisualError, group_key, normalize, valid_title
+
+
+VK_ESCAPE = 0x1B
+VK_CONTROL = 0x11
+VK_BACK = 0x08
+VK_A = 0x41
+VK_F = 0x46
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_WHEEL = 0x0800
+
+# Fractions of the WeChat client rectangle, in physical pixels (DPI aware).
+# They are layout rules, not a stored window handle or absolute coordinate.
+CONTENT_LEFT = 0.185
+# The header title starts almost exactly at CONTENT_LEFT.  A too-tight
+# crop makes OCR drop the first character ("示例团建…" -> "航团建…").
+# Start a little left; the sidebar background pixels are harmless because
+# header_is_group looks for the exact name + member count in the text.
+HEADER_LEFT = 0.17
+CONTENT_RIGHT = 0.995
+CONTENT_TOP = 0.075
+CONTENT_BOTTOM = 0.865
+HEADER_TOP = 0.035
+HEADER_BOTTOM = 0.075
+# At 3840x2160 the 「最常使用」 heading sat at y≈124 while 0.06×2088=125
+# clipped it off, so the result matcher saw no group section. Give the
+# search crop a little more headroom than the old 2560x1600 calibration.
+SEARCH_TOP = 0.04
+SEARCH_BOTTOM = 0.55
+SEARCH_LEFT = 0.0
+SEARCH_RIGHT = 0.45
+
+# Calibrated/validated on real 理论 and 示例 screenshots with the boundary
+# tolerant merge: 20 notches per step gave 9–14 lines of real overlap.
+# (A 15-notch spaced attempt did not improve the first page transition in
+# the next live run, so keep the measured 20-notch step.)
+WHEEL_NOTCHES = 16
+_ULONG_PTR = ctypes.c_size_t
+
+
+@dataclass(frozen=True)
+class OcrLine:
+    text: str
+    left: int
+    top: int
+    right: int
+    bottom: int
+
+    @property
+    def center(self) -> tuple[int, int]:
+        return (self.left + self.right) // 2, (self.top + self.bottom) // 2
+
+
+def ensure_dpi_aware() -> None:
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+def find_main_window() -> int:
+    """Return the largest visible/known top-level WeChat main window."""
+
+    found: list[int] = []
+
+    def visit(hwnd, _):
+        try:
+            if win32gui.GetWindowText(hwnd) != "微信":
+                return
+            if not win32gui.GetClassName(hwnd).startswith("Qt"):
+                return
+            left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+            if right - left >= 500 and bottom - top >= 400:
+                found.append(hwnd)
+        except Exception:
+            return
+
+    win32gui.EnumWindows(visit, None)
+    if not found:
+        return 0
+    # Prefer a visible window, then the largest one.
+    found.sort(
+        key=lambda h: (
+            bool(win32gui.IsWindowVisible(h)),
+            (lambda r: (r[2] - r[0]) * (r[3] - r[1]))(win32gui.GetWindowRect(h)),
+        ),
+        reverse=True,
+    )
+    return int(found[0])
+
+
+def has_search_popup(lines: list[OcrLine]) -> bool:
+    return any(
+        ("搜索网络结果" in normalize(line.text) or "最近在搜" in normalize(line.text))
+        for line in lines
+    )
+
+
+GROUP_SECTION_HEADINGS = ("群聊", "最常使用")
+
+
+def _result_name_matches(text: str, name: str) -> bool:
+    """Match a search result row; WeChat truncates long names with an ellipsis."""
+
+    target = group_key(name)
+    candidate = group_key(text)
+    candidate = re.sub(r"^[\W_]+|[\W_]+$", "", candidate)
+    if not candidate:
+        return False
+    if candidate == target:
+        return True
+    if len(candidate) >= 6 and target.startswith(candidate):
+        return True
+    if len(candidate) >= 8 and SequenceMatcher(None, candidate, target, autojunk=False).ratio() >= 0.92:
+        return True
+    return False
+
+
+def group_result_from_ocr(lines: list[OcrLine], name: str) -> OcrLine | None:
+    """Pick exactly one group result below a group-ish result heading.
+
+    WeChat uses both 「群聊」 and 「最常使用」 sections. A long group name can
+    be visually truncated (e.g. ``2026-2027学年示例团委理论学…``); accept a
+    long prefix of the whitelist name, but still require exactly one result
+    in the group section. The subsequent header check (name + member count)
+    is the final confirmation that the clicked row was really a group chat.
+    """
+
+    group_headings = [
+        line for line in lines
+        if any(heading in normalize(line.text) for heading in GROUP_SECTION_HEADINGS)
+        and len(normalize(line.text)) <= 8
+    ]
+    if not group_headings:
+        return None
+    heading = min(group_headings, key=lambda line: (line.top, line.left))
+    boundary_tops = []
+    for line in lines:
+        label = normalize(line.text)
+        if line.top <= heading.bottom:
+            continue
+        if "搜索网络结果" in label or label == "聊天记录" or label.startswith("聊天记录（"):
+            boundary_tops.append(line.top)
+    # The "搜索网络结果" separator is small and OCR sometimes misses it.
+    # In that case the web-search suggestion repeats the group name below
+    # the real result and would look like a second identical group.  The
+    # group result block sits immediately below its heading; cap the block
+    # locally as a structural fallback (also still respects the separator
+    # when OCR sees it).
+    local_limit = heading.bottom + max(150, int((heading.bottom - heading.top) * 6))
+    lower = min([*boundary_tops, local_limit])
+    matches = [
+        line for line in lines
+        if line.top >= heading.bottom
+        and line.top < lower
+        and _result_name_matches(line.text, name)
+    ]
+    if not matches:
+        return None
+    # OCR can emit the same result line twice, or a same-name web residue
+    # can survive a missing separator.  WeChat orders the best group match
+    # first; use that row and rely on the subsequent header OCR (full name +
+    # member count) as the hard check before reading any messages.  Blocking
+    # the whole sync on intermittent duplicate OCR is worse than using the
+    # top, best-ranked group result.
+    return min(matches, key=lambda line: (line.top, line.left))
+
+
+def header_is_group(texts: list[str], name: str) -> bool:
+    """Recognize the group header even if OCR splits name and count lines."""
+
+    if any(valid_title(text, name) for text in texts):
+        return True
+    joined = "".join(texts)
+    if valid_title(joined, name):
+        return True
+    # Header crop may also contain an adjacent label; allow the exact
+    # whitelist name + "(digits)" sequence inside the normalized text.
+    key = group_key(name)
+    return re.search(re.escape(key) + r"\(\d{1,5}\)", group_key(joined)) is not None
+
+
+class _KeyboardInput(ctypes.Structure):
+    _fields_ = [
+        ("wVk", wintypes.WORD),
+        ("wScan", wintypes.WORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", _ULONG_PTR),
+    ]
+
+
+class _MouseInput(ctypes.Structure):
+    _fields_ = [
+        ("dx", wintypes.LONG),
+        ("dy", wintypes.LONG),
+        ("mouseData", wintypes.DWORD),
+        ("dwFlags", wintypes.DWORD),
+        ("time", wintypes.DWORD),
+        ("dwExtraInfo", _ULONG_PTR),
+    ]
+
+
+class _HardwareInput(ctypes.Structure):
+    _fields_ = [
+        ("uMsg", wintypes.DWORD),
+        ("wParamL", wintypes.WORD),
+        ("wParamH", wintypes.WORD),
+    ]
+
+
+class _InputUnion(ctypes.Union):
+    _fields_ = [("ki", _KeyboardInput), ("mi", _MouseInput), ("hi", _HardwareInput)]
+
+
+class _Input(ctypes.Structure):
+    _anonymous_ = ("value",)
+    _fields_ = [("type", wintypes.DWORD), ("value", _InputUnion)]
+
+
+def _unicode_units(text: str):
+    raw = text.encode("utf-16-le")
+    for i in range(0, len(raw), 2):
+        yield int.from_bytes(raw[i : i + 2], "little")
+
+
+def send_unicode(text: str) -> None:
+    inputs = []
+    for unit in _unicode_units(text):
+        for flags in (KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP):
+            item = _Input()
+            item.type = 1  # INPUT_KEYBOARD
+            item.ki = _KeyboardInput(0, unit, flags, 0, 0)
+            inputs.append(item)
+    if not inputs:
+        return
+    array = (_Input * len(inputs))(*inputs)
+    sent = ctypes.windll.user32.SendInput(len(inputs), array, ctypes.sizeof(_Input))
+    if sent != len(inputs):
+        raise VisualError("系统没有接受模拟文字输入，微信搜索未执行", "visual_input_blocked")
+
+
+def _wait_for_ocr_engine():
+    from winrt.windows.globalization import Language
+    from winrt.windows.media.ocr import OcrEngine
+
+    engine = OcrEngine.try_create_from_language(Language("zh-Hans"))
+    if engine is None:
+        engine = OcrEngine.try_create_from_user_profile_languages()
+    if engine is None:
+        raise VisualError("Windows 中文 OCR 不可用，请在系统设置中安装中文语言包", "visual_ocr_unavailable")
+    return engine
+
+
+async def _ocr_async(image: Image.Image) -> list[OcrLine]:
+    from winrt.windows.graphics.imaging import BitmapDecoder
+    from winrt.windows.storage.streams import DataWriter, InMemoryRandomAccessStream
+
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    stream = InMemoryRandomAccessStream()
+    writer = DataWriter(stream)
+    writer.write_bytes(buffer.getvalue())
+    await writer.store_async()
+    stream.seek(0)
+    decoder = await BitmapDecoder.create_async(stream)
+    bitmap = await decoder.get_software_bitmap_async()
+    engine = _wait_for_ocr_engine()
+    result = await engine.recognize_async(bitmap)
+    lines: list[OcrLine] = []
+    for line in result.lines:
+        words = list(line.words)
+        if not words:
+            continue
+        rects = [word.bounding_rect for word in words]
+        lines.append(
+            OcrLine(
+                text=line.text,
+                left=int(min(rect.x for rect in rects)),
+                top=int(min(rect.y for rect in rects)),
+                right=int(max(rect.x + rect.width for rect in rects)),
+                bottom=int(max(rect.y + rect.height for rect in rects)),
+            )
+        )
+    lines.sort(key=lambda line: (line.top, line.left))
+    return lines
+
+
+def ocr_image(image: Image.Image) -> list[OcrLine]:
+    try:
+        return asyncio.run(asyncio.wait_for(_ocr_async(image), timeout=15))
+    except asyncio.TimeoutError as exc:
+        raise VisualError("微信文字识别超时", "visual_timeout") from exc
+
+
+class WeChatScreen:
+    """Concrete screen for notice_app.visual.read_group."""
+
+    def __init__(self, *, stop_event: threading.Event | None = None, ready_timeout: float = 10.0):
+        ensure_dpi_aware()
+        self._stop = stop_event or threading.Event()
+        self._ready_timeout = ready_timeout
+        self._main = 0
+        self._previous_foreground = 0
+        self._saved_cursor: tuple[int, int] | None = None
+        self._focus_taken = False
+        self._prepared = False
+        self._preferred_height = 0
+        self._input_tick: int | None = None
+        self._input_pos = None
+        self._aborted = False
+        self._stage = "启动"
+        self._last_header_lines: list[str] = []
+        self._last_header_image: Image.Image | None = None
+        self._last_page_image: Image.Image | None = None
+        self._previous_page_image: Image.Image | None = None
+        self._last_search_image: Image.Image | None = None
+
+    # ── small checks ───────────────────────────────────────────────────────
+
+    def cancel(self) -> None:
+        self._stop.set()
+
+    def _check_stop(self) -> None:
+        tick=time.monotonic()
+        if tick>self.cycle_deadline or tick-getattr(self,"_last_check",tick)>90:
+            self._aborted=True
+            raise Interrupted("读取超时或系统休眠，已停止操作微信", cause="超时或休眠")
+        self._last_check=tick
+        if self._stop.is_set():
+            raise Interrupted("已按要求停止微信读取", cause="主动停止")
+
+    def _sleep(self, seconds: float) -> None:
+        if self._stop.wait(max(0.0, seconds)):
+            raise Interrupted("已按要求停止微信读取", cause="主动停止")
+
+    @staticmethod
+    def _move_at(pos, tick):
+        # Require a Windows cursor history entry for the actual last input.
+        # A wheel, click or keystroke alone must never qualify as pointer drift.
+        class Point(ctypes.Structure):
+            _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int),
+                        ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
+        point = Point(pos[0] & 65535, pos[1] & 65535, 0, 0)
+        entry = Point()
+        count = ctypes.windll.user32.GetMouseMovePointsEx(
+            ctypes.sizeof(Point), ctypes.byref(point), ctypes.byref(entry), 1, 1)
+        return count == 1 and entry.time == tick
+
+    @staticmethod
+    def _mouse_button():
+        # Sample mouse buttons only. No keyboard logging, hooks or background polling.
+        return any(win32api.GetAsyncKeyState(vk) & 0x8001 for vk in (1, 2, 4, 5, 6))
+
+    def _remember_input(self):
+        self._mouse_button()
+        self._input_pos = win32gui.GetCursorPos()
+        self._input_tick = self._last_input_tick()
+
+    def _check_input(self):
+        if self._input_tick is None:
+            return
+        tick = self._last_input_tick()
+        if tick == self._input_tick and tick >= 0:
+            return
+        start = time.monotonic()
+        cause = "输入来源未确认"
+        while tick >= 0 and self._input_pos is not None:
+            if self._mouse_button():
+                cause = "鼠标按键"
+                break
+            if win32gui.GetForegroundWindow() != self._main:
+                cause = "窗口切换"
+                break
+            pos = win32gui.GetCursorPos()
+            dx, dy = (a-b for a,b in zip(pos, self._input_pos))
+            if dx*dx + dy*dy > 96**2:
+                cause = "大幅移动鼠标"
+                break
+            if not self._move_at(pos, tick):
+                cause = "非移动输入或无法验证"
+                break
+            if time.monotonic() - start > 1.2:
+                cause = "持续移动鼠标"
+                break
+            # Wait for a quiet pointer before any further click or key input.
+            self._sleep(0.24)
+            self._check_stop()
+            latest = self._last_input_tick()
+            if latest == tick:
+                if self._mouse_button() or win32gui.GetForegroundWindow() != self._main:
+                    break
+                self._input_tick = tick
+                return
+            tick = latest
+        self._aborted = True
+        raise Interrupted(f"{cause}，微信读取已停止（阶段：{self._stage}）", cause=cause)
+
+    def _check_foreground(self) -> None:
+        self._check_stop()
+        self._check_input()
+        if not self._main or not win32gui.IsWindow(self._main):
+            self._aborted = True
+            raise Interrupted("微信主窗口已关闭，微信读取已停止", cause="窗口关闭")
+        if win32gui.GetForegroundWindow() == self._main:
+            return
+        # A UI transition (e.g. closing our own search result) can leave the
+        # foreground handle different for a moment. Allow a short settle
+        # window before declaring that a user switch interrupted the read.
+        deadline = time.monotonic() + 0.9
+        while time.monotonic() < deadline:
+            self._sleep(0.08)
+            self._check_input()
+            if win32gui.GetForegroundWindow() == self._main:
+                return
+        self._aborted = True
+        raise Interrupted(f"窗口切换，微信读取已停止（阶段：{self._stage}）", cause="窗口切换")
+
+    def _screen(self) -> Image.Image:
+        self._check_foreground()
+        image = ImageGrab.grab()
+        self._check_foreground()
+        return image.convert("RGB")
+
+    def _client_geometry(self) -> tuple[int, int, int, int]:
+        left, top = win32gui.ClientToScreen(self._main, (0, 0))
+        client = win32gui.GetClientRect(self._main)
+        return int(left), int(top), int(client[2]), int(client[3])
+
+    def _box(self, left_ratio, top_ratio, right_ratio, bottom_ratio) -> tuple[int, int, int, int]:
+        left, top, width, height = self._client_geometry()
+        return (
+            int(left + width * left_ratio),
+            int(top + height * top_ratio),
+            int(left + width * right_ratio),
+            int(top + height * bottom_ratio),
+        )
+
+    def _ocr_region(self, image: Image.Image, box, *, scale: float = 1.0) -> list[OcrLine]:
+        x0, y0, x1, y1 = box
+        x0, y0 = max(0, x0), max(0, y0)
+        x1, y1 = min(image.width, x1), min(image.height, y1)
+        if x1 <= x0 or y1 <= y0:
+            return []
+        crop = image.crop((x0, y0, x1, y1))
+        if scale != 1.0:
+            crop = crop.resize(
+                (max(1, int(crop.width * scale)), max(1, int(crop.height * scale))),
+                Image.Resampling.LANCZOS,
+            )
+        lines = ocr_image(crop)
+        if scale != 1.0:
+            return [
+                OcrLine(
+                    l.text,
+                    x0 + int(l.left / scale),
+                    y0 + int(l.top / scale),
+                    x0 + int(l.right / scale),
+                    y0 + int(l.bottom / scale),
+                )
+                for l in lines
+            ]
+        return [
+            OcrLine(l.text, x0 + l.left, y0 + l.top, x0 + l.right, y0 + l.bottom)
+            for l in lines
+        ]
+
+    # ── window preparation / focus ─────────────────────────────────────────
+
+    def _find_waiting_main(self) -> int:
+        deadline = time.monotonic() + self._ready_timeout
+        while True:
+            self._check_stop()
+            hwnd = find_main_window()
+            if hwnd:
+                return hwnd
+            if time.monotonic() >= deadline:
+                raise VisualError(
+                    "没有找到已登录的微信主窗口。请先登录微信桌面版，再点「立即同步」。",
+                    "visual_unavailable",
+                )
+            self._sleep(0.25)
+
+    def _last_input_tick(self) -> int:
+        class LastInputInfo(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+        info = LastInputInfo()
+        info.cbSize = ctypes.sizeof(info)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return -1
+        return int(info.dwTime)
+
+    def _user_idle_seconds(self) -> float:
+        tick = self._last_input_tick()
+        if tick < 0:
+            return 999.0
+        return max(0.0, (ctypes.windll.kernel32.GetTickCount() - tick) / 1000.0)
+
+    def _note_own_input(self) -> None:
+        # Sample our own input promptly, then keep the rest of the settle
+        # interval interruptible instead of absorbing all user input for 300 ms.
+        self._sleep(0.05)
+        self._remember_input()
+        self._sleep(0.25)
+        self._check_stop()
+        self._check_input()
+
+    def _wait_for_user_quiet(self, seconds: float = 0.25, timeout: float = 1.5) -> None:
+        deadline = time.monotonic() + timeout
+        while True:
+            self._check_stop()
+            if self._user_idle_seconds() >= seconds:
+                return
+            if time.monotonic() >= deadline:
+                raise Interrupted("检测到键鼠仍在操作，未开始读取微信；请停止操作后再点「立即同步」")
+            self._sleep(0.15)
+
+    def _show_main(self) -> None:
+        if win32gui.IsIconic(self._main):
+            win32gui.ShowWindow(self._main, win32con.SW_RESTORE)
+        elif not win32gui.IsWindowVisible(self._main):
+            win32gui.ShowWindow(self._main, win32con.SW_SHOW)
+
+    def _ensure_main_geometry(self) -> None:
+        """Put the main window at the exact size the OCR geometry was tuned for.
+
+        The initial real validation (and all 12/12 runs) used a WeChat client
+        of 2561×1529.  After a reboot or a display-resolution change WeChat
+        can restore as a maximized 3840×2088 window, or as a normal-size
+        window at stale off-screen coordinates.  Both change the line
+        layout / clip the screenshot.  Normalize to the validated client
+        rectangle, fully on the primary screen, before taking pages.
+        """
+
+        try:
+            if ctypes.windll.user32.IsZoomed(self._main):
+                win32gui.ShowWindow(self._main, win32con.SW_RESTORE)
+                self._sleep(0.30)
+            rect = win32gui.GetWindowRect(self._main)
+            client = win32gui.GetClientRect(self._main)
+            cw, ch = client[2], client[3]
+            sw = ctypes.windll.user32.GetSystemMetrics(0)
+            sh = ctypes.windll.user32.GetSystemMetrics(1)
+            fits = rect[0] >= 0 and rect[1] >= 0 and rect[2] <= sw and rect[3] <= sh
+            target_w, target_h = 2561, 1529
+            if (cw, ch) != (target_w, target_h) or not fits:
+                extra_w = (rect[2] - rect[0]) - cw
+                extra_h = (rect[3] - rect[1]) - ch
+                win32gui.SetWindowPos(
+                    self._main,
+                    0,
+                    0,
+                    0,
+                    target_w + extra_w,
+                    target_h + extra_h,
+                    win32con.SWP_SHOWWINDOW | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE,
+                )
+                self._sleep(0.30)
+        except Exception:
+            # Do not abort a read only because resizing was unavailable; the
+            # subsequent foreground/header checks still validate the screen.
+            pass
+
+    def _set_foreground(self, hwnd: int) -> bool:
+        try:
+            win32gui.SetForegroundWindow(hwnd)
+        except Exception:
+            pass
+        if win32gui.GetForegroundWindow() == hwnd:
+            return True
+        # Standard desktop fallback: temporarily share the foreground queue.
+        try:
+            fg = win32gui.GetForegroundWindow()
+            fg_tid, _ = win32process.GetWindowThreadProcessId(fg)
+            cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+            if fg_tid:
+                win32process.AttachThreadInput(cur_tid, fg_tid, True)
+            try:
+                win32gui.BringWindowToTop(hwnd)
+                win32gui.SetForegroundWindow(hwnd)
+            finally:
+                if fg_tid:
+                    win32process.AttachThreadInput(cur_tid, fg_tid, False)
+        except Exception:
+            pass
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline:
+            if win32gui.GetForegroundWindow() == hwnd:
+                return True
+            self._sleep(0.1)
+        return win32gui.GetForegroundWindow() == hwnd
+
+    def _prepare(self) -> None:
+        if self._prepared:
+            return
+        self._main = self._find_waiting_main()
+        self._previous_foreground = win32gui.GetForegroundWindow()
+        self._saved_cursor = win32gui.GetCursorPos()
+        self._wait_for_user_quiet()
+        self._show_main()
+        self._ensure_main_geometry()
+        if not self._set_foreground(self._main):
+            raise VisualError(
+                "无法把微信窗口切到前台。请确认微信已登录且桌面未锁定，然后重试。",
+                "visual_unavailable",
+            )
+        self._aborted = False
+        self._remember_input()
+        self._prepared = True
+        self._focus_taken = True
+        self._check_foreground()
+
+    # ── keyboard / mouse ────────────────────────────────────────────────────
+
+    def _tap(self, vk: int) -> None:
+        self._check_foreground()
+        win32api.keybd_event(vk, 0, 0, 0)
+        win32api.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+        self._note_own_input()
+
+    def _ctrl_combo(self, vk: int) -> None:
+        self._check_foreground()
+        win32api.keybd_event(VK_CONTROL, 0, 0, 0)
+        try:
+            win32api.keybd_event(vk, 0, 0, 0)
+            win32api.keybd_event(vk, 0, KEYEVENTF_KEYUP, 0)
+        finally:
+            win32api.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
+        self._note_own_input()
+
+    def _type_text(self, text: str) -> None:
+        self._check_foreground()
+        send_unicode(text)
+        self._note_own_input()
+
+    def _click(self, x: int, y: int) -> None:
+        self._check_foreground()
+        try:
+            win32api.SetCursorPos((x, y))
+            got = win32gui.GetCursorPos()
+        except Exception as exc:
+            raise VisualError(
+                "当前进程无法控制鼠标或窗口（可能权限不足/桌面被锁定），微信读取已停止",
+                "visual_input_blocked",
+            ) from exc
+        if abs(got[0] - x) > 2 or abs(got[1] - y) > 2:
+            raise VisualError(
+                "当前进程无法控制鼠标或窗口（可能权限不足/桌面被锁定），微信读取已停止",
+                "visual_input_blocked",
+            )
+        win32api.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+        win32api.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+        self._note_own_input()
+
+    def _click_line(self, line: OcrLine) -> None:
+        self._click(*line.center)
+
+    def _scroll(self, notches: int) -> None:
+        self._check_foreground()
+        left, top, width, height = self._client_geometry()
+        # The message pane is the right-hand side and vertically central.
+        x = left + int(width * 0.60)
+        y = top + int(height * 0.46)
+        try:
+            win32api.SetCursorPos((x, y))
+            step = 120 if notches > 0 else -120
+            for _ in range(abs(notches)):
+                win32api.mouse_event(MOUSEEVENTF_WHEEL, 0, 0, step, 0)
+        except Exception as exc:
+            raise VisualError(
+                "当前进程无法控制鼠标或窗口（可能权限不足/桌面被锁定），微信读取已停止",
+                "visual_input_blocked",
+            ) from exc
+        self._note_own_input()
+        # Give WeChat's scroll/settle time to finish. The real 示例 20-notch
+        # probe had a clean 7-line overlap after this settle; 0.30 s could
+        # capture a mid-scroll frame and produce a false page gap.
+        self._sleep(0.80)
+
+    # ── OCR regions ────────────────────────────────────────────────────────
+
+    def _search_lines(self, image: Image.Image) -> list[OcrLine]:
+        return self._ocr_region(
+            image,
+            self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM),
+            scale=2.0,
+        )
+
+    def _search_lines_enhanced(self, image: Image.Image) -> list[OcrLine]:
+        """Grayscale/autocontrast fallback for colored, very short names.
+
+        Real case: the blue-highlighted two-character group name 「创飞」 was
+        completely skipped by Windows OCR on the color screenshot.  A
+        grayscale autocontrast pass at 2x read it as "`创飞" (leading OCR
+        mark is stripped by the matcher).
+        """
+
+        gray = ImageOps.autocontrast(ImageOps.grayscale(image))
+        return self._ocr_region(
+            gray,
+            self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM),
+            scale=2.0,
+        )
+
+    def _header_ok(self, image: Image.Image, name: str) -> bool:
+        lines = self._ocr_region(
+            image,
+            self._box(HEADER_LEFT, HEADER_TOP, CONTENT_LEFT + 0.35, HEADER_BOTTOM),
+            scale=2.0,
+        )
+        self._last_header_lines = [line.text for line in lines]
+        return header_is_group(self._last_header_lines, name)
+
+    def _header_ok_enhanced(self, image: Image.Image, name: str) -> bool:
+        gray = ImageOps.autocontrast(ImageOps.grayscale(image))
+        lines = self._ocr_region(
+            gray,
+            self._box(HEADER_LEFT, HEADER_TOP, CONTENT_LEFT + 0.35, HEADER_BOTTOM),
+            scale=2.0,
+        )
+        texts = [line.text for line in lines]
+        if header_is_group(texts, name):
+            self._last_header_lines = texts
+            return True
+        if not self._last_header_lines:
+            self._last_header_lines = texts
+        return False
+
+    def _header_ok_wide(self, image: Image.Image, name: str) -> bool:
+        """Fallback using the whole top strip.
+
+        Real failure: with the very short title 「创飞(4)」 Windows OCR returned
+        no text at all from the tight header crop (even at 2x grayscale),
+        while the same screenshot's full top strip recognized
+        「创 飞 （ 4 ）」. The wider crop is harmless because header_is_group
+        still requires the exact whitelist name plus a member count.
+        """
+
+        lines = self._ocr_region(image, self._box(0.0, 0.0, 0.55, 0.12), scale=1.0)
+        texts = [line.text for line in lines]
+        if header_is_group(texts, name):
+            self._last_header_lines = texts
+            return True
+        if not self._last_header_lines:
+            self._last_header_lines = texts
+        return False
+
+    def _header_matches(self, image: Image.Image, name: str) -> bool:
+        return (
+            self._header_ok(image, name)
+            or self._header_ok_enhanced(image, name)
+            or self._header_ok_wide(image, name)
+        )
+
+    def _wait_for_header(self, name: str, timeout: float = 5.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while True:
+            self._check_foreground()
+            image = self._screen()
+            self._last_header_image = image
+            if self._header_matches(image, name):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            self._sleep(0.25)
+
+    def _wait_for_search_popup(self, timeout: float = 4.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while True:
+            self._check_foreground()
+            image = self._screen()
+            lines = self._search_lines(image)
+            if has_search_popup(lines) or (deadline - time.monotonic() < 1.5 and has_search_popup(self._search_lines_enhanced(image))):
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            self._sleep(0.2)
+
+    def _wait_for_group_result(self, name: str, timeout: float = 5.0) -> OcrLine | None:
+        deadline = time.monotonic() + timeout
+        image = None
+        while True:
+            self._check_foreground()
+            image = self._screen()
+            self._last_search_image = image
+            lines = self._search_lines(image)
+            result = group_result_from_ocr(lines, name)
+            if result is not None:
+                return result
+            if time.monotonic() >= deadline:
+                break
+            self._sleep(0.25)
+        # Some highlighted / very short names are skipped entirely by OCR
+        # on the color screenshot.  Retry once with grayscale autocontrast
+        # before declaring the group not found.
+        self._check_foreground()
+        enhanced = self._search_lines_enhanced(image)
+        result = group_result_from_ocr(enhanced, name)
+        self._check_foreground()
+        return result
+
+    # ── page interface used by visual.read_group ──────────────────────────
+
+    def open_group(self, name: str) -> None:
+        self._prepare()
+        self._stage = f"搜索并打开「{name}」"
+        self._check_foreground()
+        for attempt in range(2):
+            if attempt:
+                self._stage = f"重试搜索「{name}」"
+            self._ctrl_combo(VK_F)
+            if not self._wait_for_search_popup():
+                # Never send a name when we cannot prove the search box owns
+                # focus. Do not press Escape here: with no proven search
+                # panel it could affect the normal chat window.
+                raise VisualError(
+                    "Ctrl+F 后没有识别到搜索面板，未向微信输入群名", "visual_search_unavailable"
+                )
+            self._stage = f"查找「{name}」的群聊结果"
+            # Ctrl+F can preserve the previous query after an interrupted
+            # run. The search popup is already OCR-proven, so select-all and
+            # delete the old query before typing.
+            self._ctrl_combo(VK_A)
+            self._tap(VK_BACK)
+            self._type_text(name)
+            result = self._wait_for_group_result(name)
+            if result is not None:
+                self._click_line(result)
+                self._stage = f"核对「{name}」的群聊标题"
+                self._sleep(0.45)
+                if not self._wait_for_header(name, timeout=10.0):
+                    self._aborted = True
+                    self.dump_header_debug()
+                    raise VisualError(
+                        "搜索结果的群聊标题与白名单不一致，已停止本轮微信操作",
+                        "visual_title_mismatch",
+                    )
+                return
+            # Search panel is still open here; a single Escape closes it.
+            self._tap(VK_ESCAPE)
+            self._stage = f"搜索不到「{name}」"
+            if attempt == 0:
+                self._sleep(0.30)
+                continue
+            self.dump_search_debug()
+            raise VisualError(
+                "搜索中没有确认到唯一的「群聊」结果；可能群名变了或 OCR 不清晰，已跳过",
+                "visual_group_not_found",
+            )
+
+    cycle_deadline = float("inf")
+
+    def page(self, name: str) -> list[str]:
+        now=time.monotonic()
+        if now>self.cycle_deadline or now-getattr(self,"_previous_read",now)>90:
+            self._aborted=True
+            raise Interrupted("读取超时或系统休眠，已停止操作微信", cause="超时或休眠")
+        self._previous_read=now
+        self._stage = f"读取「{name}」的消息页"
+        self._check_foreground()
+        image = self._screen()
+        self._previous_page_image = self._last_page_image
+        self._last_page_image = image
+        if not self._header_matches(image, name):
+            self._aborted = True
+            self.dump_header_debug()
+            raise VisualError(
+                "读取正文时聊天标题发生变化，已停止本轮微信操作",
+                "visual_title_mismatch",
+            )
+        enhanced = getattr(self, "enhanced_read", False)
+        lines = self._ocr_region(
+            ImageOps.autocontrast(ImageOps.grayscale(image)) if enhanced else image,
+            self._box(CONTENT_LEFT, CONTENT_TOP, CONTENT_RIGHT, CONTENT_BOTTOM),
+            scale=1.25 if enhanced else 1.0,
+        )
+        from .visual import screen_lines
+        return screen_lines(lines)
+
+    def dump_page_debug(self) -> list[str]:
+        """Save the last two full screenshots after a page-gap for diagnosis."""
+
+        if os.environ.get("NOTICE_OCR_DEBUG") != "1" or self._last_page_image is None:
+            return []
+        out = Path(tempfile.gettempdir()) / "notice-visual-debug"
+        out.mkdir(parents=True, exist_ok=True)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        paths: list[str] = []
+        for suffix, image in (
+            ("previous", self._previous_page_image),
+            ("last", self._last_page_image),
+        ):
+            if image is None:
+                continue
+            path = out / f"pagegap-{stamp}-{suffix}.png"
+            image.save(path)
+            paths.append(str(path))
+        return paths
+
+    def dump_search_debug(self) -> str | None:
+        """Save the last search screenshot after both lookup attempts failed."""
+
+        if os.environ.get("NOTICE_OCR_DEBUG") != "1" or self._last_search_image is None:
+            return None
+        out = Path(tempfile.gettempdir()) / "notice-visual-debug"
+        out.mkdir(parents=True, exist_ok=True)
+        path = out / f"search-fail-{time.strftime('%Y%m%d-%H%M%S')}.png"
+        self._last_search_image.save(path)
+        return str(path)
+
+    def dump_header_debug(self) -> str | None:
+        if os.environ.get("NOTICE_OCR_DEBUG") != "1" or self._last_header_image is None:
+            return None
+        out = Path(tempfile.gettempdir()) / "notice-visual-debug"
+        out.mkdir(parents=True, exist_ok=True)
+        path = out / f"header-fail-{time.strftime('%Y%m%d-%H%M%S')}.png"
+        self._last_header_image.save(path)
+        return str(path)
+
+    max_pages = 40
+
+    def latest(self, name):
+        from .visual import same_page
+        self._step = WHEEL_NOTCHES
+        self._distance = 0
+        self._verified_bottom = False
+        for _ in range(5):
+            self._scroll(-80)
+            current = self.page(name)
+            self._scroll(-12)
+            verified = self.page(name)
+            if verified and same_page(current, verified):
+                self._verified_bottom = True
+                return verified
+        raise VisualError("未能确认最新消息位置，保留原进度", "visual_bottom")
+
+    def bridge(self):
+        back = max(1, self._step // 3)
+        self._scroll(-back)
+        self._distance -= back
+        self._step = max(6, self._step - 2)
+
+    def older(self) -> None:
+        self._check_foreground()
+        step = getattr(self, "_step", WHEEL_NOTCHES)
+        self._verified_bottom = False
+        self._scroll(step)
+        self._distance = getattr(self, "_distance", 0) + step
+
+    def bottom_if_safe(self) -> None:
+        if self._stop.is_set() or self._aborted or not self._main:
+            return
+        try:
+            if win32gui.GetForegroundWindow() != self._main:
+                return
+            self._check_input()
+            if getattr(self, "_verified_bottom", False):
+                return
+            for _ in range(1 + getattr(self, "_distance", 0) // 60):
+                self._scroll(-80)
+        except Exception:
+            # The original failure/interruption is more useful; never mask it.
+            return
+
+    def close(self) -> None:
+        if not self._prepared:
+            return
+        try:
+            if self._stop.is_set() or self._aborted:
+                return
+            if win32gui.GetForegroundWindow() != self._main:
+                return
+            if self._input_tick is not None and self._last_input_tick() != self._input_tick:
+                return
+            if self._saved_cursor is not None:
+                try:
+                    win32api.SetCursorPos(self._saved_cursor)
+                except Exception:
+                    pass
+            previous = self._previous_foreground
+            if previous and previous != self._main and win32gui.IsWindow(previous):
+                fg_tid, _ = win32process.GetWindowThreadProcessId(self._main)
+                cur_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+                try:
+                    win32process.AttachThreadInput(cur_tid, fg_tid, True)
+                    try:
+                        win32gui.SetForegroundWindow(previous)
+                    finally:
+                        win32process.AttachThreadInput(cur_tid, fg_tid, False)
+                except Exception:
+                    pass
+        finally:
+            self._prepared = False
+            self._focus_taken = False

@@ -1,0 +1,190 @@
+/* 月刊 · calendar spread */
+.db-folio {
+  --fo-ink: #201f19;
+  --fo-paper: #faf7ef;
+  --fo-muted: #766f61;
+  --fo-rule: #c9c5b7;
+  --fo-red: #bf3923;
+  --fo-serif: "Noto Serif SC","Songti SC","SimSun",serif;
+  --fo-latin: "Bodoni MT","Times New Roman",serif;
+  --fo-sans: Arial,"Noto Sans SC","Microsoft YaHei",sans-serif;
+  --fo-space: clamp(22px,3.75vw,92px);
+  --fo-gap: clamp(24px,2.68vw,62px);
+  font: clamp(14px,.98vw,22px)/1.4 var(--fo-sans);
+  color: var(--fo-ink);
+  background: var(--fo-paper);
+  font-synthesis: none;
+  padding: 4.25vh var(--fo-space) 4.1vh;
+  min-height: calc(100svh - var(--db-header, 10.1vh));
+  display: grid;
+  grid-template-columns: minmax(0,2.5fr) minmax(0,1fr);
+  gap: var(--fo-gap);
+  box-sizing: border-box;
+}
+.db-folio * {box-sizing:border-box}
+.db-folio button {margin:0;padding:0;min-height:0;box-shadow:none;background:none;font:inherit;color:inherit;border:none;border-radius:0;cursor:pointer;transition:color .18s,background-color .18s;text-align:left}
+.db-folio button:hover {color:var(--fo-red)}
+.db-folio button:disabled {cursor:default;opacity:.45}
+.db-folio button:focus-visible {outline:2px solid var(--fo-red);outline-offset:2px;z-index:1}
+.db-folio .fo-icon {width:1.34em;height:1.34em;display:block;stroke:currentColor;stroke-width:1.6;fill:none;flex-shrink:0}
+.db-folio .fo-star {fill:currentColor;stroke:none}
+.db-folio :is(.fo-mast,.fo-stamp,.fo-nav,.fo-week>span,.fo-num,.fo-entry,.fo-foot,.fo-legend,.fo-filter,.fo-heading,.fo-slot,.fo-countdown) {display:flex;align-items:center}
+.db-folio :is(.fo-page,.fo-aside) {display:flex;flex-direction:column;min-width:0}
+.db-folio .fo-aside {position:relative}
+.db-folio .fo-aside::before {content:"";position:absolute;height:100%;border-left:1px solid var(--fo-rule);left:calc(-.5 * var(--fo-gap))}
+.db-folio .fo-mast {justify-content:space-between;padding-bottom:3.1vh;min-height:12vh}
+.db-folio .fo-stamp {gap:1.95em}
+.db-folio .fo-en {font:400 clamp(65px,min(7.65vw,12.6vh),164px)/.83 var(--fo-latin);letter-spacing:-.045em;margin-left:-.023em}
+.db-folio .fo-year {display:grid;text-align:center;gap:.12em;margin-top:.4em;font:600 1.1em/1.6 var(--fo-serif);letter-spacing:.24em;white-space:nowrap}
+.db-folio .fo-year b {font:italic 400 1.56em/1.2 var(--fo-latin);letter-spacing:.01em}
+.db-folio .fo-nav {gap:1.7em;align-self:flex-end;margin-bottom:.7vh;white-space:nowrap}
+.db-folio .fo-nav button {font-size:.96em}
+.db-folio .fo-nav svg {width:1.7em;height:1.7em;stroke-width:1.2}
+.db-folio .fo-prev svg {transform:rotate(180deg)}
+.db-folio :is(.fo-week,.fo-days) {display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.db-folio .fo-week {border-block:1px solid var(--fo-ink);padding:.68em 0}
+.db-folio .fo-week>span {gap:.58em;justify-content:flex-start;padding-left:.8em;font-size:.91em;letter-spacing:.08em;font-weight:500}
+.db-folio .fo-week small {font-size:.75em;letter-spacing:.15em}
+.db-folio .fo-week>span:nth-last-child(-n+2) {color:var(--fo-red)}
+.db-folio .fo-days {flex:auto;border-bottom:1px solid var(--fo-ink)}
+.db-folio .fo-cell {min-width:0;position:relative;padding:.56em .41em .37em .73em;border-bottom:1px solid var(--fo-rule)}
+.db-folio .fo-cell:nth-last-child(-n+7) {border:none}
+.db-folio .fo-num {font:400 1.88em/1.03 var(--fo-latin);letter-spacing:-.037em;justify-content:space-between;width:100%;padding-bottom:.18em}
+.db-folio .fo-num::before {content:"";position:absolute;inset:0}
+.db-folio .fo-num small {margin-left:.94em;margin-right:auto;font:500 .39em var(--fo-sans);letter-spacing:.1em}
+.db-folio .fo-off .fo-num {color:#998e7b}
+.db-folio .fo-cell:nth-child(7n):not(.fo-off) .fo-num,
+.db-folio .fo-cell:nth-child(7n - 1):not(.fo-off) .fo-num,
+.db-folio .fo-num small {color:var(--fo-red)}
+.db-folio .fo-entry {width:100%;gap:.5em;position:relative;line-height:1.6;font-size:clamp(12px,.842vw,18px);font-weight:500}
+.db-folio .fo-entry span,.db-folio .fo-slot span,.db-folio .fo-slot small,.db-folio .fo-countdown span {min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.db-folio .fo-dot {width:.46em;height:.46em;flex-shrink:0;border-radius:100%;background:#857d6a}
+.db-folio .fo-code-exam {background:#bf3923}
+.db-folio .fo-code-work {background:#956836}
+.db-folio .fo-code-meeting {background:#81648a}
+.db-folio .fo-code-review {background:#758249}
+.db-folio .fo-code-activity {background:#4e7979}
+.db-folio .fo-code-job {background:#525f37}
+.db-folio .fo-code-apply {background:#bc793e}
+.db-folio .fo-code-research {background:#4d6389}
+.db-folio .fo-code-class {background:#365e4f}
+.db-folio .fo-code-group {background:#954b52}
+.db-folio .fo-code-life {background:#a26d7e}
+.db-folio .fo-entry svg {color:var(--fo-red);width:.88em;height:.88em;margin-inline:-.21em}
+.db-folio .fo-done {color:var(--fo-muted)}
+.db-folio .fo-entry.fo-done span {text-decoration:line-through}
+.db-folio .fo-entry:hover span {text-decoration:underline;text-underline-offset:.16em}
+.db-folio .fo-cell:not(.fo-picked):hover {background:#eee9da}
+.db-folio .fo-cell.fo-picked {background:var(--fo-red);border-color:var(--fo-red)}
+.db-folio .fo-cell.fo-picked :is(.fo-entry,.fo-num,.fo-num small,svg,.fo-more) {color:var(--fo-paper)}
+.db-folio .fo-cell.fo-picked .fo-dot {background:var(--fo-paper)}
+.db-folio .fo-picked button:focus-visible {outline-color:var(--fo-paper)}
+.db-folio .fo-more {position:relative;font-size:.8em}
+.db-folio .fo-foot {justify-content:space-between;font-size:.82em;padding-top:2.4vh;gap:1em}
+.db-folio .fo-legend {flex-wrap:wrap;gap:.65em 1.45em}
+.db-folio .fo-filter {gap:.48em}
+.db-folio .fo-legend .fo-dot {width:.58em;height:.58em}
+.db-folio .fo-filter[aria-pressed=true] {color:var(--fo-red);text-decoration:underline;text-underline-offset:.3em}
+.db-folio .fo-stat {color:var(--fo-muted);white-space:nowrap}
+.db-folio .fo-stat b {font:500 1.17em var(--fo-latin);color:var(--fo-ink)}
+.db-folio .fo-art {position:relative;overflow:hidden;isolation:isolate;container-type:inline-size;display:block;width:100%}
+.db-folio .fo-print {width:100%;height:auto;stroke:none;fill:var(--fo-ink);display:block}
+.db-folio .fo-print text {font:400 160px var(--fo-latin);letter-spacing:-.085em}
+.db-folio .fo-grain {mix-blend-mode:multiply}
+.db-folio :is(.fo-vertical,.fo-seal) {position:absolute;writing-mode:vertical-rl;top:9%;left:7%;letter-spacing:.35em;font:600 4cqw/1 var(--fo-serif);color:var(--fo-ink)}
+.db-folio .fo-seal {top:31%;color:var(--fo-red);border:1px solid;padding:.3em .13em .12em;letter-spacing:.14em;font:600 2.9cqw/1 var(--fo-serif)}
+.db-folio .fo-heading {margin-top:3.4vh;width:100%;gap:.95em;border-bottom:1px solid;padding-bottom:.85em}
+.db-folio .fo-heading strong {font:650 1.72em/1.3 var(--fo-serif);letter-spacing:.06em}
+.db-folio .fo-heading span {color:var(--fo-muted);letter-spacing:.09em;font-size:.9em}
+.db-folio .fo-heading svg {margin-left:auto}
+.db-folio .fo-agenda {max-height:max(23.4vh,13.65em);overflow:auto;scrollbar-width:thin}
+.db-folio .fo-slot {width:100%;min-height:clamp(4.48em,7.50vh,102px);gap:1.25em;border-bottom:1px solid var(--fo-rule)}
+.db-folio .fo-slot:last-child {border:none}
+.db-folio .fo-clock {font:400 1.51em/1 var(--fo-latin);letter-spacing:-.02em;flex:none;max-width:36%}
+.db-folio .fo-name {font-size:1.02em;font-weight:500}
+.db-folio .fo-slot small {display:block;font-weight:400;font-size:.8em;color:var(--fo-muted);margin-top:.3em}
+.db-folio .fo-slot svg {margin-left:auto;width:1.03em}
+.db-folio .fo-priority {margin-top:auto;padding-top:2.4vh}
+.db-folio .fo-countdown {width:100%;border-top:1px solid var(--fo-ink);padding-top:1.1em;gap:.6em}
+.db-folio .fo-countdown svg {color:var(--fo-red);width:1.25em}
+.db-folio .fo-countdown b {font:600 1.15em var(--fo-serif);color:var(--fo-red);margin-left:auto;max-width:51%;flex:none;overflow-wrap:anywhere}
+.db-folio .fo-empty {color:var(--fo-muted);margin-block:1.5em}
+@media (min-aspect-ratio:5/3), (max-height:890px) {
+  .db-folio {padding-block:3.6vh 3vh}
+  .db-folio .fo-mast {padding-bottom:2.7vh;min-height:11.7vh}
+  .db-folio .fo-en {font-size:min(7.4vw,11.85vh)}
+  .db-folio .fo-cell {padding:.4em .35em .28em .6em}
+  .db-folio .fo-entry {line-height:1.56}
+  .db-folio .fo-num {font-size:1.69em}
+  .db-folio .fo-week {padding:.58em 0}
+  .db-folio .fo-heading {margin-top:2.5vh;padding-bottom:.6em}
+  .db-folio .fo-slot {min-height:4.1em}
+  .db-folio .fo-priority {padding-top:1.7vh}
+  .db-folio .fo-countdown {padding-top:.82em}
+  .db-folio .fo-foot {padding-top:1.8vh}
+}
+@media (max-height:815px) {
+  .db-folio {font-size:13.8px}
+  .db-folio .fo-cell {padding:.33em .22em .2em .53em}
+  .db-folio .fo-num {font-size:1.62em;padding-bottom:.1em}
+  .db-folio .fo-entry {line-height:1.47;font-size:12px}
+  .db-folio .fo-heading {padding-bottom:.48em}
+  .db-folio .fo-heading strong {font-size:1.46em}
+  .db-folio .fo-slot {min-height:3.95em}
+  .db-folio .fo-clock {font-size:1.33em}
+}
+@media (max-height:747px) {
+  .db-folio {font-size:13px}
+  .db-folio .fo-mast {padding-bottom:2.1vh}
+  .db-folio .fo-entry {line-height:1.42}
+  .db-folio .fo-cell {padding-block:.31em .14em}
+}
+@media (max-width:1250px) {
+  .db-folio .fo-stamp {gap:1em}
+  .db-folio .fo-nav {gap:.8em}
+  .db-folio .fo-week small {font-size:.7em}
+  .db-folio .fo-week>span {font-size:.85em;padding-left:.55em}
+  .db-folio .fo-slot {gap:.68em}
+  .db-folio .fo-clock {font-size:1.33em}
+  .db-folio .fo-slot svg {display:none}
+  .db-folio .fo-legend {gap:.9em}
+  .db-folio .fo-countdown {font-size:.88em}
+}
+@media (max-width:1000px) {
+  .db-folio {--fo-space:2.6vw;font-size:13px}
+  .db-folio .fo-week small {display:none}
+  .db-folio .fo-en {font-size:7vw}
+  .db-folio .fo-stamp {gap:.65em}
+  .db-folio .fo-year {font-size:.88em}
+  .db-folio .fo-heading strong {font-size:1.42em}
+  .db-folio .fo-countdown {gap:.34em}
+  .db-folio .fo-countdown b {font-size:1.13em}
+  .db-folio .fo-num small {margin-left:.38em}
+  .db-folio .fo-cell {padding-inline:.36em .15em}
+  .db-folio .fo-entry {font-size:11px}
+  .db-folio .fo-foot {flex-wrap:wrap}
+}
+@media (max-width:760px) {
+  .db-folio {--fo-space:4.2vw;display:block;padding-top:28px}
+  .db-folio .fo-mast {min-height:unset;padding-bottom:1.65em}
+  .db-folio .fo-en {font-size:10vw}
+  .db-folio .fo-stamp {gap:.7em}
+  .db-folio .fo-year {font-size:.76em}
+  .db-folio .fo-nav {gap:.72em;align-self:center;font-size:.89em;margin:0}
+  .db-folio .fo-week>span {padding:0;justify-content:center}
+  .db-folio .fo-num {font-size:1.47em;padding-bottom:.1em;justify-content:center}
+  .db-folio .fo-num small,.db-folio .fo-entry .fo-dot,.db-folio .fo-entry svg {display:none}
+  .db-folio .fo-entry {font-size:min(2.85vw,12px);justify-content:center;line-height:1.67}
+  .db-folio .fo-cell {padding:.5em 1px .34em}
+  .db-folio .fo-legend {gap:1.3em}
+  .db-folio .fo-aside {margin-top:2.4em}
+  .db-folio .fo-aside::before {display:none}
+  .db-folio .fo-heading {margin-top:1.6em}
+  .db-folio .fo-slot {gap:1.3em;font-size:1.1em}
+  .db-folio .fo-slot svg {display:block}
+  .db-folio .fo-countdown {font-size:1em}
+}
+@media (prefers-reduced-motion:reduce) {
+  .db-folio button {transition:none}
+}
+

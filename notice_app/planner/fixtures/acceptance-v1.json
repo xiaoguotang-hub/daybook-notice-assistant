@@ -1,0 +1,121 @@
+{
+  "version": 1,
+  "locale": "zh-CN",
+  "time_zone": "Asia/Shanghai",
+  "now": "2026-12-28T18:45:00+08:00",
+  "grid_minutes": 15,
+  "buffer_minutes": 0,
+  "break_minutes": 0,
+  "available": [
+    [
+      "2026-12-28",
+      "19:00",
+      "22:30"
+    ],
+    [
+      "2026-12-29",
+      "14:00",
+      "15:00"
+    ],
+    [
+      "2026-12-29",
+      "19:00",
+      "20:00"
+    ]
+  ],
+  "tasks": [
+    {
+      "id": "A",
+      "title": "提交团员信息表",
+      "deadline": "2026-12-28T20:00:00+08:00",
+      "chunk_minutes": 15,
+      "chunk_count": 1,
+      "release_at": null,
+      "evidence": "班级群 · 周一晚八点前交信息表"
+    },
+    {
+      "id": "B",
+      "title": "完成实验报告",
+      "deadline": "2026-12-29T20:00:00+08:00",
+      "chunk_minutes": 60,
+      "chunk_count": 2,
+      "release_at": null,
+      "evidence": "实验课群 · 周二晚八点前提交实验报告"
+    },
+    {
+      "id": "C",
+      "title": "机房测试",
+      "deadline": "2026-12-29T15:00:00+08:00",
+      "chunk_minutes": 60,
+      "chunk_count": 1,
+      "release_at": "2026-12-29T14:00:00+08:00",
+      "evidence": "课题组 · 周二下午两点到三点已预约机房"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "base",
+      "label": "原安排",
+      "patch": {},
+      "expected_earliest": "20:15"
+    },
+    {
+      "id": "earlier",
+      "label": "报告提前半小时",
+      "patch": {
+        "B_deadline": "2026-12-29T19:30:00+08:00"
+      },
+      "expected_earliest": "21:15"
+    },
+    {
+      "id": "extra",
+      "label": "明天多出一小时",
+      "patch": {
+        "extra": [
+          "2026-12-29",
+          "16:00",
+          "17:00"
+        ]
+      },
+      "expected_earliest": "19:15"
+    }
+  ],
+  "checks": [
+    {
+      "scenario": "base",
+      "stop": "20:00",
+      "feasible": false,
+      "extend_minutes": 15
+    },
+    {
+      "scenario": "base",
+      "stop": "20:15",
+      "feasible": true,
+      "extend_minutes": 0
+    },
+    {
+      "scenario": "earlier",
+      "stop": "20:15",
+      "feasible": false,
+      "extend_minutes": 60
+    },
+    {
+      "scenario": "earlier",
+      "stop": "21:15",
+      "feasible": true,
+      "extend_minutes": 0
+    },
+    {
+      "scenario": "extra",
+      "stop": "19:00",
+      "feasible": false,
+      "extend_minutes": 15
+    },
+    {
+      "scenario": "extra",
+      "stop": "19:15",
+      "feasible": true,
+      "extend_minutes": 0
+    }
+  ]
+}

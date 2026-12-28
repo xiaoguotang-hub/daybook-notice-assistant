@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="rhine">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>概览 · 通知助手</title>
+  <script src="/assets/theme.js"></script>
+  <link rel="stylesheet" href="/assets/app.css">
+  <link rel="stylesheet" href="/assets/planner.css">
+  <link rel="stylesheet" href="/assets/theme.css">
+  <link rel="stylesheet" href="/assets/ops.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <svg width="0" height="0" aria-hidden="true" focusable="false" class="icon-library">
+    <defs>
+      <symbol id="i-0" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1m11.4 11.4 2.1 2.1M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></symbol>
+      <symbol id="i-1" viewBox="0 0 24 24"><path d="M8 2v2M2 8h2M3.5 3.5 5 5M13 3.5 11.5 5M4.5 11a4 4 0 0 1 6-6M6.3 20a4.4 4.4 0 0 1 0-8.8h.3a6 6 0 0 1 11.6.9 3.97 3.97 0 0 1-.2 7.9Z"/></symbol>
+      <symbol id="i-2" viewBox="0 0 24 24"><path d="M5 15a4.5 4.5 0 0 1 .8-8.9A6.5 6.5 0 0 1 18 7a4.1 4.1 0 0 1 1 8M9 14l-2 5m6-3-2 5m6-7-2 5"/></symbol>
+      <symbol id="i-3" viewBox="0 0 24 24"><path d="M5 14a4.5 4.5 0 0 1 .8-8A6.5 6.5 0 0 1 18 7a4.1 4.1 0 0 1 1 8M6 17l-2 4m10-11-5 7h5l-3 5m8-5-2 4"/></symbol>
+      <symbol id="i-sync" viewBox="0 0 24 24"><path d="M21 10a9 9 0 0 0-16-4L3 9m0-6v6h6m-6 5a9 9 0 0 0 16 4l2-3m0 6v-6h-6"/></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><path d="m9.5 3 .6-1h3.8l.7 2.7 2 .9 2.6-1.1 2.2 3.6-2 2v3.8l2 2-2.2 3.6-2.6-1.1-2 .9-.7 2.7h-3.8l-.7-2.7-2-.9-2.6 1.1-2.2-3.6 2-2v-3.8l-2-2 2.2-3.6 2.6 1.1 2-.9Z"/><circle cx="12" cy="12" r="3.6"/></symbol>
+      <symbol id="i-sand" viewBox="0 0 24 24"><path d="M3 2h18M3 22h18M6 2v4q0 2 2 3l4 3-4 3q-2 1-2 3v4M18 2v4q0 2-2 3l-4 3 4 3q2 1 2 3v4M9 6h6m-6 13 3-2 3 2"/></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/></symbol>
+      <symbol id="i-fit" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6"/></symbol>
+      <g id="priority-shape">
+        <path d="M5 2.5h14V22l-7-4.6L5 22Z"/>
+        <path fill="currentColor" stroke="none" d="M12 4.8C12.8 8.6 13.1 9 16.5 10c-3.4.9-3.7 1.3-4.5 5.1C11.2 11.3 10.9 10.9 7.5 10 10.9 9 11.2 8.6 12 4.8Z"/>
+      </g>
+    </defs>
+  </svg>
+  <header class="topbar db-top">
+    <div class="topbar__inner">
+      <div class="db-wordmark" aria-label="DAYBOOK 通知助手">
+        <svg class="db-symbol" viewBox="0 0 48 48" aria-hidden="true">
+          <g class="symbol-orbit" fill="none" stroke="currentColor"><ellipse cx="24" cy="24" rx="13" ry="20" transform="rotate(39 24 24)" stroke-width="3.6"/><ellipse cx="24" cy="24" rx="23" ry="7" transform="rotate(-28 24 24)" stroke-width="2.3"/><circle cx="24" cy="24" r="4.7" fill="currentColor" stroke="none"/></g>
+          <circle class="symbol-folio" fill="none" stroke="currentColor" cx="24" cy="24" r="14" stroke-width="17" stroke-dasharray="1.85 1.82"/>
+          <path class="symbol-blue" fill="currentColor" d="M10 6h8L11 28 25 6h9L19 28 40 6h8L16 42H0Z"/>
+        </svg>
+        <strong>Daybook</strong><small>PERSONAL SCHEDULE SYSTEM</small><span>通知助手</span>
+        <svg class="symbol-rhine" viewBox="0 0 64 30" aria-hidden="true"><path d="M34 12 39 7A12 12 0 1 1 39 23L24 7A12 12 0 1 0 24 23L30 17" stroke-width="5" stroke="currentColor" fill="none"/><path d="M10 15H21 M15.5 9.5v11M43 15h11" stroke-width="3" stroke="currentColor"/></svg>
+      </div>
+      <nav class="db-nav" aria-label="主导航">
+        <button type="button" id="db-overview" aria-controls="db-work" aria-pressed="true"><small>01</small>概览<i hidden></i></button>
+        <button type="button" id="desk-month" aria-controls="design-calendar month-detail" aria-pressed="false"><small>02</small>日历</button>
+        <button type="button" id="desk-list" aria-controls="desk-tasks" aria-pressed="false"><small>03</small>任务清单</button>
+        <button type="button" id="open-planner" aria-controls="planner-dialog" aria-pressed="false"><small>04</small>时间沙盘</button>
+      </nav>
+      <div class="topbar__right">
+        <span id="sync-pill" class="sync-pill is-loading" role="status" aria-live="polite">
+          <span class="sync-dot" aria-hidden="true"></span>
+          <span id="sync-text">正在连接本地服务…</span>
+        </span>
+        <button type="button" id="db-search" title="搜索任务（/）" aria-label="搜索任务"><svg class="op-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
+        <button id="open-manual" class="btn btn-primary btn-compact" type="button" title="用自然语言记下自己的事情">
+          <svg class="op-icon" aria-hidden="true"><use href="#i-plus"/></svg>手动录入
+        </button>
+        <button id="sync-now" class="btn btn-quiet btn-compact" type="button" title="手动同步已启用的 QQ 群和微信群">
+          <svg class="op-icon" aria-hidden="true"><use href="#i-sync"/></svg><span id="sync-action">立即同步</span>
+        </button>
+        <button id="open-settings" aria-label="设置" class="btn btn-quiet btn-compact" type="button">
+          <svg class="op-icon" aria-hidden="true"><use href="#i-gear"/></svg><span>设置</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <div id="db-work">
+      <section id="db-home" aria-label="今日概览" hidden></section>
+      <div id="db-info" class="shell">
+      <div class="db-workbar">
+        <h2 tabindex="-1" id="db-work-title">简报与详情</h2>
+        <div class="lookout-links">
+          <button type="button" data-jump="today">今天<b>–</b></button>
+          <button type="button" data-jump="all">全部待办<b>–</b></button>
+          <button type="button" data-jump="review">待确认<b>–</b></button>
+        </div>
+        <button type="button" id="db-undated" hidden></button>
+        <button type="button" id="db-details">明细月历</button>
+        <button type="button" id="db-to-home" hidden>回到顶部 ↑</button>
+      </div>
+    <div class="workspace">
+      <div class="workspace__side">
+    <section id="briefing" aria-label="个人简报" hidden></section>
+    <section id="priority-panel" aria-labelledby="priority-heading">
+      <h2 id="priority-heading"><svg class="priority-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#priority-shape"/></svg> 重大事项 <small id="priority-count">0</small></h2>
+      <div id="priority-list"></div>
+    </section>
+    <section id="planner-entry" class="planner-entry" aria-label="时间沙盘" hidden>
+      <div class="planner-entry__copy">
+        <h2><svg class="op-icon" aria-hidden="true"><use href="#i-sand"/></svg>时间沙盘 <small>PLANNER</small></h2>
+        <p id="planner-entry-summary" class="planner-entry__summary">正在读取可排事项…</p>
+        <p id="planner-entry-meta" class="planner-entry__meta">先试算，确认后可保存到个人计划</p>
+      </div>
+      <div class="planner-entry__actions">
+        <button id="planner-entry-open" class="btn btn-primary btn-compact" type="button">进入沙盘 ↗</button>
+        <button id="planner-entry-sample" class="btn btn-outline btn-compact" type="button">体验样例</button>
+      </div>
+    </section>
+    <button type="button" class="btn btn-outline btn-compact" id="box-link" hidden>提醒收件箱</button>
+    <section id="day-head" class="day-head">
+      <p id="date-line" class="kicker">正在读取今天…</p>
+      <h1 id="headline">今天要处理的事</h1>
+      <p id="headline-sub" class="lede"></p>
+    </section>
+
+    <section id="wechat-bar" class="wechat-bar" aria-label="微信连接" hidden>
+      <div><strong id="wechat-summary"></strong><span id="wechat-detail"></span></div>
+      <button id="open-wechat" class="btn btn-outline btn-compact" type="button">管理微信群</button>
+    </section>
+
+    <details class="review-panel" id="coverage" hidden>
+      <summary id="coverage-summary">微信同步完整度</summary>
+      <div class="review-actions" id="coverage-actions">
+        <button type="button" class="btn btn-outline btn-compact" data-scope="failed">仅补读失败的群</button>
+        <button type="button" class="btn btn-outline btn-compact" data-scope="wechat">仅同步微信</button>
+        <button type="button" class="btn btn-outline btn-compact" data-scope="suspect">重新识别可疑消息</button>
+      </div>
+      <p class="muted">仅查看各启用群最近一次读取。补读包含中断后未读的群。重新识别会打开有疑点的群，增强识别近 7 天内可见内容。请暂勿操作键鼠。</p>
+      <div id="coverage-rows"></div>
+      <p class="muted">无时间线索仅存本机。识别出发送时间后，相关段落才会交给 AI。图片或文件只根据可见文字提示，请回群查看原件。</p>
+    </details>
+
+    <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
+
+    <section id="notice-changes" class="review-panel" aria-label="通知变更" hidden></section>
+
+    <section id="habit-panel" class="habit-panel" aria-label="习惯探测器" hidden></section>
+
+      </div>
+      <div class="workspace__main">
+    <section id="capacity-panel" class="capacity-panel" aria-label="今日天气与未来七天容量预报" hidden>
+      <div class="capacity-head">
+        <span class="load-label">任务负荷 <small>FORECAST</small></span>
+        <button type="button" class="capacity-today" id="capacity-today-button" aria-controls="capacity-alert" aria-pressed="false" aria-label="查看今日天气与今日安排">
+          <span class="kicker" id="capacity-kicker">今日</span>
+          <strong id="capacity-title">今日天气</strong>
+          <span class="muted" id="capacity-today-meta"></span>
+        </button>
+
+      </div>
+      <div id="capacity-grid" class="capacity-grid" role="list" aria-label="未来七天容量预报"></div>
+      <div id="capacity-alert" class="capacity-alert capacity-detail" hidden></div>
+    </section>
+
+    <footer class="footer">
+      事务保存在本机 · 已选群的消息和相关档案会发送给 DeepSeek 分析 · 重要事项请核对原文
+    </footer>
+      </div>
+    </div>
+    </div>
+    </div>
+    <section id="design-calendar" aria-label="日历" hidden></section>
+    <div id="month-detail" class="shell" hidden>
+      <div class="db-workbar">
+        <h2>明细月历</h2>
+        <button type="button" id="db-return">返回主题日历</button>
+      </div>
+      <span id="desk-caption" aria-live="polite"></span>
+    <section id="month-panel" aria-label="月历">
+      <div class="month-heading">
+      <header class="month-tools">
+        <div class="month-period">
+          <select id="month-year" aria-label="年份"></select>
+          <select id="month-number" aria-label="月份"></select>
+        </div>
+        <div id="ops-legend">
+          <div class="month-meta">
+            <span id="month-count" aria-live="polite"></span>
+            <span class="month-key" data-kind="due">截止</span>
+            <span class="month-key" data-kind="event">日程</span>
+            <span class="month-key" data-kind="plan">计划</span>
+            <span class="month-key" data-kind="done">已完成</span>
+            <button type="button" id="month-undated" hidden></button>
+          </div>
+        </div>
+        <div class="month-step">
+          <button type="button" id="month-density" aria-label="切换大格月历" aria-pressed="false"><svg class="op-icon" aria-hidden="true"><use href="#i-fit"/></svg><span>大格</span></button>
+          <button type="button" id="month-prev" aria-label="上个月">‹</button>
+          <button type="button" id="month-now">今天</button>
+          <button type="button" id="month-next" aria-label="下个月">›</button>
+        </div>
+      </header>
+      <div class="month-week"><span>周一</span><span>周二</span><span>周三</span><span>周四</span><span>周五</span><span>周六</span><span>周日</span></div>
+      </div>
+      <div id="month-grid"></div>
+
+    </section>
+    </div>
+    <div id="desk-tasks" class="shell" hidden>
+    <nav class="tabs" aria-label="事务视图" id="tabs">
+      <button class="tab" type="button" role="tab" data-tab="today" aria-selected="true">
+        今天<span class="tab-count" data-count="today"></span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="review" aria-selected="false">
+        待确认<span class="tab-count" data-count="review"></span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="week" aria-selected="false">
+        近 7 天<span class="tab-count" data-count="week"></span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="all" aria-selected="false">
+        全部待办<span class="tab-count" data-count="all"></span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="events" aria-selected="false">
+        日程<span class="tab-count" data-count="events"></span>
+      </button>
+      <button class="tab" type="button" role="tab" data-tab="done" aria-selected="false">
+        历史<span class="tab-count" data-count="done"></span>
+      </button>
+    </nav>
+
+    <section id="task-filters" class="task-filters" aria-label="搜索与筛选">
+      <div id="category-filters" role="group" aria-label="按分类筛选"></div>
+      <div class="task-filters__row">
+        <input id="task-search" type="search" autocomplete="off" aria-label="在当前视图中搜索任务" placeholder="在当前视图内搜索标题、步骤、原文…（按 / 聚焦）">
+        <select id="filter-source" aria-label="按来源筛选">
+          <option value="">全部来源</option>
+          <option value="manual">手动</option>
+          <option value="wechat">微信群</option>
+          <option value="qq">QQ 群</option>
+        </select>
+        <select id="filter-status" aria-label="按状态筛选">
+          <option value="">全部状态</option>
+          <option value="open">未完成</option>
+          <option value="review">待确认</option>
+          <option value="overdue">已逾期</option>
+          <option value="recurring">重复中</option>
+          <option value="done">已完成</option>
+          <option value="dismissed">已忽略</option>
+        </select>
+        <select id="filter-time" aria-label="按时间范围筛选">
+          <option value="">全部时间</option>
+          <option value="today">今天</option>
+          <option value="week">未来 7 天</option>
+          <option value="past">今天之前</option>
+        </select>
+        <button id="clear-filters" class="btn btn-quiet btn-compact" type="button" disabled>清除筛选</button>
+      </div>
+      <p id="filter-summary" class="filter-summary muted" role="status" hidden></p>
+    </section>
+
+    <section id="bulk-bar" class="bulk-bar" aria-label="批量操作" hidden>
+      <span id="bulk-count"></span>
+      <button id="bulk-select-all" class="btn btn-quiet btn-compact" type="button">全选当前</button>
+      <button id="bulk-done" class="btn btn-primary btn-compact" type="button">完成所选</button>
+      <button id="bulk-snooze" class="btn btn-outline btn-compact" type="button">稍后所选…</button>
+      <button id="bulk-dismiss" class="btn btn-outline btn-compact" type="button">忽略所选</button>
+      <button id="bulk-clear" class="btn btn-quiet btn-compact" type="button">取消选择</button>
+    </section>
+
+    <section id="task-region" class="task-region" aria-live="polite" aria-label="事务列表">
+      <div id="task-list" class="task-list"></div>
+    </section>
+
+    </div>
+
+  <section hidden id="planner-dialog" class="planner-dialog" aria-labelledby="planner-title">
+    <div class="planner-shell" data-page="home">
+      <header class="planner-head">
+        <div>
+          <p class="kicker">未来七天</p>
+          <h2 id="planner-title">时间沙盘</h2>
+        </div>
+        <nav id="planner-pages" aria-label="沙盘页面">
+          <button type="button" data-tab="home" aria-current="page">今日计划</button>
+          <button type="button" data-tab="time">可用时间</button>
+          <button type="button" data-tab="calendar">课表日历</button>
+          <button type="button" data-tab="rules">任务与资源</button>
+          <button type="button" data-tab="analysis">方案分析</button>
+        </nav>
+      </header>
+      <div class="planner-modebar">
+        <div class="planner-modes" role="tablist" aria-label="数据来源">
+          <button id="planner-mode-real" class="planner-chip" type="button" role="tab" aria-selected="true">我的任务</button>
+          <button id="planner-mode-sample" class="planner-chip" type="button" role="tab" aria-selected="false">体验样例</button>
+        </div>
+        <button id="planner-reset" class="btn btn-quiet btn-compact" type="button">回到默认</button>
+      </div>
+      <div id="planner-sample-tabs" class="planner-tabs" role="tablist" aria-label="验收情景" hidden></div>
+      <div id="planner-context-strip" class="planner-strip" role="status" aria-live="polite"></div>
+      <div id="planner-data-banner" class="planner-banner" role="status" hidden></div>
+      <div id="planner-feedback" class="planner-banner" role="status" hidden></div>
+      <details id="planner-history" class="planner-panel planner-evidence" hidden></details>
+      <section id="run-history" class="planner-panel" hidden></section>
+      <section id="run-compare" class="planner-panel" hidden></section>
+      <div class="planner-layout">
+        <section class="planner-panel planner-control" aria-labelledby="planner-stop-label">
+          <div class="planner-stophead">
+            <label for="planner-stop-range" id="planner-stop-label">我想今晚这个时间收工</label>
+            <output id="planner-stop-display" for="planner-stop-range planner-stop-time">--:--</output>
+          </div>
+          <input id="planner-stop-range" type="range" min="1140" max="1439" step="1" value="1200">
+          <div id="planner-axis" class="planner-axis" aria-hidden="true"><span>19:00</span><span>21:30</span><span>23:59</span></div>
+          <div class="planner-time-row">
+            <label for="planner-stop-date">日期</label>
+            <input id="planner-stop-date" type="date" aria-label="想收工的日期">
+            <label for="planner-stop-time">时间</label>
+            <input id="planner-stop-time" type="time" step="60" max="23:59" aria-label="想收工的时间">
+            <span class="planner-hint">收工目标仅限今晚，方向键每次 15 分钟，时间输入可填任意分钟</span>
+          </div>
+          <div id="planner-stop-gap" class="planner-quick" hidden>
+            <span id="planner-stop-gap-text"></span>
+            <button type="button" id="planner-extend-tonight" class="btn btn-outline btn-compact">延长今晚可用时段</button>
+          </div>
+          <div id="planner-verdict" class="planner-verdict" aria-live="polite">
+            <p id="planner-verdict-headline" class="planner-verdict__headline">正在试算…</p>
+            <p id="planner-verdict-reason" class="planner-verdict__reason"></p>
+          </div>
+          <div class="planner-quick" id="planner-quick-actions"></div>
+          <div id="planner-repair" class="planner-repair" hidden></div>
+          <div id="run-period" class="prep-log" hidden>
+            <label for="run-weeks">准备试排</label>
+            <select id="run-weeks"><option value="1">未来七天</option><option value="2">未来两周</option><option value="4">未来四周</option><option value="8">未来八周</option></select>
+          </div>
+          <div class="planner-shortcuts">
+            <button type="button" class="btn btn-outline btn-compact" id="planner-edit-time">调整可用时间</button>
+            <button type="button" class="btn btn-quiet btn-compact" id="planner-see-analysis">查看方案分析</button>
+          </div>
+          <p id="planner-status" class="planner-status muted" role="status" aria-live="polite"></p>
+        </section>
+        <section id="planner-prep" class="planner-panel" aria-label="准备进度" hidden></section>
+        <section class="planner-panel planner-timeline-panel" aria-label="双时间轴">
+          <div class="planner-panel__head">
+            <h3>双时间轴</h3>
+            <p id="planner-timeline-note" class="muted"></p>
+          </div>
+          <div id="planner-comparison" class="planner-comparison"></div>
+        </section>
+      </div>
+      <section id="run-work" class="planner-panel" hidden></section>
+      <section id="planner-adopt" class="planner-panel" hidden></section>
+      <details class="planner-panel planner-evidence" id="planner-evidence" open>
+        <summary>为什么？依据、冲突和修复</summary>
+        <div id="planner-why" class="planner-why"></div>
+        <div id="planner-sources" class="planner-sources"></div>
+      </details>
+      <details class="planner-panel" id="planner-setup" open>
+        <summary>未来七天的可用时间</summary>
+        <div id="planner-setup-message" class="muted">每天默认 08:00–23:00，跨天自动补上新的一天。只需调整有例外的日期，修改自动保存在本浏览器，不改正式日程。</div>
+        <div class="planner-setup-grid">
+          <div class="av-week">
+            <div class="av-head"><h4>每天还有多少空档</h4><small id="av-progress" role="status"></small><button id="planner-reset-windows" class="btn btn-quiet btn-compact" type="button">七天恢复默认</button></div>
+            <div class="av-legend"><span>空档</span><span>固定占用</span><span>已过去或收工后</span></div>
+            <div id="av-days"></div>
+            <div id="av-foot" class="muted"></div>
+          </div>
+          <div class="av-edit">
+            <div class="av-head"><h4 id="av-title"></h4><button id="av-default" class="btn btn-quiet btn-compact" type="button">恢复当天默认</button></div>
+            <div id="av-info"></div>
+            <div id="av-blocks"></div>
+            <h5>允许排任务的时段</h5>
+            <div id="planner-windows"></div>
+            <div id="av-extra" class="muted" hidden></div>
+            <div id="av-error" role="alert" hidden></div>
+            <div class="av-actions">
+              <button id="planner-add-window" class="btn btn-outline btn-compact" type="button">＋ 加一段</button>
+              <button id="av-lunch" class="btn btn-outline btn-compact" type="button">留出午休 12–13 点</button>
+              <button id="av-rest" class="btn btn-quiet btn-compact" type="button">全天休息</button>
+            </div>
+            <div class="muted" id="av-note"></div>
+          </div>
+        </div>
+        <section class="av-lengths">
+          <div class="av-head"><h4>时长补充</h4><span id="av-count"></span></div>
+          <div id="planner-missing"></div>
+        </section>
+        <details class="av-tasks"><summary id="av-summary">查看纳入试算的任务</summary>
+          <div id="planner-tasks-summary"></div>
+        </details>
+      </details>
+      <footer class="planner-foot">
+        <span>仅确认后保存个人计划 · 不触发微信/QQ 同步或模型</span>
+        <span id="planner-generated"></span>
+      </footer>
+    </div>
+  </section>
+  </main>
+
+      <dialog id="month-day" aria-labelledby="month-day-title">
+        <header><h2 id="month-day-title"></h2><form method="dialog"><button type="submit" aria-label="关闭">×</button></form></header>
+        <div id="month-agenda"></div>
+      </dialog>
+  <dialog id="db-picker" class="dialog db-picker" aria-labelledby="db-picker-title">
+    <div class="dialog__head"><h2 id="db-picker-title">跳转到月份</h2><button type="button" class="icon-button" id="db-cancel" aria-label="关闭">×</button></div>
+    <div class="dialog__content">
+      <div class="db-years"><button type="button" id="db-prior-year" aria-label="上一年">‹</button><select id="db-year" aria-label="年份"></select><button type="button" id="db-next-year" aria-label="下一年">›</button></div>
+      <div id="db-pick-month"></div>
+    </div>
+  </dialog>
+  <dialog id="db-pinned" class="dialog" aria-labelledby="db-pinned-title">
+    <div class="dialog__head"><h2 id="db-pinned-title">重要倒计时</h2><form method="dialog"><button class="icon-button" aria-label="关闭">×</button></form></div>
+    <div class="dialog__content" id="db-pinned-body"></div>
+  </dialog>
+  <dialog id="wechat-dialog" class="dialog" aria-labelledby="wechat-title">
+    <div class="dialog__head">
+      <h2 id="wechat-title">微信视觉采集</h2>
+      <button id="close-wechat" class="icon-button" type="button" aria-label="关闭微信设置">×</button>
+    </div>
+    <div class="dialog__content">
+      <p id="wechat-message" class="muted" role="status"></p>
+      <div id="wechat-selected"></div>
+      <label class="field" id="wechat-filter" for="wechat-search">
+        添加要监听的微信群（完整群名，不带人数）
+        <div class="wechat-add-row">
+          <input type="text" id="wechat-search" placeholder="例如：示例通知群" autocomplete="off" maxlength="80">
+          <button id="wechat-add" class="btn btn-primary" type="button">添加群</button>
+        </div>
+      </label>
+      <p class="muted">只读取你列出的微信群。读取时会把微信切到前台，按群名搜索并核对「群聊」结果，再逐屏 OCR；可能改变群消息的已读状态。读取期间请不要操作鼠标键盘，可在下面停止。添加、暂停或改名只保存名单，下一次登录或点「立即同步」后才读取。</p>
+      <div class="dialog__actions">
+        <button id="wechat-stop" class="btn btn-outline" type="button" disabled>停止当前读取</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="local-dialog" class="dialog" aria-labelledby="local-title">
+    <div class="dialog__head"><h2 id="local-title">本地记录</h2><button class="icon-button" id="local-close" aria-label="关闭" type="button">×</button></div>
+    <div class="dialog__content" id="local-body"></div>
+  </dialog>
+  <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">
+    <div class="dialog__head">
+      <h2 id="settings-title">设置与同步状态</h2>
+      <button id="close-settings" class="icon-button" type="button" aria-label="关闭设置">×</button>
+    </div>
+    <div id="settings-content" class="dialog__content"></div>
+  </dialog>
+
+  <dialog id="plan-dialog" class="dialog dialog--small" aria-labelledby="plan-title">
+    <form id="plan-form" class="dialog__body">
+      <h2 id="plan-title">安排个人计划</h2>
+      <p id="plan-official" class="muted"></p>
+      <label class="field" for="plan-start">计划开始时间（北京时间）
+        <input id="plan-start" type="datetime-local" required>
+      </label>
+      <label class="field" for="plan-minutes">预计耗时（分钟，未知可填 0）
+        <input id="plan-minutes" type="number" min="0" max="43200" step="1" required>
+      </label>
+      <p id="plan-preview" class="muted" role="status"></p>
+      <div class="dialog__actions">
+        <button id="plan-clear" class="btn btn-quiet" type="button">清除计划</button>
+        <button id="plan-cancel" class="btn btn-outline" type="button">取消</button>
+        <button id="plan-save" class="btn btn-primary" type="submit">保存计划</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="deadline-dialog" class="dialog dialog--small" aria-labelledby="deadline-title">
+    <form id="deadline-form" class="dialog__body">
+      <h2 id="deadline-title">修改截止时间</h2>
+      <p class="muted">修改只保存到这台电脑，并将该事项标记为已人工确认。</p>
+      <input id="deadline-task-id" type="hidden">
+      <label class="field" for="deadline-input">
+        新的截止时间
+        <input id="deadline-input" type="datetime-local" required>
+      </label>
+      <div class="dialog__actions">
+        <button id="deadline-cancel" class="btn btn-quiet" type="button">取消</button>
+        <button id="deadline-save" class="btn btn-primary" type="submit">保存时间</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="manual-dialog" class="dialog dialog--small" aria-labelledby="manual-title">
+    <form id="manual-form" class="dialog__body">
+      <h2 id="manual-title">手动记一件事</h2>
+      <p class="muted">用自己的话写下来，AI 会识别标题、截止/开始时间和行动步骤，保存为本地待办。</p>
+      <label class="field" for="manual-text">
+        要记录的事情
+        <textarea id="manual-text" rows="5" maxlength="2000" placeholder="例如：周五下午5点前把实验报告发给老师；每周三20:00值班；每月15号交材料" required></textarea>
+      </label>
+      <label class="manual-category">任务分类 <span id="manual-category-control"></span></label>
+      <small id="manual-category-note" class="muted"></small>
+      <p class="muted">一次可以写多件事。没提到时间的会先放进「待确认」，之后可以点「编辑」补充。重复事项完成后会自动生成下一次。</p>
+      <p id="manual-message" class="muted" role="status"></p>
+      <div class="dialog__actions">
+        <button id="manual-cancel" class="btn btn-quiet" type="button">取消</button>
+        <button id="manual-submit" class="btn btn-primary" type="submit">识别并保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="edit-dialog" class="dialog dialog--small" aria-labelledby="edit-heading">
+    <form id="edit-form" class="dialog__body">
+      <h2 id="edit-heading">编辑事项</h2>
+      <input type="hidden" id="edit-task-id">
+      <label class="field" for="edit-title">
+        标题
+        <input type="text" id="edit-title" maxlength="120" required autocomplete="off">
+      </label>
+      <label class="field" for="edit-action">
+        要做什么
+        <textarea id="edit-action" rows="2" maxlength="2000"></textarea>
+      </label>
+      <label class="field" for="edit-steps">
+        步骤（每行一条，可留空）
+        <textarea id="edit-steps" rows="3"></textarea>
+      </label>
+      <p id="edit-current-time" class="muted"></p>
+      <label class="field" for="edit-nl">
+        用一句话改时间或重复（可选）
+        <input type="text" id="edit-nl" maxlength="600" autocomplete="off" placeholder="例如：改到周五下午5点前；每周三 20:00；取消重复">
+      </label>
+      <p class="muted">留空则保持当前时间与重复规则。AI 只改这里请求的时间/重复；标题、动作、步骤直接按上面填的保存。</p>
+      <p id="edit-message" class="muted" role="status"></p>
+      <div class="dialog__actions">
+        <button id="edit-cancel" class="btn btn-quiet" type="button">取消</button>
+        <button id="edit-submit" class="btn btn-primary" type="submit">保存修改</button>
+      </div>
+    </form>
+  </dialog>
+
+
+
+  <ol id="toast-region" class="toast-region" aria-live="polite" aria-label="操作提示"></ol>
+
+  <noscript>
+    <div class="noscript">这个页面需要 JavaScript 才能显示事务；请启用浏览器的 JavaScript。</div>
+  </noscript>
+  <script src="/assets/app.js"></script>
+  <script src="/assets/planner-tools.js"></script>
+  <script src="/assets/planner-actions.js"></script>
+  <script src="/assets/planner.js"></script>
+</body>
+</html>

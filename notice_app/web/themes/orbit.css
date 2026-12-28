@@ -1,0 +1,169 @@
+.db-orbit{--ink:#f3f5ef;--paper:#111412;--rail:#222623;--green:#cff95e;--orange:#ffc574;--muted:#a1a8a1;--line:#363c38;--en:Arial,sans-serif;--cn:'Noto Sans SC','Microsoft YaHei',sans-serif;--gutter:4.45vw;--top:6vh;--bot:4vh;--wide:'Segoe UI',Arial,sans-serif;--mono:Consolas,'Noto Sans SC',monospace;color:var(--ink);background:var(--paper);font:clamp(14px,1.02vw,20px)/1.5 Arial,var(--cn);color-scheme:dark}
+.db-orbit button{font:inherit;color:inherit;background:none;border:0;border-radius:0;text-align:left;cursor:pointer;padding:0;margin:0;min-width:0}
+.db-orbit button:hover{color:var(--green)}
+.db-orbit button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.db-orbit svg{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:1.65;display:block;flex:none}
+.db-orbit .icon,.db-orbit .o-stats,.db-orbit .key,.db-orbit .key span,.db-orbit .o-switch,.db-orbit .heart,.db-orbit .month,.db-orbit .daynav,.db-orbit .daynav>div,.db-orbit .o-row,.db-orbit .o-row span,.db-orbit .o-starslink,.db-orbit article,.db-orbit .o-footstat,.db-orbit .matTitle{display:flex;align-items:center}
+.db-orbit .icon{width:2.25em;height:2.25em;justify-content:center}
+.db-orbit .o-stats{padding:0 var(--gutter);justify-content:space-between}
+.db-orbit .o-monthly{display:grid;grid-template-columns:54% 46%;flex:1;min-height:calc(100svh - var(--db-header) - clamp(54px,7vh,80px))}
+.db-orbit .space{position:relative;isolation:isolate;display:flex;align-items:center;justify-content:center;flex-direction:column;min-width:0;padding:2vh 0 5vh}
+.db-orbit .space:before{position:absolute;content:'';inset:0;z-index:-2;pointer-events:none;background-image:radial-gradient(#494e485e .85px,transparent 1.1px);background-size:19px 19px;mask-image:radial-gradient(ellipse at center,#000 35%,transparent 77%)}
+.db-orbit .space:after{content:'';position:absolute;inset:0;pointer-events:none;z-index:-1;background:radial-gradient(ellipse closest-side at 50% 48%,#121612 31%,#20271e59 65%,transparent 91%)}
+.db-orbit .o-orbit{position:relative;width:min(47vw,75vh,1060px);aspect-ratio:1;container-type:inline-size}
+.db-orbit .shell-orbit,.db-orbit .o-grid{position:absolute;inset:0;width:100%;height:100%;overflow:visible;stroke:none}
+.db-orbit .o-grid .tick{width:5.55cqw;height:5.55cqw;display:grid;place-items:center;font:500 2.46cqw/1 var(--mono);position:absolute;transform:translate(-50%,-50%);border-radius:100%;background:transparent}
+.db-orbit .tick.empty{color:#8c938e}
+.db-orbit .tick.past{color:#b2b9b2}
+.db-orbit .o-grid .tick.lit,.db-orbit .o-grid .tick:hover,.db-orbit .matCells button.lit{color:#101310;font-weight:700;background:var(--green)}
+.db-orbit .o-grid .tick.now{outline:1px solid var(--green);color:var(--green)}
+.db-orbit .heart{position:absolute;inset:31% 30%;flex-direction:column;justify-content:center;z-index:1}
+.db-orbit .month{gap:.75em;font:400 2.32cqw/1 var(--mono);letter-spacing:.06em}
+.db-orbit .month svg{width:1.1em}
+.db-orbit .o-focusDay{font:300 22.5cqw/.98 'Segoe UI Light','Segoe UI',Arial;letter-spacing:-.075em;padding-right:.075em;margin:-.035em 0 .11em;font-variant-numeric:tabular-nums}
+.db-orbit .o-dow{font:500 1.87cqw/1 var(--en);letter-spacing:.32em;color:var(--green);padding-left:.32em}
+.db-orbit .corners{position:absolute;inset:8% 8% 13%;pointer-events:none}
+.db-orbit .corners i{position:absolute;width:14px;height:14px;background:linear-gradient(90deg, transparent 47%,#737b71 47% 54%,transparent 54%),linear-gradient(transparent 47%,#737b71 47% 54%,transparent 54%)}
+.db-orbit .corners i:nth-child(even){right:0}
+.db-orbit .corners i:nth-child(n+3){bottom:0}
+.db-orbit .key,.db-orbit .o-switch{position:absolute;bottom:4%;font-size:.82em}
+.db-orbit .key{left:var(--gutter);gap:1.75em;color:var(--muted)}
+.db-orbit .key span,.db-orbit .o-switch{gap:.6em}
+.db-orbit .key b{width:.75em;height:.4em;background:#e5eedf}
+.db-orbit .key span:last-child b{background:#747b74}
+.db-orbit .key svg{width:1em;color:var(--orange)}
+.db-orbit .o-switch{right:8%;padding:3px 0}
+.db-orbit .o-switch svg{width:1.17em}
+.db-orbit aside{margin:3.45vh var(--gutter) 3.45vh 2.65vw;min-width:0;display:flex;flex-direction:column;justify-content:center}
+.db-orbit .daynav{justify-content:space-between;color:#c5cec6}
+.db-orbit .daynav>div:first-child{gap:.84em;letter-spacing:.05em;font:500 1.05em var(--mono)}
+.db-orbit .dot{background:var(--green);width:.5em;height:.5em;border-radius:50%}
+.db-orbit .daynav>div:last-child{margin-right:-.66em;gap:.5em}
+.db-orbit .daynav .icon svg{width:1.1em}
+.db-orbit .o-todayBtn{font-size:.88em;border:1px solid #545a54;padding:.29em .9em;margin-right:.7em}
+.db-orbit .o-todayBtn:hover{border-color:currentColor}
+.db-orbit .o-agendalink{width:fit-content;font-size:clamp(34px,min(3.38vw,5.4vh),80px);font-weight:600;letter-spacing:.03em;margin:.24em 0 .52em;line-height:1.35}
+.db-orbit .o-count{font:400 .43em/1 var(--mono);margin-left:.65em;color:var(--green);vertical-align:super;position:relative;top:-.26em}
+.db-orbit .o-agendaRows{border-top:1px solid #80857f;max-height:37vh;overflow:auto;scrollbar-width:thin;scrollbar-color:#474d45 transparent}
+.db-orbit article{position:relative;border-bottom:1px solid var(--line)}
+.db-orbit .o-row{width:100%;min-width:0;position:relative;gap:1.65em;height:clamp(79px,10.3vh,134px);padding:0 1em 0 .22em}
+.db-orbit .o-row i{width:.56em;height:.56em;border:1px solid #afb7af;border-radius:50%;flex-shrink:0}
+.db-orbit .first .o-row i{background:var(--green);border-color:var(--green);outline:1px solid var(--green);outline-offset:3px}
+.db-orbit .o-row time{font:400 1.55em/1 var(--wide);letter-spacing:-.02em;font-variant-numeric:tabular-nums;flex:none}
+.db-orbit .first .o-row time{color:var(--green)}
+.db-orbit .o-row div{min-width:0}
+.db-orbit .o-row b{font-size:1.27em;display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.db-orbit .o-row span{gap:.4em;line-height:1.35;font-size:.88em;color:var(--muted);margin-top:.43em;overflow:hidden;white-space:nowrap}
+.db-orbit .o-row span svg{width:1em;height:1.1em}
+.db-orbit .o-row em{margin-left:auto;flex:none;padding-right:.8vw;color:var(--muted);font-size:.85em;font-style:normal}
+.db-orbit .toggle{width:1.2em;height:1.2em;flex:none;border:1px solid #828883;display:grid;place-items:center;margin-right:.4em;border-radius:2px}
+.db-orbit .toggle svg{width:.95em;height:.95em;opacity:0}
+.db-orbit .done .o-row{opacity:.55}
+.db-orbit .done .o-row b{text-decoration:line-through}
+.db-orbit .done .toggle,.db-orbit .toggle:hover{color:var(--green);border-color:currentColor}
+.db-orbit .done .toggle svg,.db-orbit .toggle:hover svg{opacity:1}
+.db-orbit .o-focus{margin-top:clamp(35px,5vh,85px)}
+.db-orbit .o-starslink{width:100%;font-weight:500;font-size:1.14em;gap:.7em;letter-spacing:.025em}
+.db-orbit .o-starslink svg:first-child,.db-orbit .name svg,.db-orbit .secondary svg{color:var(--orange);width:1em}
+.db-orbit .o-starslink svg:last-child{margin-left:auto;width:1em}
+.db-orbit .o-stars{display:grid;grid-template-columns:1fr 1fr;gap:1.35em;margin-top:1.3em}
+.db-orbit .o-stars button{position:relative;display:flex;flex-direction:column;align-items:flex-start;padding:min(1.35em,2.05vh) 1.6em;background:#1d211e;overflow:hidden;min-width:0;border-top:1px solid #525852}
+.db-orbit .o-stars button:before{content:'';position:absolute;bottom:-70%;right:-40%;height:150%;aspect-ratio:1;background:repeating-radial-gradient(circle at center,transparent 0 4%,#9ba99642 4.1% 4.45%,transparent 4.6% 6%);transform:rotate(-37deg) scaleY(.65);pointer-events:none}
+.db-orbit .o-stars button:hover{background:#292e2a}
+.db-orbit .o-stars button>svg{position:absolute;right:1.4em;top:1.4em;width:1.1em}
+.db-orbit .distance{font:400 clamp(28px,min(2.8vw,4.7vh),60px)/1.1 var(--wide);letter-spacing:-.03em;color:var(--orange)}
+.db-orbit .distance span{font-family:Arial}
+.db-orbit .o-stars b{font-size:1.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin:.62em 0 .3em;font-weight:500}
+.db-orbit .o-stars small{color:var(--muted);font:400 .9em var(--mono)}
+.db-orbit .o-stats{height:clamp(54px,7vh,80px);border-top:1px solid var(--line);font-size:.84em;color:var(--muted)}
+.db-orbit .o-stats button,.db-orbit .o-footstat{gap:.75em}
+.db-orbit .o-stats svg{width:1.12em}
+.db-orbit .o-footstat strong{color:#fff}
+.db-orbit .o-footstat i{height:5px;width:10vw;display:inline-block;margin-left:.75em;background:linear-gradient(to right,var(--green) var(--progress),#454a46 var(--progress));mask-image:repeating-linear-gradient(90deg,black 0 4%,transparent 4.5% 6%)}
+.db-orbit .o-matrix{width:84%}
+.db-orbit .matTitle{margin-bottom:2em;gap:.8em}
+.db-orbit .matTitle button:first-child{font:400 2.3em/1 var(--mono);margin-right:auto}
+.db-orbit .matCells{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;gap:1px;background:var(--line)}
+.db-orbit .matCells>*{padding:1.1em 0;background:var(--paper);text-align:center}
+.db-orbit .matCells button:hover{background:#30372d}
+.db-orbit .matCells b{font:400 1.35em var(--mono)}
+.db-orbit .matCells span{display:flex;justify-content:center;gap:.28em;margin-top:.7em;height:.5em}
+.db-orbit .matCells i{width:.4em;height:.4em;border-radius:50%;background:currentColor}
+.db-orbit .matCells .dim{opacity:.4}
+.db-orbit .matCells .keyed{background:var(--orange)}
+.db-orbit .matCells em{font-style:normal;color:var(--muted);font-size:.84em}
+.db-orbit .blank{padding:1.5em 0;color:var(--muted)}
+
+.db-orbit .o-row{flex:1}
+.db-orbit .o-row div{flex:1}
+.db-orbit .o-row span{display:block;text-overflow:ellipsis}
+.db-orbit .o-row span svg{display:inline-block;vertical-align:middle;margin-right:.4em}
+.db-orbit .o-jump{margin-right:.4em;color:var(--muted)}
+.db-orbit .o-jump svg{width:1.2em}
+.db-orbit .distance.long{font-size:1.25em;margin-bottom:.65em}
+.db-orbit .o-stars b,.db-orbit .o-stars small{position:relative;overflow-wrap:anywhere}
+.db-orbit .o-stars .blank{grid-column:1/-1}
+.db-orbit .o-agendaRows{max-height:max(230px,34vh)}
+.db-orbit .o-focusDay{overflow:hidden}
+.db-orbit .month{position:relative;z-index:2}
+.db-orbit .matCells .now{outline:1px solid var(--green);outline-offset:-2px}
+.db-orbit .matCells .lit:hover{color:var(--paper)}
+@media(min-width:761px) and (min-aspect-ratio:5/3){
+.db-orbit aside{margin-block:3vh}
+.db-orbit .o-row{height:9.75vh;min-height:70px}
+.db-orbit .o-stars{margin-top:1em}
+.db-orbit .o-stars button{padding-block:1.86vh}
+.db-orbit .o-agendalink{margin-block:.16em .43em}
+.db-orbit .o-stars b{margin-top:.5em}
+.db-orbit .o-focus{margin-top:4.6vh}
+}
+@media(max-width:1150px){
+.db-orbit .o-row{gap:1em;padding-right:.4em}
+.db-orbit .o-monthly{grid-template-columns:51.5% 48.5%}
+.db-orbit .o-orbit{width:min(49vw,74vh)}
+.db-orbit .o-stars button{padding-inline:1.1em}
+.db-orbit .o-stars{gap:1em}
+.db-orbit .o-stars button>svg{right:.8em;top:1.2em}
+.db-orbit .o-row b{font-size:1.15em}
+.db-orbit .o-row time{font-size:1.4em}
+.db-orbit aside{margin-left:2vw}
+.db-orbit .matCells>*{padding:.85em 0}
+}
+@media(max-width:950px){
+.db-orbit .o-row em{display:none}
+.db-orbit .o-stars b{font-size:.94em}
+.db-orbit .corners{inset:13% 6% 16%}
+.db-orbit .key{gap:1.2em}
+}
+@media(max-width:760px){
+.db-orbit .o-monthly{display:flex;flex-direction:column;min-height:0}
+.db-orbit .space{padding:1em 0 3.6em}
+.db-orbit .o-orbit{width:min(96vw,500px)}
+.db-orbit .key,.db-orbit .o-switch{bottom:1em}
+.db-orbit .o-switch{right:var(--gutter)}
+.db-orbit .corners{inset:8% 5.5% 16%}
+.db-orbit aside{margin:1.35em var(--gutter) 2.75em;position:relative}
+.db-orbit aside::before{content:'';position:absolute;inset:-1em 0 auto;height:1px;background:var(--line)}
+.db-orbit .o-agendalink{font-size:30px}
+.db-orbit .o-row{height:74px}
+.db-orbit .o-stars button{padding-block:1em}
+.db-orbit .o-stars button>svg{right:.7em;top:.9em;width:.9em}
+.db-orbit .o-focus{margin-top:2.45em}
+.db-orbit .matTitle{font-size:.85em}
+.db-orbit .o-matrix{width:90vw;margin-block:1em}
+.db-orbit .matCells b{font-size:1.06em}
+.db-orbit .matCells button{width:100%}
+.db-orbit .o-footstat i{display:none}
+.db-orbit .o-stats{font-size:11px}
+.db-orbit .heart{inset:29%}
+.db-orbit .o-focusDay{font-size:23.5cqw}
+.db-orbit .o-dow{font-size:2.4cqw}
+.db-orbit .month{font-size:3.1cqw;gap:1cqw}
+.db-orbit .o-grid .tick{font-size:3.25cqw;width:6.3cqw;height:6.3cqw}
+.db-orbit .o-grid .tick:not(.lit):not(:hover){background:var(--paper)}
+}
+@media(max-width:379px){
+.db-orbit .o-row{gap:.88em}
+.db-orbit .o-stars button{padding:.82em}
+.db-orbit .o-stars button>svg{display:none}
+}
