@@ -228,6 +228,7 @@ def _cmd_daemon(args: argparse.Namespace) -> int:
         runtime=runtime,
         settings=settings,
         profile_path=profile_path,
+        env_path=PROJECT_ROOT / ".env",
         worker=worker,
         autostart_info=autostart_mod.autostart_info(),
     )

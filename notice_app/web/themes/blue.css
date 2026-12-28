@@ -112,6 +112,22 @@
 .db-blue .bb-compact-time {color:var(--bb-tone);font-size:.9em;font-weight:500;flex:none;max-width:50%}
 .db-blue .bb-strip:hover .bb-compact-time {color:white}
 .db-blue .bb-mday.bb-active .bb-more {color:white}
+
+/* Date picking and opening the day's details are separate actions. */
+.db-blue .bb-dayhead {display:flex;align-items:stretch;position:relative;min-width:0}
+.db-blue .bb-dayhead > .bb-day {flex:1;min-width:0;padding-right:3.7em}
+.db-blue .bb-expand {
+  border:0;background:transparent;color:var(--bb-blue);
+  font:600 .76em/1.2 var(--bb-cn);letter-spacing:.04em;text-decoration:underline;
+  text-underline-offset:.18em;cursor:pointer;white-space:nowrap;
+}
+.db-blue .bb-dayhead .bb-expand {position:absolute;top:50%;right:.5em;transform:translateY(-50%);z-index:2}
+.db-blue .bb-mday > .bb-expand {position:absolute;top:.38em;right:.42em;z-index:2}
+.db-blue .bb-mday {padding-right:3.55em}
+.db-blue .bb-number {width:100%}
+.db-blue .bb-expand:hover,.db-blue .bb-expand:focus-visible {text-decoration-thickness:2px;outline:1px solid currentColor}
+.db-blue .bb-active > .bb-expand,.db-blue .bb-active .bb-dayhead > .bb-expand {color:white}
+.db-blue .bb-cell {cursor:pointer}
 .db-blue .bb-mday.bb-active .bb-strip:hover {background:var(--bb-ink)}
 .db-blue .bb-footer {min-height:var(--bb-footer);gap:3.1vw;padding-block:1em}
 .db-blue .bb-label {font-weight:600;gap:.62em;white-space:nowrap}
@@ -182,4 +198,3 @@
 @media (prefers-reduced-motion:reduce) {
   .db-blue button {transition:none}
 }
-

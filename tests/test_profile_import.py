@@ -1,0 +1,203 @@
+from __future__ import annotations
+
+import json
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import patch
+
+from notice_parser.providers import ProviderError, list_provider_models, models_url, provider_options
+from tests import test_server
+
+
+class ProfileImportAndModelSettingsApi(unittest.TestCase):
+    """Local UI-facing settings writes: profile import and model API settings."""
+
+    def setUp(self):
+        test_server.TestServer.setUp(self)
+        self.profile_path = Path(self._tmp.name) / "config" / "profile.json"
+        self.env_path = Path(self._tmp.name) / "config" / ".env"
+        self.ctx.profile_path = self.profile_path
+        self.ctx.env_path = self.env_path
+
+    def tearDown(self):
+        return test_server.TestServer.tearDown(self)
+
+    def request(self, *args, **kwargs):
+        return test_server.TestServer.request(self, *args, **kwargs)
+
+    def state(self):
+        return test_server.TestServer.state(self)
+
+    def test_profile_import_saves_atomically_updates_state_and_keeps_backup(self):
+        first = {"name": "小林", "grade": "2022级", "groups": {"示例班": {"my_role": "班长"}}}
+        status, result = self.request("POST", "/api/profile/import", first)
+        self.assertEqual(status, 200)
+        self.assertEqual(result["profile_name"], "小林")
+        saved = json.loads(self.profile_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["name"], "小林")
+        self.assertEqual(saved["groups"]["示例班"]["my_role"], "班长")
+        self.assertEqual(self.state()["settings"]["profile_name"], "小林")
+        self.assertEqual(self.profile_path.parent, self.profile_path.parent)
+        self.assertEqual(list(self.profile_path.parent.glob("*.tmp")), [])
+
+        status, _ = self.request("POST", "/api/profile/import", {"name": "小周"})
+        self.assertEqual(status, 200)
+        backup = self.profile_path.with_name(self.profile_path.name + ".bak")
+        self.assertEqual(json.loads(backup.read_text(encoding="utf-8"))["name"], "小林")
+        self.assertEqual(self.state()["settings"]["profile_name"], "小周")
+
+    def test_profile_import_rejects_bad_shapes_without_writing(self):
+        cases = (
+            ({}, "name"),
+            ({"name": "  "}, "name"),
+            ({"name": "小林", "groups": []}, "groups"),
+            ({"name": "小林", "groups": {"示例班": "班长"}}, "groups"),
+            ({"name": "小林", "groups": {"": {}}}, "groups"),
+        )
+        for payload, expected_word in cases:
+            status, result = self.request("POST", "/api/profile/import", payload)
+            self.assertEqual(status, 400, payload)
+            self.assertFalse(result["ok"])
+            self.assertIn(expected_word, result["error"])
+        self.assertFalse(self.profile_path.exists())
+
+    def test_profile_import_needs_configured_path(self):
+        self.ctx.profile_path = None
+        status, result = self.request("POST", "/api/profile/import", {"name": "小林"})
+        self.assertEqual(status, 409)
+        self.assertFalse(result["ok"])
+
+    def test_model_settings_save_env_and_do_not_echo_secret(self):
+        self.env_path.parent.mkdir(parents=True, exist_ok=True)
+        self.env_path.write_text(
+            "# local settings\nDEEPSEEK_API_KEY=legacy-key\nOTHER=keep-me\nDEEPSEEK_MODEL=old-model\n",
+            encoding="utf-8",
+        )
+        self.ctx.settings = replace(self.ctx.settings, api_key=None, model="deepseek-flash")
+        self.worker.service = type("S", (), {"settings": self.ctx.settings})()
+        secret = "sk-test-1234567890abcdef"
+        status, result = self.request("POST", "/api/settings/model", {"api_key": secret, "model": "deepseek-chat"})
+        self.assertEqual(status, 200)
+        self.assertTrue(result["api_key_configured"])
+        self.assertEqual(result["model"], "deepseek-chat")
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertEqual(self.ctx.settings.api_key, secret)
+        self.assertEqual(self.ctx.settings.model, "deepseek-chat")
+        self.assertEqual(self.worker.service.settings, self.ctx.settings)
+        env = self.env_path.read_text(encoding="utf-8")
+        self.assertIn("# local settings", env)
+        self.assertIn("OTHER=keep-me", env)
+        self.assertIn("DEEPSEEK_API_KEY=legacy-key", env)
+        self.assertIn("DEEPSEEK_MODEL=deepseek-chat", env)
+        self.assertIn("NOTICE_PARSER_DEEPSEEK_API_KEY=" + secret, env)
+        self.assertEqual(len([line for line in env.splitlines() if line.startswith("DEEPSEEK_MODEL=")]), 1)
+        self.assertEqual(self.state()["settings"]["api_key_configured"], True)
+        self.assertEqual(self.ctx.settings.provider, "deepseek")
+        self.assertEqual(self.ctx.settings.base_url, "https://api.deepseek.com")
+
+        status, result = self.request("POST", "/api/settings/model", {"model": "deepseek-reasoner"})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.ctx.settings.api_key, secret)
+        self.assertEqual(self.ctx.settings.model, "deepseek-reasoner")
+        self.assertIn("NOTICE_PARSER_DEEPSEEK_API_KEY=" + secret, self.env_path.read_text(encoding="utf-8"))
+        self.assertNotIn(secret, json.dumps(result))
+
+    def test_model_settings_validation_and_missing_env_path(self):
+        for payload in ({}, {"api_key": "short"}, {"api_key": "sk-1234567890abcdef", "model": ""},
+                        {"api_key": "sk-1234567890abcdef", "model": "bad model"}):
+            status, result = self.request("POST", "/api/settings/model", payload)
+            self.assertEqual(status, 400, payload)
+            self.assertFalse(result["ok"])
+        self.ctx.env_path = None
+        status, result = self.request("POST", "/api/settings/model", {"model": "deepseek-chat"})
+        self.assertEqual(status, 409)
+        self.assertFalse(result["ok"])
+
+    def test_provider_model_list_uses_preset_and_never_saves(self):
+        with patch("notice_app.server.list_provider_models", return_value=["gpt-4o-mini", "gpt-4o"]) as listing:
+            status, result = self.request("POST", "/api/settings/provider/models", {
+                "provider": "openai",
+                "base_url": "https://do-not-use.invalid/v1",
+                "api_key": "sk-test-1234567890abcdef",
+            })
+        self.assertEqual(status, 200)
+        self.assertEqual(result["models"], ["gpt-4o-mini", "gpt-4o"])
+        listing.assert_called_once_with("https://api.openai.com/v1", "sk-test-1234567890abcdef")
+        self.assertFalse(self.env_path.exists())
+        self.assertEqual(self.ctx.settings.provider, "deepseek")
+        self.assertNotIn("sk-test", json.dumps(result))
+
+    def test_provider_model_list_supports_custom_base_url_and_rejects_bad_input(self):
+        with patch("notice_app.server.list_provider_models", return_value=["local-model"]) as listing:
+            status, result = self.request("POST", "/api/settings/provider/models", {
+                "provider": "custom", "base_url": "http://127.0.0.1:11434/v1/",
+                "api_key": "sk-test-1234567890abcdef",
+            })
+        self.assertEqual(status, 200)
+        listing.assert_called_once_with("http://127.0.0.1:11434/v1", "sk-test-1234567890abcdef")
+        for payload in (
+            {"provider": "does-not-exist", "api_key": "sk-test-1234567890abcdef"},
+            {"provider": "custom", "base_url": "file:///C:/secret", "api_key": "sk-test-1234567890abcdef"},
+        ):
+            status, result = self.request("POST", "/api/settings/provider/models", payload)
+            self.assertEqual(status, 400)
+            self.assertFalse(result["ok"])
+        self.ctx.settings = replace(self.ctx.settings, api_key=None)
+        status, result = self.request("POST", "/api/settings/provider/models", {"provider": "openai"})
+        self.assertEqual(status, 400)
+        self.assertIn("API Key", result["error"])
+
+    def test_model_settings_switch_provider_and_custom_base_url(self):
+        status, result = self.request("POST", "/api/settings/model", {
+            "provider": "qwen", "model": "qwen-plus", "api_key": "sk-test-1234567890abcdef",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(result["provider"], "qwen")
+        self.assertEqual(result["base_url"], "https://dashscope.aliyuncs.com/compatible-mode/v1")
+        self.assertEqual(self.ctx.settings.provider, "qwen")
+        env = self.env_path.read_text(encoding="utf-8")
+        self.assertIn("NOTICE_PARSER_PROVIDER=qwen", env)
+        self.assertIn("DEEPSEEK_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1", env)
+        self.assertEqual(self.state()["settings"]["provider"], "qwen")
+
+        status, result = self.request("POST", "/api/settings/model", {
+            "provider": "custom", "base_url": "http://127.0.0.1:11434/v1/", "model": "local-model",
+        })
+        self.assertEqual(status, 200)
+        self.assertEqual(result["provider"], "custom")
+        self.assertEqual(self.ctx.settings.base_url, "http://127.0.0.1:11434/v1")
+        self.assertEqual(self.ctx.settings.api_key, "sk-test-1234567890abcdef")
+
+        status, result = self.request("POST", "/api/settings/model", {
+            "provider": "custom", "base_url": "ftp://bad", "model": "local-model",
+        })
+        self.assertEqual(status, 400)
+
+
+class TestProviderHelpers(unittest.TestCase):
+    def test_models_url_and_catalog(self):
+        self.assertEqual(models_url("https://api.example.com/v1/"), "https://api.example.com/v1/models")
+        self.assertEqual(models_url("https://api.example.com/v1/chat/completions"), "https://api.example.com/v1/models")
+        ids = [item["id"] for item in provider_options()]
+        self.assertIn("deepseek", ids)
+        self.assertIn("custom", ids)
+        self.assertNotIn("api_key", provider_options()[0])
+
+    def test_model_list_parsing_sorted_and_deduplicated(self):
+        class Response:
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                return False
+            def read(self):
+                return b'{"data":[{"id":"z-model"},{"id":"a-model"},{"id":"z-model"}]}'
+        with patch("notice_parser.providers.urllib.request.urlopen", return_value=Response()):
+            self.assertEqual(list_provider_models("https://api.example.com/v1", "sk-test-1234567890abcdef"),
+                             ["a-model", "z-model"])
+        with self.assertRaises(ProviderError):
+            list_provider_models("file:///C:/secret", "key")
+
+
+if __name__ == "__main__":
+    unittest.main()

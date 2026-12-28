@@ -49,7 +49,10 @@ svg[data-motion] *,[data-motion]:not([data-playing]) *,[data-motion]:not([data-p
 @keyframes rh-scan {0%,55%{opacity:0;transform:translateY(0)}60%,90%{opacity:.48}97%,100%{opacity:0;transform:translateY(100cqw)}}
 
 /* 轨道 · decorative coordinates move independently of the hit targets. */
-.shell-orbit .orbit-marker,.shell-orbit .orbit-scale,.shell-orbit circle[r="218"] {transform-origin:center;transform-box:view-box}
+/* The viewBox starts at -400,-400: "center" resolves to the wrong point in
+   Chromium. Rotate around the SVG coordinate origin (0,0) instead, otherwise
+   the tick scale, marker and orbit ring visibly drift as they spin. */
+.shell-orbit .orbit-marker,.shell-orbit .orbit-scale,.shell-orbit circle[r="218"] {transform-origin:0 0;transform-box:view-box}
 .shell-orbit[data-motion=full] .orbit-scale {animation:dial-turn 180s linear infinite}
 .shell-orbit[data-motion=full] circle[r="218"] {animation:dial-turn 90s linear infinite reverse}
 .shell-orbit[data-motion=full] .orbit-second {opacity:1}

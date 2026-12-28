@@ -54,6 +54,10 @@
     backups: null,
     backupsLoading: false,
     settingsRendered: "",
+    settingsPane: "settings",
+    settingsBusy: false,
+    llmModels: [],
+    llmModelsFor: "",
   };
 
   const $ = (id) => document.getElementById(id);
@@ -88,6 +92,7 @@
     settingsDialog: $("settings-dialog"),
     settingsContent: $("settings-content"),
     closeSettings: $("close-settings"),
+    profileFile: $("profile-file"),
     deadlineDialog: $("deadline-dialog"),
     deadlineForm: $("deadline-form"),
     deadlineInput: $("deadline-input"),
@@ -463,6 +468,32 @@
     els.syncPill.title = data?.runtime?.visual_progress || info.text;
   }
 
+  function renderRunBanner(data) {
+    const banner = $("run-banner");
+    if (!banner) return;
+    const runtime = data?.runtime || {};
+    const syncing = Boolean(data && (runtime.syncing || runtime.phase === "syncing"));
+    banner.hidden = !syncing;
+    if (!syncing) return;
+    const progress = (runtime.visual_progress || "").trim();
+    const wechat = Boolean(data.wechat?.syncing) || /微信|轮|读取|OCR/.test(progress);
+    let title = "正在同步消息…";
+    if (/读取结束|模型整理/.test(progress)) title = "微信读取完成，正在整理…";
+    else if (wechat) title = "正在读取微信群…";
+    $("run-banner-title").textContent = title;
+    $("run-banner-text").textContent = progress || "后台已开始本轮同步，正在准备下一步…";
+    const started = runtime.last_cycle_started_at ? new Date(runtime.last_cycle_started_at) : null;
+    const clock = started && !Number.isNaN(started.getTime())
+      ? started.toLocaleTimeString("zh-CN", { hour12: false }) : "";
+    $("run-banner-since").textContent = wechat
+      ? `本轮开始于 ${clock || "刚刚"} · 读取时请暂时不要操作鼠标键盘`
+      : `本轮开始于 ${clock || "刚刚"}`;
+    const stop = $("run-banner-stop");
+    stop.hidden = !wechat;
+    stop.disabled = Boolean(runtime.visual_stop_requested);
+    stop.textContent = runtime.visual_stop_requested ? "正在停止…" : "停止当前读取";
+  }
+
   function makeSettingsActionButton(label) {
     const button = el("button", { class: "banner__action", type: "button" }, label);
     button.addEventListener("click", openSettings);
@@ -692,11 +723,13 @@
     }
   }
 
-  $("open-wechat").addEventListener("click", () => {
+  function openWechatDialog() {
     wxSearch.value = "";
     drawWechat();
     wxDialog.showModal();
-  });
+  }
+  $("open-wechat").addEventListener("click", openWechatDialog);
+  $("open-wechat-top").addEventListener("click", openWechatDialog);
   $("close-wechat").addEventListener("click", () => wxDialog.close());
   wxAdd.addEventListener("click", addWechatGroup);
   wxSearch.addEventListener("keydown", (event) => {
@@ -706,6 +739,7 @@
     }
   });
   wxStop.addEventListener("click", stopWechatRead);
+  $("run-banner-stop").addEventListener("click", stopWechatRead);
 
   function renderBanner(data) {
     els.banner.replaceChildren();
@@ -1407,6 +1441,25 @@
       const count = tab.querySelector(".tab-count");
       if (count) count.textContent = counts[key] ? String(counts[key]) : "";
     }
+    updateLocationIndicator();
+  }
+
+  function updateLocationIndicator() {
+    const labels = { overview: "概览", calendar: "日历", tasks: "任务清单", planner: "时间沙盘" };
+    const page = activePage || "overview";
+    $("location-name").textContent = labels[page] || "概览";
+    let detail = "";
+    if (page === "tasks") {
+      detail = { today: "今天", week: "近 7 天", all: "全部日期", review: "待确认", events: "仅日程", done: "已完成 / 历史" }[state.activeTab] || "";
+    } else if (page === "calendar") {
+      detail = detailedMonth ? "明细月历" : "主题月历";
+    } else if (page === "planner") {
+      detail = "个人计划试算";
+    } else {
+      detail = "今日焦点与简报";
+    }
+    $("location-detail").textContent = detail;
+    $("location-overview").hidden = page === "overview";
   }
 
   // ── task card ─────────────────────────────────────────────────────────────
@@ -2101,7 +2154,7 @@
     article.append(el("h3", { class: "task-title" }, task.title));
     if (task.user_status === "open" && !pastEvent && window.PlannerLocations) {
       const control = window.PlannerLocations.select(task.id,task.title,null,showToast);
-      article.append(el("label",{class:"task-place"},el("span",{},"地点"),control));
+      article.append(el("div",{class:"task-place"},el("span",{},"地点"),control));
     }
     if (task.action) article.append(el("p", { class: "task-action" }, task.action));
     const steps = Array.isArray(task.steps) ? task.steps.filter(Boolean) : [];
@@ -2671,7 +2724,7 @@
       showToast("读取备份列表失败：" + (error.message || "请稍后重试"), { error: true });
     } finally {
       state.backupsLoading = false;
-      if (els.settingsDialog.open) renderSettings();
+      if (els.settingsDialog.open && !settingsIsEditing()) renderSettings();
     }
   }
 
@@ -2724,6 +2777,85 @@
     } catch (error) {
       showToast("读取诊断信息失败：" + (error.message || "请稍后重试"), { error: true });
       button.disabled = false;
+    }
+  }
+
+  async function importProfileFromFile() {
+    const input = els.profileFile;
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+    const message = $("profile-import-message");
+    const setMessage = (text) => { if (message) message.textContent = text; };
+    if (file.size > 512 * 1024) {
+      setMessage("档案文件过大（最多 512KB）");
+      input.value = "";
+      return;
+    }
+    let profile;
+    try {
+      profile = JSON.parse((await file.text()).replace(/^\uFEFF/, ""));
+    } catch (error) {
+      setMessage("这个文件不是合法 JSON：" + (error.message || "解析失败"));
+      input.value = "";
+      return;
+    }
+    setMessage("正在导入用户档案…");
+    try {
+      const result = await postJson("/api/profile/import", profile);
+      showToast(`已导入用户档案：${result.profile_name}`);
+      state.etag = null;
+      state.signature = "";
+      await refreshState();
+      if (els.settingsDialog.open && !settingsIsEditing()) renderSettings();
+    } catch (error) {
+      setMessage(error.message || "用户档案导入失败");
+      showToast(error.message || "用户档案导入失败", { error: true });
+    } finally {
+      input.value = "";
+    }
+  }
+
+  async function saveModelSettings(event) {
+    event.preventDefault();
+    const provider = $("llm-provider")?.value || "deepseek";
+    const base = $("llm-base-url")?.value.trim() || "";
+    const keyInput = $("llm-api-key");
+    const modelInput = $("llm-model");
+    const message = $("llm-settings-message");
+    const button = $("llm-settings-save");
+    if (!keyInput || !modelInput) return;
+    const key = keyInput.value.trim();
+    const model = modelInput.value.trim();
+    if (!model) {
+      if (message) message.textContent = "请先获取并选择模型，或手动填写模型名";
+      return;
+    }
+    if (provider === "custom" && !base) {
+      if (message) message.textContent = "请先填写自定义供应商的 Base URL";
+      return;
+    }
+    state.settingsBusy = true;
+    if (button) button.disabled = true;
+    if (message) message.textContent = "正在保存模型设置…";
+    try {
+      const body = { provider, model, base_url: base };
+      if (key) body.api_key = key;
+      const result = await postJson("/api/settings/model", body);
+      keyInput.value = "";
+      showToast(`已应用 ${result.model}（${result.provider}）`);
+      state.etag = null;
+      state.signature = "";
+      await refreshState();
+      if (els.settingsDialog.open) {
+        renderSettings();
+        els.settingsDialog.scrollTop = 0;
+      }
+    } catch (error) {
+      if (message) message.textContent = error.message || "模型设置保存失败";
+      showToast(error.message || "模型设置保存失败", { error: true });
+    } finally {
+      state.settingsBusy = false;
+      if (button) button.disabled = false;
     }
   }
 
@@ -2900,6 +3032,104 @@
     return settingsSection("界面主题",el("p",{class:"theme-lead"},"概览和日历会一起切换，当前浏览器会记住你的选择。"),grid,motionOptions());
   }
 
+  function settingsIsEditing() {
+    if (!els.settingsDialog.open) return false;
+    if (state.settingsBusy) return true;
+    const active = document.activeElement;
+    if (!active || !els.settingsContent.contains(active)) return false;
+    return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable;
+  }
+
+  function modelSettingsSection(data) {
+    const configured = Boolean(data.settings.api_key_configured);
+    const presets = Array.isArray(data.settings.providers) ? data.settings.providers : [];
+    const currentProvider = data.settings.provider || "deepseek";
+    const providerPreset = presets.find(item => item.id === currentProvider) || { id: currentProvider, name: currentProvider, base_url: data.settings.base_url || "", note: "" };
+    const providerSelect = el("select", { id: "llm-provider", name: "llm-provider" },
+      presets.map(item => el("option", { value: item.id }, item.name)));
+    providerSelect.value = currentProvider;
+    const baseInput = el("input", { id: "llm-base-url", type: "url", autocomplete: "off", spellcheck: "false",
+      value: currentProvider === "custom" ? (data.settings.base_url || "") : providerPreset.base_url });
+    const keyInput = el("input", { id: "llm-api-key", type: "password", autocomplete: "off", spellcheck: "false",
+      placeholder: configured ? "已配置，留空保持不变" : "粘贴该供应商的 API Key" });
+    const modelInput = el("input", { id: "llm-model", type: "text", maxlength: "80", autocomplete: "off",
+      value: data.settings.model || "deepseek-flash" });
+    const cachedModels = state.llmModelsFor === currentProvider + "|" + baseInput.value ? state.llmModels : [];
+    const modelSelect = el("select", { id: "llm-model-select" },
+      el("option", { value: "" }, cachedModels.length ? "选择获取到的模型…" : "先点「获取模型」，或手动填写"),
+      cachedModels.map(id => el("option", { value: id }, id)));
+    if (cachedModels.includes(modelInput.value)) modelSelect.value = modelInput.value;
+    const providerNote = el("p", { id: "llm-provider-note", class: "muted" }, providerPreset.note || "");
+    const fetchButton = el("button", { class: "btn btn-outline btn-compact", type: "button", id: "llm-fetch-models" }, "获取模型");
+    const message = el("p", { id: "llm-settings-message", class: "muted", role: "status" },
+      configured ? "API Key：已配置" : "API Key：尚未配置");
+    const form = el("form", { class: "settings-form", id: "llm-settings-form" },
+      el("p", { class: "muted" }, "用于同步消息与手动录入的 AI 解析。API Key 只保存在本机 .env，不会在页面回显；预设只是常用地址，不会替你保管密钥。"),
+      el("label", { class: "field", for: "llm-provider" }, "供应商", providerSelect),
+      el("label", { class: "field", for: "llm-base-url" }, "Base URL（OpenAI 兼容接口）", baseInput),
+      el("label", { class: "field", for: "llm-api-key" }, "API Key", keyInput),
+      el("div", { class: "llm-model-row" }, el("label", { class: "field", for: "llm-model" }, "模型", modelInput), fetchButton),
+      el("label", { class: "field", for: "llm-model-select" }, "获取到的模型", modelSelect),
+      el("div", { class: "backup-actions" },
+        el("button", { class: "btn btn-primary btn-compact", type: "submit", id: "llm-settings-save" }, "保存并应用")),
+      message, providerNote,
+      el("p", { class: "muted" }, "填好上面 API Key 后点「获取模型」，选中一个模型并保存即可使用。也保留手动填写模型名；切换供应商后请填该供应商的 Key。")
+    );
+    const syncProvider = () => {
+      const preset = presets.find(item => item.id === providerSelect.value);
+      const custom = providerSelect.value === "custom";
+      baseInput.readOnly = !custom;
+      if (!custom) baseInput.value = preset?.base_url || "";
+      providerNote.textContent = preset?.note || "";
+      state.llmModels = [];
+      state.llmModelsFor = "";
+      modelSelect.replaceChildren(el("option", { value: "" }, "先点「获取模型」，或手动填写"));
+    };
+    providerSelect.addEventListener("change", syncProvider);
+    modelSelect.addEventListener("change", () => { if (modelSelect.value) modelInput.value = modelSelect.value; });
+    baseInput.readOnly = currentProvider !== "custom";
+    fetchButton.addEventListener("click", fetchProviderModels);
+    form.addEventListener("submit", saveModelSettings);
+    return settingsSection("模型 API", form);
+  }
+
+  async function fetchProviderModels() {
+    const provider = $("llm-provider")?.value || "deepseek";
+    const base = $("llm-base-url")?.value.trim() || "";
+    const key = $("llm-api-key")?.value.trim() || "";
+    const message = $("llm-settings-message");
+    const button = $("llm-fetch-models");
+    const select = $("llm-model-select");
+    if (provider === "custom" && !base) {
+      if (message) message.textContent = "请先填写自定义供应商的 Base URL";
+      return;
+    }
+    if (button) button.disabled = true;
+    state.settingsBusy = true;
+    if (message) message.textContent = "正在向供应商获取模型列表…";
+    try {
+      const body = { provider, base_url: base };
+      if (key) body.api_key = key;
+      const result = await postJson("/api/settings/provider/models", body);
+      state.llmModels = Array.isArray(result.models) ? result.models : [];
+      state.llmModelsFor = provider + "|" + base;
+      const current = $("llm-model")?.value.trim() || "";
+      if (select) {
+        select.replaceChildren(el("option", { value: "" }, "选择获取到的模型…"),
+          ...state.llmModels.map(id => el("option", { value: id }, id)));
+        select.value = state.llmModels.includes(current) ? current : (state.llmModels[0] || "");
+      }
+      if (select?.value && $("llm-model")) $("llm-model").value = select.value;
+      if (message) message.textContent = `获取到 ${result.count ?? state.llmModels.length} 个模型；选好后点「保存并应用」。`;
+    } catch (error) {
+      if (message) message.textContent = error.message || "获取模型列表失败";
+      showToast(error.message || "获取模型列表失败", { error: true });
+    } finally {
+      state.settingsBusy = false;
+      if (button) button.disabled = false;
+    }
+  }
+
   function renderSettings() {
     const data = state.data;
     const openSettingsDetails = new Set(
@@ -2923,6 +3153,17 @@
         localButton("消息处理与反馈", () => reviewLog()),
         localButton("同步错误日志", showSyncLog))));
     els.settingsContent.append(themeSection());
+    els.settingsContent.append(settingsSection(
+      "用户档案",
+      el("p", { class: "profile-summary" },
+        el("strong", {}, data.settings.profile_name ? `当前档案：${data.settings.profile_name}` : "尚未导入用户档案")),
+      el("p", { class: "muted" }, "AI 用这份档案判断哪些消息与你有关。档案只保存在本机 config/profile.json；至少需要 name，可填学院、班级、角色、课程等。字段示例见程序目录的 config/profile.example.json。"),
+      el("div", { class: "backup-actions" },
+        el("button", { type: "button", class: "btn btn-outline btn-compact", dataset: { profileImport: "choose" } }, "导入用户档案 JSON")),
+      el("p", { id: "profile-import-message", class: "muted", role: "status" },
+        data.settings.profile_name ? "AI 将按当前档案判断相关性。" : "导入 profile.json 后，AI 才能可靠判断“与我有关”。")
+    ));
+    els.settingsContent.append(modelSettingsSection(data));
     const enabledSources = data.sources.filter((source) => source.enabled);
     const attentionSources = enabledSources.filter((source) =>
       ["error", "failed", "unread"].includes(source.status) || source.gap_count > 0);
@@ -3130,18 +3371,52 @@
     els.settingsContent.append(settingsSection(
       "关于",
       kvList([
-        ["档案", data.settings.profile_name || "未找到档案"],
+        ["档案", data.settings.profile_name || "尚未导入（在“用户档案”中导入）"],
         ["模型", data.settings.model || "—"],
         ["页面地址", data.settings.web_url || location.origin],
         ["版本", data.settings.assistant_version || "—"],
       ]),
       el("p", {}, "AI 抽取只用于筛选；重要事项请展开“原文与来源”核对。解析失败时对应群会显示异常并暂停推进进度。")
     ));
+
+    const statusHeadings = new Set([
+      "同步状态", "监听的群", "无法识别的媒体消息", "开机自启", "今日模型用量", "诊断", "关于",
+    ]);
+    const configNodes = [];
+    const statusNodes = [];
+    for (const node of [...els.settingsContent.children]) {
+      const heading = node.querySelector(":scope > h3")?.textContent?.trim() || "";
+      const isStatus = node.classList.contains("settings-quicklinks") || statusHeadings.has(heading);
+      (isStatus ? statusNodes : configNodes).push(node);
+    }
+    const configOrder = ["模型 API", "用户档案", "界面主题", "到期提醒", "数据与备份"];
+    const configRank = node => {
+      const heading = node.querySelector(":scope > h3")?.textContent?.trim() || "";
+      const rank = configOrder.indexOf(heading);
+      return rank < 0 ? configOrder.length : rank;
+    };
+    configNodes.sort((a, b) => configRank(a) - configRank(b));
+    const pane = state.settingsPane === "status" ? "status" : "settings";
+    const tabs = el("nav", { class: "settings-tabs", role: "tablist", "aria-label": "设置分区" },
+      el("button", { type: "button", role: "tab", class: "settings-tab", dataset: { settingsPane: "settings" },
+        "aria-selected": String(pane === "settings") }, "可修改设置"),
+      el("button", { type: "button", role: "tab", class: "settings-tab", dataset: { settingsPane: "status" },
+        "aria-selected": String(pane === "status") }, "运行状态")
+    );
+    const paneWrap = el("div", { class: "settings-pane", role: "tabpanel", "data-pane": pane });
+    paneWrap.append(el("p", { class: "settings-lead muted" },
+      pane === "status"
+        ? "这里只读显示同步、群名单、用量、备份与诊断。要修改模型密钥、档案、主题和提醒，请切到「可修改设置」。"
+        : "在这里修改常用设置。同步、群名单和诊断信息已移到「运行状态」。"));
+    paneWrap.append(...(pane === "status" ? statusNodes : configNodes));
+    els.settingsContent.replaceChildren(tabs, paneWrap);
   }
 
   function openSettings() {
+    state.settingsPane = "settings";
     renderSettings();
     if (!els.settingsDialog.open) els.settingsDialog.showModal();
+    els.settingsDialog.scrollTop = 0;
     loadBackups();
   }
 
@@ -3328,7 +3603,7 @@
         state.signature = signature;
         renderAll();
         ensureOpenHistoriesLoaded();
-      } else if (els.settingsDialog.open) {
+      } else if (els.settingsDialog.open && !settingsIsEditing()) {
         renderSettings();
       }
     } catch (error) {
@@ -3523,6 +3798,7 @@
       else button.removeAttribute("aria-current");
     }
     document.title=({overview:"概览",calendar:"日历",tasks:"任务清单",planner:"时间沙盘"})[page]+" · 通知助手";
+    updateLocationIndicator();
     if (previous==="planner" && page!=="planner") window.dispatchEvent(new Event("notice-leave-planner"));
     if (previous!==page) window.scrollTo({top:0,behavior:"instant"});
   }
@@ -3540,6 +3816,7 @@
   $("db-overview").onclick=showWork;
   $("db-to-home").onclick=()=>{showWork();$("db-overview").focus({preventScroll:true})};
   $("db-return").onclick=returnToCalendar;
+  $("location-overview").onclick=()=>showWork();
   $("db-details").onclick=()=>{
     detailedMonth=true;
     setDesk(true);
@@ -3816,11 +4093,12 @@
     $("box-link").hidden=!unread.length;
     $("box-link").textContent="提醒收件箱 · "+unread.length+" 条未查看";
     renderSyncPill(data);
+    renderRunBanner(data);
     renderBanner(data);
     // A connection failure or a failed sync must not disappear below the artwork.
     const alertHost=els.banner.classList.contains("banner--danger") ? $("db-work") : $("db-info").querySelector(".workspace__side");
     if(els.banner.parentElement!==alertHost)alertHost.prepend(els.banner);
-    $("db-overview").querySelector("i").hidden=!unread.length && $("banner").hidden && !data?.briefing?.items?.some(i=>!i.read);
+    $("db-overview").querySelector("i").hidden=!unread.length && !data?.briefing?.items?.some(i=>!i.read);
     $("db-overview").title=unread.length ? "提醒收件箱 · "+unread.length+" 条未查看" : "个人简报、任务负荷与同步状态";
     renderHabitSuggestions(data?.habit_suggestions);
     const {undated}=monthEntries(data?.tasks||[],monthView.date.getFullYear(),monthView.date.getMonth());
@@ -3847,7 +4125,7 @@
     renderOverview(buckets);
     if(monthView.active){monthView.listDirty=true;renderMonth()}
     else drawList(buckets);
-    if (els.settingsDialog.open) renderSettings();
+    if (els.settingsDialog.open && !settingsIsEditing()) renderSettings();
   }
 
   const actionSuccess = {
@@ -4961,6 +5239,13 @@
 
   els.openSettings.addEventListener("click", openSettings);
   els.settingsContent.addEventListener("click", (event) => {
+    const paneButton = event.target.closest("button[data-settings-pane]");
+    if (paneButton) {
+      state.settingsPane = paneButton.dataset.settingsPane === "status" ? "status" : "settings";
+      renderSettings();
+      els.settingsDialog.scrollTop = 0;
+      return;
+    }
     const themeButton = event.target.closest("button[data-theme-choice]");
     if (themeButton) {
       const api = window.NoticeTheme;
@@ -4979,12 +5264,15 @@
     if (restoreButton) { restoreBackupFromUI(restoreButton, restoreButton.dataset.backupRestore); return; }
     const diagnosticsButton = event.target.closest("button[data-diagnostics-action]");
     if (diagnosticsButton) { copyDiagnostics(diagnosticsButton); return; }
+    const profileImport = event.target.closest("button[data-profile-import]");
+    if (profileImport) { els.profileFile.click(); return; }
     const reminderToggle = event.target.closest("button[data-reminder-toggle]");
     if (reminderToggle) { toggleReminders(reminderToggle); return; }
     const qqAck = event.target.closest("button[data-qq-ack]");
     if (qqAck) { ackQQGap(qqAck); return; }
   });
   els.closeSettings.addEventListener("click", closeSettings);
+  els.profileFile.addEventListener("change", importProfileFromFile);
   els.settingsDialog.addEventListener("click", (event) => {
     if (event.target === els.settingsDialog) closeSettings();
   });

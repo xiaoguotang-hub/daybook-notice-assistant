@@ -6,7 +6,7 @@ import hashlib
 import logging
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, time as dt_time, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,9 +14,16 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from notice_parser.client import DeepSeekClient
-from notice_parser.config import Settings
+from notice_parser.config import Settings, save_env_updates
 from notice_parser.output import FLAG_LABELS
-from notice_parser.profiles import ProfileError, load_profile
+from notice_parser.profiles import ProfileError, load_profile, save_profile
+from notice_parser.providers import (
+    ProviderError,
+    get_provider,
+    list_provider_models,
+    normalize_base_url,
+    provider_options,
+)
 
 from . import __version__, briefing, coverage, daily_instances, event_prep, notice_changes
 from .backup import BACKUP_NAME_RE, backup_dir_for, create_backup, list_backups
@@ -60,6 +67,8 @@ class AppContext:
     # Test/demonstration seam for deterministic planner snapshots. Production
     # leaves this None and uses the live Asia/Shanghai clock.
     planner_now: datetime | None = None
+    # Editable local .env path (production only).
+    env_path: Path | None = None
 
 
 def _parse_iso(value: str) -> datetime | None:
@@ -374,6 +383,10 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
         "settings": {
             "profile_name": profile_name,
             "model": ctx.settings.model,
+            "api_key_configured": bool(ctx.settings.api_key),
+            "provider": ctx.settings.provider,
+            "base_url": ctx.settings.base_url,
+            "providers": provider_options(),
             "web_url": f"http://127.0.0.1:{port}" if port else None,
             "wechat_mode": "visual_ocr",
             "qq_sync_mode": "once_per_logon_then_manual",
@@ -730,10 +743,136 @@ class Handler(BaseHTTPRequestHandler):
             self._discard_rejected_body()
             return self._json({"ok": False, "error": "请提交 JSON"}, status=415)
         payload = self._read_json(
-            limit=8 * 1024 * 1024 if path == "/api/planner/timetable/pdf" else 64 * 1024
+            limit=(
+                8 * 1024 * 1024 if path == "/api/planner/timetable/pdf"
+                else 512 * 1024 if path == "/api/profile/import"
+                else 64 * 1024
+            )
         )
         if payload is None:
             return
+        if path == "/api/profile/import":
+            if self.ctx.profile_path is None:
+                return self._json({"ok": False, "error": "当前本地服务没有配置用户档案路径，无法导入"}, status=409)
+            try:
+                target = save_profile(self.ctx.profile_path, payload)
+            except ProfileError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            except OSError:
+                LOG.exception("profile import failed")
+                return self._json({"ok": False, "error": "用户档案写入失败，请检查 config 目录写入权限"}, status=500)
+            profile = load_profile(target)
+            return self._json({
+                "ok": True,
+                "profile_name": profile.get("name", ""),
+                "groups": len(profile.get("groups") or {}),
+            })
+        if path == "/api/settings/provider/models":
+            provider_id = str(payload.get("provider") or self.ctx.settings.provider or "deepseek").strip()
+            try:
+                preset = get_provider(provider_id)
+                if provider_id == "custom":
+                    requested = payload.get("base_url")
+                    if not isinstance(requested, str):
+                        return self._json({"ok": False, "error": "请填写自定义供应商的 base_url"}, status=400)
+                    base = normalize_base_url(requested)
+                else:
+                    base = preset["base_url"]
+            except ProviderError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            api_key = payload.get("api_key")
+            if api_key is not None and not isinstance(api_key, str):
+                return self._json({"ok": False, "error": "API Key 必须是文本"}, status=400)
+            key = (api_key or "").strip() or self.ctx.settings.api_key or ""
+            if not key:
+                return self._json({"ok": False, "error": "请先填写 API Key，再获取模型列表"}, status=400)
+            try:
+                models = list_provider_models(base, key)
+            except ProviderError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            return self._json({
+                "ok": True,
+                "provider": provider_id,
+                "base_url": base,
+                "models": models,
+                "count": len(models),
+            })
+        if path == "/api/settings/model":
+            api_key = payload.get("api_key")
+            model = payload.get("model")
+            if api_key is not None and not isinstance(api_key, str):
+                return self._json({"ok": False, "error": "API Key 必须是文本"}, status=400)
+            if model is not None and not isinstance(model, str):
+                return self._json({"ok": False, "error": "模型名必须是文本"}, status=400)
+            old = self.ctx.settings
+            provider_raw = payload.get("provider")
+            if provider_raw is not None and not isinstance(provider_raw, str):
+                return self._json({"ok": False, "error": "供应商必须是文本"}, status=400)
+            provider_id = str(provider_raw or old.provider or "deepseek").strip()
+            try:
+                preset = get_provider(provider_id)
+                if provider_id == "custom":
+                    base_raw = payload.get("base_url")
+                    if base_raw is None:
+                        base_raw = old.base_url if old.provider == "custom" else ""
+                    if not isinstance(base_raw, str):
+                        return self._json({"ok": False, "error": "base_url 必须是文本"}, status=400)
+                    base = normalize_base_url(base_raw)
+                else:
+                    base = preset["base_url"]
+            except ProviderError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            key = (api_key or "").strip()
+            model_name = (model or "").strip()
+            if key and not re.fullmatch(r"[A-Za-z0-9._-]{10,300}", key):
+                return self._json({"ok": False, "error": "API Key 格式看起来不对（请只粘贴 Key 本身，不要含空格或说明）"}, status=400)
+            if model is not None and not model_name:
+                return self._json({"ok": False, "error": "模型名不能为空"}, status=400)
+            if model_name and not re.fullmatch(r"[A-Za-z0-9._:/-]{1,80}", model_name):
+                return self._json({"ok": False, "error": "模型名格式不对"}, status=400)
+            if not key and not model_name:
+                return self._json({"ok": False, "error": "请填写 API Key 或模型名"}, status=400)
+            if self.ctx.env_path is None:
+                return self._json({"ok": False, "error": "当前本地服务没有配置 .env 路径，无法保存模型设置"}, status=409)
+            updates = {
+                "NOTICE_PARSER_PROVIDER": provider_id,
+                "DEEPSEEK_BASE_URL": base,
+            }
+            if key:
+                updates["NOTICE_PARSER_DEEPSEEK_API_KEY"] = key
+            if model_name:
+                updates["DEEPSEEK_MODEL"] = model_name
+            try:
+                save_env_updates(self.ctx.env_path, updates)
+            except OSError:
+                LOG.exception("model settings write failed")
+                return self._json({"ok": False, "error": "模型设置写入 .env 失败，请检查文件写入权限"}, status=500)
+            new_settings = replace(
+                old,
+                api_key=key or old.api_key,
+                model=model_name or old.model,
+                provider=provider_id,
+                base_url=base,
+            )
+            self.ctx.settings = new_settings
+            worker_service = getattr(getattr(self.ctx, "worker", None), "service", None)
+            if getattr(worker_service, "settings", None) is not None:
+                worker_service.settings = new_settings
+            supervisor = getattr(getattr(self.server, "service_actions", None), "__self__", None)
+            supervised_service = getattr(supervisor, "service", None)
+            if (
+                supervised_service is not None
+                and supervised_service is not worker_service
+                and getattr(supervised_service, "settings", None) is not None
+            ):
+                supervised_service.settings = new_settings
+            return self._json({
+                "ok": True,
+                "api_key_configured": bool(new_settings.api_key),
+                "model": new_settings.model,
+                "provider": new_settings.provider,
+                "base_url": new_settings.base_url,
+            })
         if path == "/api/planner/timetable/pdf":
             from .planner.timetable_pdf import TimetablePdfError, parse_timetable_upload
             try:

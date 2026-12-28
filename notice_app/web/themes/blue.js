@@ -187,19 +187,22 @@
     function dayButton(day, isMonth) {
       const { d, enabled, items, state } = day;
       const label = full(d) + "，" + items.length + " 项";
-      const node = button((isMonth ? "number" : "day") + state, label, enabled ? () => ctx.openDay(d) : null,
+      const node = button((isMonth ? "number" : "day") + state, "选择 "+label, enabled ? () => ctx.pick(d) : null,
         el("b", {}, pad(d.getDate())), !isMonth && el("span", {}, +d === +today ? "今天" : weekday(d)));
       if (+d === +today) node.setAttribute("aria-current", "date");
       return node;
     }
-    const more = (d, count) => button("more", full(d) + "，查看当日全部事项", () => ctx.openDay(d), "另有 " + count + " 项");
+    const more = (d, count) => el("span", { class: "bb-more" }, "另有 " + count + " 项");
+    const expandButton = day => button("expand", "展开 "+full(day.d)+" 当天全部事项",
+      day.enabled ? () => ctx.openDay(day.d) : null, "展开");
     if (monthly) {
       for (const ch of "一二三四五六日") table.append(el("strong", {}, "周" + ch));
       for (const day of days) {
         const { d, items, state } = day;
         const limit = items.length > 3 ? 2 : 3;
         const cell = block("mday" + state, dayButton(day, true), items.slice(0, limit).map(item => taskButton(item, true)),
-          items.length > limit && more(d, items.length - limit));
+          items.length > limit && more(d, items.length - limit), expandButton(day));
+        cell.addEventListener("click", event => { if (day.enabled && !event.target.closest("button")) ctx.pick(d); });
         table.append(cell);
       }
     } else {
@@ -209,12 +212,13 @@
       for (const slot of slots) table.append(block("timehead" + (slot === 0 ? " bb-undated" : ""),
         icon(["date", "am", "pm", "eve"][slot]), el("span", {}, ["未定时", "上午", "下午", "晚上"][slot])));
       for (const day of days) {
-        table.append(dayButton(day, false));
+        table.append(block("dayhead", dayButton(day, false), expandButton(day)));
         for (const slot of slots) {
           const items = day.items.filter(item => slotOf(item) === slot);
           const cls = "cell" + day.state + (items.length === 0 ? " bb-blank" : items.length > 1 ? " bb-dense" : "");
           const cell = block(cls, items.slice(0, 2).map(item => taskButton(item, false)),
             items.length > 2 && more(day.d, items.length - 2));
+          cell.addEventListener("click", event => { if (day.enabled && !event.target.closest("button")) ctx.pick(day.d); });
           table.append(cell);
         }
       }
@@ -234,4 +238,3 @@
     root.append(shell);
   });
 })();
-

@@ -126,18 +126,15 @@
       const picked = sameDay(date,day), current = sameDay(today,day), off = day.getMonth() !== month;
       const list = filtered(entries);
       const cell = el("div",{class:"fo-cell"+(off?" fo-off":"")+(picked?" fo-picked":"")});
-      const num = button("num", dateLabel(day)+"，"+list.length+" 项"+(picked?"，查看全部安排":""),
-        () => {
-          if (picked) ctx.openDay(day);
-          else {
-            ctx.pick(day);
-            if (window.matchMedia("(max-width: 760px)").matches) ctx.openDay(day);
-          }
-        },day.getDate(),current && el("small",{},"今天"));
+      const num = button("num", "选择 "+dateLabel(day)+"，"+list.length+" 项",
+        () => ctx.pick(day),day.getDate(),current && el("small",{},"今天"));
       num.disabled = !valid;
       num.setAttribute("aria-pressed",String(picked));
       if (current) num.setAttribute("aria-current","date");
       cell.append(num);
+      const expand = button("expand", "展开"+dateLabel(day)+"当天全部事项", () => ctx.openDay(day), "展开");
+      expand.disabled = !valid;
+      cell.append(expand);
       const limit = list.length > 3 ? 2 : 3;
       for (const e of list.slice(0,limit)) {
         const text = (e.kind==="plan"?"计划 · ":e.kind==="review"?"待核 · ":"")+e.task.title;
@@ -146,8 +143,8 @@
         if (e.done) tag.classList.add("fo-done");
         cell.append(tag);
       }
-      if (list.length>limit) cell.append(button("more","查看"+dateLabel(day)+"全部安排",() => ctx.openDay(day),
-        "另有 "+(list.length-limit)+" 项"));
+      if (list.length>limit) cell.append(el("span",{class:"fo-more"},"另有 "+(list.length-limit)+" 项"));
+      cell.addEventListener("click",(event)=>{ if(valid && !event.target.closest("button")) ctx.pick(day); });
       grid.append(cell);
     }
     const legend = el("div",{class:"fo-legend","aria-label":"按类别筛选月历"});
@@ -197,4 +194,3 @@
     root.append(el("div",{class:"db-folio"},page,aside));
   });
 })();
-

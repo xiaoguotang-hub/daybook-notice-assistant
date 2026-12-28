@@ -117,7 +117,13 @@ async function run() {
       const stats=await page.locator(".rh-stats,.o-stats,.fo-stat,.bb-summary").textContent();
       assert.match(stats.replace(/\s/g,""),/本月13项.*已完成0?1(?:项|\/13)/,theme+" "+stats);
       if(theme==="blue")await click(".bb-toggle:first-child");
-      await click(day);
+      const openDay = {
+        rhine: ".rh-selected .rh-expand",
+        orbit: ".o-expand",
+        folio: ".fo-picked .fo-expand",
+        blue: ".bb-week .bb-dayhead:has(.bb-day.bb-active) .bb-expand",
+      }[theme];
+      await click(openDay);
       assert.equal(await page.locator("#month-agenda .month-strip").count(),13);
       assert.match(await page.locator("#month-agenda").innerText(),/<b>未定时<\/b>/);
       await esc();
@@ -189,6 +195,17 @@ async function run() {
         });
         assert.equal(selected.moving,1);
         assert.equal(selected.day,"01");
+        const centreOffset = async () => page.evaluate(() => {
+          const shell = document.querySelector(".shell-orbit");
+          const scale = document.querySelector(".orbit-scale");
+          const centre = new DOMPoint(0, 0).matrixTransform(shell.getScreenCTM());
+          const origin = new DOMPoint(0, 0).matrixTransform(scale.getScreenCTM());
+          return [origin.x - centre.x, origin.y - centre.y];
+        });
+        const startOffset = await centreOffset();
+        await page.waitForTimeout(350);
+        const endOffset = await centreOffset();
+        for (const value of [...startOffset, ...endOffset]) assert(Math.abs(value) < 2, "orbit rotation centre drifted: "+value);
       }
       await click("#db-overview");
     }

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +47,50 @@ def load_profile(path: str | Path) -> dict[str, Any]:
     if not isinstance(groups, dict):
         raise ProfileError("profile.groups 必须是对象，键可以是群 ID 或唯一的群名片段")
     return data
+
+
+def validate_profile_data(data: Any) -> dict[str, Any]:
+    """Validate an imported profile before it can become the local profile file."""
+    if not isinstance(data, dict):
+        raise ProfileError("用户档案顶层必须是 JSON 对象")
+    name = data.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ProfileError("用户档案必须包含非空的 name（你的称呼）")
+    if len(name.strip()) > 80:
+        raise ProfileError("用户档案 name 过长（最多 80 个字符）")
+    groups = data.get("groups", {})
+    if not isinstance(groups, dict):
+        raise ProfileError("profile.groups 必须是对象，键可以是群 ID 或唯一的群名片段")
+    for key, value in groups.items():
+        if not isinstance(key, str) or not key.strip():
+            raise ProfileError("profile.groups 的每个键必须是非空字符串")
+        if not isinstance(value, dict):
+            raise ProfileError("profile.groups 的每个值必须是对象")
+    return data
+
+
+def save_profile(path: str | Path, data: Any) -> Path:
+    """Atomically save a validated profile; keep the previous file as .bak."""
+    data = validate_profile_data(data)
+    p = Path(path).expanduser()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=".profile-", suffix=".tmp", dir=str(p.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if p.exists():
+            (p.with_name(p.name + ".bak")).write_bytes(p.read_bytes())
+        os.replace(tmp_name, p)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return p
 
 
 def _find_group_context(profile: dict[str, Any], message: NormalizedMessage) -> dict[str, Any] | None:

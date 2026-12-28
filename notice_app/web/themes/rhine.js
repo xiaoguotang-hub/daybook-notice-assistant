@@ -115,14 +115,13 @@ NoticeTheme.register('rhine', function renderRhine(root, ctx) {
     cell.classList.toggle("rh-selected",selected);
     cell.classList.toggle("rh-past",!current && target<today);
     const description = (month+1)+"月"+n+"日，"+(filter ? tags.get(filter) : "")+items.length+"条安排";
-    const selectDay = () => {
-      if (selected || matchMedia("(max-width:760px)").matches) ctx.openDay(target);
-      else ctx.pick(target);
-    };
-    const num = button("num",selectDay,{"aria-pressed":String(selected),"aria-label":description,
+    const selectDay = () => ctx.pick(target);
+    const num = button("num",selectDay,{"aria-pressed":String(selected),"aria-label":"选择 "+description,
       "aria-current":current?"date":null,title:description},pad(n),
       (current || selected) && text(current?"今天":"已选"));
     cell.append(num);
+    cell.append(button("expand",()=>ctx.openDay(target),{"aria-label":"展开 "+description,
+      title:"展开当天全部事项"},"展开"));
     const limit = items.length>3 ? 2 : 3;
     for(const {task,done,label,kind} of items.slice(0,limit)){
       const entry = button("entry",()=>ctx.openTask(task.id),{title:label,"aria-label":label,
@@ -131,7 +130,8 @@ NoticeTheme.register('rhine', function renderRhine(root, ctx) {
       if(done)entry.classList.add("rh-done");
       cell.append(entry);
     }
-    if(items.length>limit) cell.append(button("more",()=>ctx.openDay(target),{},"另有 "+(items.length-limit)+" 条"));
+    if(items.length>limit) cell.append(el("span",{class:"rh-more"},"另有 "+(items.length-limit)+" 条"));
+    cell.addEventListener("click",(event)=>{ if(!event.target.closest("button")) ctx.pick(target); });
     grid.append(cell);
   }
   const legend = box("legend");

@@ -108,6 +108,17 @@
 .db-orbit .month{position:relative;z-index:2}
 .db-orbit .matCells .now{outline:1px solid var(--green);outline-offset:-2px}
 .db-orbit .matCells .lit:hover{color:var(--paper)}
+
+.db-orbit .o-cellwrap{position:relative;min-width:0;cursor:pointer}
+.db-orbit .o-cellwrap>.cell{width:100%}
+.db-orbit .o-expand{
+  border:0;background:transparent;color:var(--green);
+  font:600 .76em/1.2 var(--en);letter-spacing:.04em;text-decoration:underline;
+  text-underline-offset:.18em;cursor:pointer;white-space:nowrap;
+}
+.db-orbit .o-cellwrap>.o-expand{position:absolute;top:.58em;right:.6em;z-index:2}
+.db-orbit .o-expand:hover,.db-orbit .o-expand:focus-visible{text-decoration-thickness:2px;outline:1px solid currentColor}
+.db-orbit .o-focusDay{display:block}
 @media(min-width:761px) and (min-aspect-ratio:5/3){
 .db-orbit aside{margin-block:3vh}
 .db-orbit .o-row{height:9.75vh;min-height:70px}

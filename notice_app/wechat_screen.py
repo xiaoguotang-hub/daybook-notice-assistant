@@ -142,6 +142,7 @@ def _result_name_matches(text: str, name: str) -> bool:
 
     target = group_key(name)
     candidate = group_key(text)
+    candidate = re.sub(r"\(\d{1,5}(?:人)?\)$", "", candidate).rstrip()
     candidate = re.sub(r"^[\W_]+|[\W_]+$", "", candidate)
     if not candidate:
         return False
@@ -151,7 +152,27 @@ def _result_name_matches(text: str, name: str) -> bool:
         return True
     if len(candidate) >= 8 and SequenceMatcher(None, candidate, target, autojunk=False).ratio() >= 0.92:
         return True
+    # Short group names have no prefix/fuzzy path above. A single Windows OCR
+    # substitution (e.g. 人→入 in a four-character name) otherwise makes the
+    # whole search fail. Only accept a same-length, same-first-character
+    # one-character difference; the header title+member-count check after the
+    # click remains the hard guard against opening the wrong chat.
+    if len(target) >= 4 and len(candidate) == len(target) and candidate[0] == target[0]:
+        if sum(a != b for a, b in zip(candidate, target)) == 1:
+            return True
     return False
+
+
+def group_search_hint(lines: list[OcrLine], name: str) -> str:
+    """A privacy-light OCR diagnosis for the failed group lookup."""
+    del name
+    if any(
+        any(heading in normalize(line.text) for heading in GROUP_SECTION_HEADINGS)
+        and len(normalize(line.text)) <= 8
+        for line in lines
+    ):
+        return "已识别群聊分区标题，但没有与群名相符的候选"
+    return "未识别到「群聊 / 最常使用」分区标题"
 
 
 def group_result_from_ocr(lines: list[OcrLine], name: str) -> OcrLine | None:
@@ -185,7 +206,10 @@ def group_result_from_ocr(lines: list[OcrLine], name: str) -> OcrLine | None:
     # group result block sits immediately below its heading; cap the block
     # locally as a structural fallback (also still respects the separator
     # when OCR sees it).
-    local_limit = heading.bottom + max(150, int((heading.bottom - heading.top) * 6))
+    line_heights = [line.bottom - line.top for line in lines if line.bottom > line.top]
+    typical_height = sorted(line_heights)[len(line_heights) // 2] if line_heights else 0
+    heading_height = max(1, heading.bottom - heading.top)
+    local_limit = heading.bottom + max(heading_height * 4, typical_height * 6)
     lower = min([*boundary_tops, local_limit])
     matches = [
         line for line in lines
@@ -353,6 +377,8 @@ class WeChatScreen:
         self._last_page_image: Image.Image | None = None
         self._previous_page_image: Image.Image | None = None
         self._last_search_image: Image.Image | None = None
+        self._last_search_hint = ""
+        self._last_search_lines: list[str] = []
 
     # ── small checks ───────────────────────────────────────────────────────
 
@@ -719,11 +745,17 @@ class WeChatScreen:
     # ── OCR regions ────────────────────────────────────────────────────────
 
     def _search_lines(self, image: Image.Image) -> list[OcrLine]:
+        box = self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM)
         return self._ocr_region(
             image,
-            self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM),
-            scale=2.0,
+            box,
+            scale=self._ocr_scale_for_box(box),
         )
+
+    def _ocr_scale_for_box(self, box: tuple[int, int, int, int], target_width: int = 2300) -> float:
+        """Normalize OCR text size instead of assuming one monitor/window size."""
+        width = max(1, box[2] - box[0])
+        return max(1.25, min(2.75, target_width / width))
 
     def _search_lines_enhanced(self, image: Image.Image) -> list[OcrLine]:
         """Grayscale/autocontrast fallback for colored, very short names.
@@ -735,10 +767,11 @@ class WeChatScreen:
         """
 
         gray = ImageOps.autocontrast(ImageOps.grayscale(image))
+        box = self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM)
         return self._ocr_region(
             gray,
-            self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM),
-            scale=2.0,
+            box,
+            scale=self._ocr_scale_for_box(box),
         )
 
     def _header_ok(self, image: Image.Image, name: str) -> bool:
@@ -835,7 +868,26 @@ class WeChatScreen:
         self._check_foreground()
         enhanced = self._search_lines_enhanced(image)
         result = group_result_from_ocr(enhanced, name)
+        if result is not None:
+            return result
+        # The calibrated search crop misses some layouts (a wider or lower
+        # result block, changed DPI, etc.). Retry the same frame with a larger
+        # region before giving up; the group-section + group-name + header
+        # checks still apply to these candidates.
         self._check_foreground()
+        wide_box = self._box(0.0, 0.03, 0.72, 0.72)
+        wide = self._ocr_region(image, wide_box, scale=self._ocr_scale_for_box(wide_box))
+        result = group_result_from_ocr(wide, name)
+        if result is not None:
+            return result
+        self._check_foreground()
+        wide_gray = ImageOps.autocontrast(ImageOps.grayscale(image))
+        wide_enhanced = self._ocr_region(wide_gray, wide_box, scale=self._ocr_scale_for_box(wide_box))
+        result = group_result_from_ocr(wide_enhanced, name)
+        if result is None:
+            combined = lines + enhanced + wide + wide_enhanced
+            self._last_search_hint = group_search_hint(combined, name)
+            self._last_search_lines = list(dict.fromkeys(line.text for line in combined))
         return result
 
     # ── page interface used by visual.read_group ──────────────────────────
@@ -881,9 +933,11 @@ class WeChatScreen:
             if attempt == 0:
                 self._sleep(0.30)
                 continue
-            self.dump_search_debug()
+            debug_path = self.dump_search_debug(force=True)
+            debug_note = "；失败截图已保存在本机临时目录 notice-visual-debug" if debug_path else ""
+            hint = self._last_search_hint or "没有可用的群聊候选"
             raise VisualError(
-                "搜索中没有确认到唯一的「群聊」结果；可能群名变了或 OCR 不清晰，已跳过",
+                f"搜索中没有确认到唯一的「群聊」结果（OCR：{hint}）{debug_note}；可能群名变了或 OCR 不清晰，已跳过",
                 "visual_group_not_found",
             )
 
@@ -936,15 +990,17 @@ class WeChatScreen:
             paths.append(str(path))
         return paths
 
-    def dump_search_debug(self) -> str | None:
+    def dump_search_debug(self, *, force: bool = False) -> str | None:
         """Save the last search screenshot after both lookup attempts failed."""
 
-        if os.environ.get("NOTICE_OCR_DEBUG") != "1" or self._last_search_image is None:
+        if (not force and os.environ.get("NOTICE_OCR_DEBUG") != "1") or self._last_search_image is None:
             return None
         out = Path(tempfile.gettempdir()) / "notice-visual-debug"
         out.mkdir(parents=True, exist_ok=True)
         path = out / f"search-fail-{time.strftime('%Y%m%d-%H%M%S')}.png"
         self._last_search_image.save(path)
+        if self._last_search_lines:
+            path.with_suffix(".txt").write_text("\n".join(self._last_search_lines), encoding="utf-8")
         return str(path)
 
     def dump_header_debug(self) -> str | None:

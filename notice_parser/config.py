@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 import os
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,7 @@ class Settings:
     temperature: float = 0.1
     cache_dir: Path = Path(".cache/notice_parser")
     cache_enabled: bool = True
+    provider: str = "deepseek"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -85,13 +87,14 @@ class Settings:
             cache_dir=cache_dir,
             cache_enabled=os.environ.get("NOTICE_PARSER_CACHE", "1").strip().lower()
             not in {"0", "false", "no", "off"},
+            provider=os.environ.get("NOTICE_PARSER_PROVIDER", "deepseek").strip() or "deepseek",
         )
 
     def require_api_key(self) -> str:
         if not self.api_key:
             raise ConfigError(
-                "未配置 API Key。请在 .env 中填写 NOTICE_PARSER_DEEPSEEK_API_KEY"
-                "（也兼容 DEEPSEEK_API_KEY）；不要写进源码、截图或聊天日志。"
+                "未配置 API Key。请在网页「设置 → 模型 API」填写，或在 .env 中填写 "
+                "NOTICE_PARSER_DEEPSEEK_API_KEY（也兼容 DEEPSEEK_API_KEY）；不要写进源码、截图或聊天日志。"
             )
         return self.api_key
 
@@ -103,4 +106,45 @@ def env_file_path(path: str | Path | None) -> Path | None:
     p = Path(path).expanduser()
     if not p.exists():
         raise ConfigError(f"环境文件不存在：{p}")
+    return p
+
+
+def save_env_updates(path: str | Path, updates: dict[str, str]) -> Path:
+    """Atomically set/append bare KEY=value lines in a local .env file.
+
+    Comments, unrelated settings and ordering are preserved. Callers validate
+    values (no newlines, expected token shape) before passing them here.
+    """
+    p = Path(path).expanduser()
+    old = ""
+    if p.exists():
+        old = p.read_text(encoding="utf-8")
+    lines = old.splitlines()
+    remaining = dict(updates)
+    out: list[str] = []
+    for line in lines:
+        stripped = line.lstrip()
+        if stripped and not stripped.startswith("#") and "=" in stripped:
+            key = stripped.split("=", 1)[0].strip()
+            if key in remaining:
+                out.append(f"{key}={remaining.pop(key)}")
+                continue
+        out.append(line)
+    for key, value in remaining.items():
+        out.append(f"{key}={value}")
+    text = "\n".join(out).rstrip("\n") + "\n"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".env-", suffix=".tmp", dir=str(p.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, p)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
     return p

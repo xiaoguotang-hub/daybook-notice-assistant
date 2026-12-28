@@ -876,6 +876,19 @@ html[data-theme=blue] .db-top #sync-pill:is(.is-danger,.is-warn) .sync-dot{backg
 .db-rhine .rh-selected .rh-mark::after,.db-rhine .rh-entry:hover .rh-mark::after{background:white}
 .db-rhine .rh-more{font-size:.8em;font-weight:600;position:relative;padding-left:.6em}
 .db-rhine .rh-selected .rh-more{color:var(--rh-green)}
+
+.db-rhine .rh-day{cursor:pointer}
+.db-rhine .rh-num{padding-right:3.2em}
+.db-rhine .rh-expand{
+  position:absolute;top:.48em;right:.45em;z-index:2;
+  padding:.15em .35em;border:0;background:transparent;color:var(--rh-muted);
+  font:600 .72em/1.2 var(--rh-font);letter-spacing:.04em;text-decoration:underline;
+  text-underline-offset:.18em;cursor:pointer;
+}
+.db-rhine .rh-expand:hover,.db-rhine .rh-expand:focus-visible{color:var(--rh-ink);outline:1px solid currentColor}
+.db-rhine .rh-selected .rh-expand{color:var(--rh-green)}
+.db-rhine .rh-selected .rh-expand:hover{color:white}
+.db-rhine span.rh-more{display:block}
 .db-rhine .rh-bottom{margin-top:clamp(20px,3.15vh,56px);font-size:.84em;gap:1em}
 .db-rhine .rh-legend{gap:.6em clamp(12px,1.4vw,30px);flex-wrap:wrap}
 .db-rhine .rh-filter{display:flex;align-items:center;gap:.5em;font-weight:500}
@@ -1080,6 +1093,17 @@ html[data-theme=blue] .db-top #sync-pill:is(.is-danger,.is-warn) .sync-dot{backg
 .db-orbit .month{position:relative;z-index:2}
 .db-orbit .matCells .now{outline:1px solid var(--green);outline-offset:-2px}
 .db-orbit .matCells .lit:hover{color:var(--paper)}
+
+.db-orbit .o-cellwrap{position:relative;min-width:0;cursor:pointer}
+.db-orbit .o-cellwrap>.cell{width:100%}
+.db-orbit .o-expand{
+  border:0;background:transparent;color:var(--green);
+  font:600 .76em/1.2 var(--en);letter-spacing:.04em;text-decoration:underline;
+  text-underline-offset:.18em;cursor:pointer;white-space:nowrap;
+}
+.db-orbit .o-cellwrap>.o-expand{position:absolute;top:.58em;right:.6em;z-index:2}
+.db-orbit .o-expand:hover,.db-orbit .o-expand:focus-visible{text-decoration-thickness:2px;outline:1px solid currentColor}
+.db-orbit .o-focusDay{display:block}
 @media(min-width:761px) and (min-aspect-ratio:5/3){
 .db-orbit aside{margin-block:3vh}
 .db-orbit .o-row{height:9.75vh;min-height:70px}
@@ -1217,6 +1241,23 @@ html[data-theme=blue] .db-top #sync-pill:is(.is-danger,.is-warn) .sync-dot{backg
 .db-folio .fo-done {color:var(--fo-muted)}
 .db-folio .fo-entry.fo-done span {text-decoration:line-through}
 .db-folio .fo-entry:hover span {text-decoration:underline;text-underline-offset:.16em}
+.db-folio .fo-cell {cursor:pointer}
+.db-folio .fo-num {padding-right:3em}
+.db-folio .fo-expand {
+  position:absolute;top:.62em;right:.42em;z-index:2;
+  padding:0;border:0;background:transparent;color:var(--fo-red);
+  font:600 .72em/1.25 var(--fo-sans);letter-spacing:.03em;text-decoration:underline;
+  text-underline-offset:.18em;cursor:pointer;
+}
+.db-folio .fo-expand:hover,.db-folio .fo-expand:focus-visible {text-decoration-thickness:2px;outline:1px solid currentColor}
+.db-folio .fo-cell.fo-picked .fo-expand {color:var(--fo-paper)}
+.db-folio .fo-expand:disabled {visibility:hidden}
+.db-folio span.fo-more {display:block}
+
+/* A picked/weekend day is a red cell: force paper-white content over the
+   weekend's own red-number rule (which has higher specificity). */
+.db-folio .fo-cell.fo-picked :is(.fo-num,.fo-num small,.fo-entry,.fo-expand,svg) {color:var(--fo-paper) !important}
+.db-folio .fo-cell.fo-picked .fo-entry span {color:var(--fo-paper) !important}
 .db-folio .fo-cell:not(.fo-picked):hover {background:#eee9da}
 .db-folio .fo-cell.fo-picked {background:var(--fo-red);border-color:var(--fo-red)}
 .db-folio .fo-cell.fo-picked :is(.fo-entry,.fo-num,.fo-num small,svg,.fo-more) {color:var(--fo-paper)}
@@ -1446,6 +1487,22 @@ html[data-theme=blue] .db-top #sync-pill:is(.is-danger,.is-warn) .sync-dot{backg
 .db-blue .bb-compact-time {color:var(--bb-tone);font-size:.9em;font-weight:500;flex:none;max-width:50%}
 .db-blue .bb-strip:hover .bb-compact-time {color:white}
 .db-blue .bb-mday.bb-active .bb-more {color:white}
+
+/* Date picking and opening the day's details are separate actions. */
+.db-blue .bb-dayhead {display:flex;align-items:stretch;position:relative;min-width:0}
+.db-blue .bb-dayhead > .bb-day {flex:1;min-width:0;padding-right:3.7em}
+.db-blue .bb-expand {
+  border:0;background:transparent;color:var(--bb-blue);
+  font:600 .76em/1.2 var(--bb-cn);letter-spacing:.04em;text-decoration:underline;
+  text-underline-offset:.18em;cursor:pointer;white-space:nowrap;
+}
+.db-blue .bb-dayhead .bb-expand {position:absolute;top:50%;right:.5em;transform:translateY(-50%);z-index:2}
+.db-blue .bb-mday > .bb-expand {position:absolute;top:.38em;right:.42em;z-index:2}
+.db-blue .bb-mday {padding-right:3.55em}
+.db-blue .bb-number {width:100%}
+.db-blue .bb-expand:hover,.db-blue .bb-expand:focus-visible {text-decoration-thickness:2px;outline:1px solid currentColor}
+.db-blue .bb-active > .bb-expand,.db-blue .bb-active .bb-dayhead > .bb-expand {color:white}
+.db-blue .bb-cell {cursor:pointer}
 .db-blue .bb-mday.bb-active .bb-strip:hover {background:var(--bb-ink)}
 .db-blue .bb-footer {min-height:var(--bb-footer);gap:3.1vw;padding-block:1em}
 .db-blue .bb-label {font-weight:600;gap:.62em;white-space:nowrap}
@@ -2122,7 +2179,10 @@ svg[data-motion] *,[data-motion]:not([data-playing]) *,[data-motion]:not([data-p
 @keyframes rh-scan {0%,55%{opacity:0;transform:translateY(0)}60%,90%{opacity:.48}97%,100%{opacity:0;transform:translateY(100cqw)}}
 
 /* 轨道 · decorative coordinates move independently of the hit targets. */
-.shell-orbit .orbit-marker,.shell-orbit .orbit-scale,.shell-orbit circle[r="218"] {transform-origin:center;transform-box:view-box}
+/* The viewBox starts at -400,-400: "center" resolves to the wrong point in
+   Chromium. Rotate around the SVG coordinate origin (0,0) instead, otherwise
+   the tick scale, marker and orbit ring visibly drift as they spin. */
+.shell-orbit .orbit-marker,.shell-orbit .orbit-scale,.shell-orbit circle[r="218"] {transform-origin:0 0;transform-box:view-box}
 .shell-orbit[data-motion=full] .orbit-scale {animation:dial-turn 180s linear infinite}
 .shell-orbit[data-motion=full] circle[r="218"] {animation:dial-turn 90s linear infinite reverse}
 .shell-orbit[data-motion=full] .orbit-second {opacity:1}

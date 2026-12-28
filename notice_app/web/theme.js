@@ -403,14 +403,13 @@ NoticeTheme.register('rhine', function renderRhine(root, ctx) {
     cell.classList.toggle("rh-selected",selected);
     cell.classList.toggle("rh-past",!current && target<today);
     const description = (month+1)+"月"+n+"日，"+(filter ? tags.get(filter) : "")+items.length+"条安排";
-    const selectDay = () => {
-      if (selected || matchMedia("(max-width:760px)").matches) ctx.openDay(target);
-      else ctx.pick(target);
-    };
-    const num = button("num",selectDay,{"aria-pressed":String(selected),"aria-label":description,
+    const selectDay = () => ctx.pick(target);
+    const num = button("num",selectDay,{"aria-pressed":String(selected),"aria-label":"选择 "+description,
       "aria-current":current?"date":null,title:description},pad(n),
       (current || selected) && text(current?"今天":"已选"));
     cell.append(num);
+    cell.append(button("expand",()=>ctx.openDay(target),{"aria-label":"展开 "+description,
+      title:"展开当天全部事项"},"展开"));
     const limit = items.length>3 ? 2 : 3;
     for(const {task,done,label,kind} of items.slice(0,limit)){
       const entry = button("entry",()=>ctx.openTask(task.id),{title:label,"aria-label":label,
@@ -419,7 +418,8 @@ NoticeTheme.register('rhine', function renderRhine(root, ctx) {
       if(done)entry.classList.add("rh-done");
       cell.append(entry);
     }
-    if(items.length>limit) cell.append(button("more",()=>ctx.openDay(target),{},"另有 "+(items.length-limit)+" 条"));
+    if(items.length>limit) cell.append(el("span",{class:"rh-more"},"另有 "+(items.length-limit)+" 条"));
+    cell.addEventListener("click",(event)=>{ if(!event.target.closest("button")) ctx.pick(target); });
     grid.append(cell);
   }
   const legend = box("legend");
@@ -480,7 +480,7 @@ NoticeTheme.register("orbit", function renderOrbit(root, ctx) {
   const heading=btn("o-monthBtn","选择年月",ctx.chooseMonth,y+" . "+pad(m+1));
   function dayButton(i,cls,...children){
     const d=dateAt(i+1), label=(m+1)+"月"+(i+1)+"日 · "+month[i].length+" 条";
-    const b=btn(cls+(day===i+1?" lit":same(d)?" now":""),label,()=>day===i+1?ctx.openDay(d):pick(d),children);
+    const b=btn(cls+(day===i+1?" lit":same(d)?" now":""),"选择 "+label,()=>pick(d),children);
     b.setAttribute("aria-pressed",String(day===i+1));
     if(same(d)) b.setAttribute("aria-current","date");
     return b;
@@ -490,7 +490,9 @@ NoticeTheme.register("orbit", function renderOrbit(root, ctx) {
     for(let i=0;i<(dateAt(1).getDay()+6)%7;i++)cells.append(el("div"));
     month.forEach((items,i)=>{
       const marks=items.slice(0,3).map(e=>el("i",{class:e.done?"dim":e.task.starred?"keyed":""}));
-      cells.append(dayButton(i,"cell",el("b",{},pad(i+1)),el("span",{},marks)));
+      const select=dayButton(i,"cell",el("b",{},pad(i+1)),el("span",{},marks));
+      const expand=btn("o-expand","展开"+(m+1)+"月"+(i+1)+"日当天全部事项",()=>ctx.openDay(dateAt(i+1)),"展开");
+      cells.append(el("div",{class:"o-cellwrap"},select,expand));
     });
     return box("o-matrix",box("matTitle",heading,stepper(-1,"month"),stepper(1,"month")),cells);
   }
@@ -547,14 +549,15 @@ NoticeTheme.register("orbit", function renderOrbit(root, ctx) {
     });
     const weekday=["SUNDAY","MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY","SATURDAY"][date.getDay()];
     return box("o-orbit",rings,grid,box("heart",box("month",stepper(-1,"month"),heading,stepper(1,"month")),
-      btn("o-focusDay","查看当日安排",()=>ctx.openDay(date),pad(day)),el("span",{class:"o-dow"},weekday)));
+      el("span",{class:"o-focusDay","aria-hidden":"true"},pad(day)),el("span",{class:"o-dow"},weekday)));
   }
   const key=box("key",el("span",{},el("b"),"有安排"),el("span",{},icon("spark"),"重要"),el("span",{},el("b"),"已完成"));
   const view=options.matrix?"轨道视图":"网格视图";
   const space=box("space",options.matrix?gridView():dial(),box("corners",Array.from({length:4},()=>el("i"))),key,
     btn("o-switch",view,()=>{options.matrix=!options.matrix;ctx.redraw()},icon(options.matrix?"round":"grid"),view));
   const nav=box("daynav",box("",el("span",{class:"dot"}),el("span",{},pad(m+1)+" / "+pad(day)+"　星期"+"日一二三四五六"[date.getDay()])),
-    box("",btn("o-todayBtn","回到今天",()=>pick(today),"今天"),stepper(-1,"day"),stepper(1,"day")));
+    box("",btn("o-expand","展开"+(m+1)+"月"+day+"日当天全部事项",()=>ctx.openDay(date),"展开"),
+      btn("o-todayBtn","回到今天",()=>pick(today),"今天"),stepper(-1,"day"),stepper(1,"day")));
   const items=month[day-1], rows=box("o-agendaRows"),first=items.find(e=>!e.done);
   for(const entry of items){
     const {task,done,category,location,label,clock,kind}=entry;
@@ -744,18 +747,15 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
       const picked = sameDay(date,day), current = sameDay(today,day), off = day.getMonth() !== month;
       const list = filtered(entries);
       const cell = el("div",{class:"fo-cell"+(off?" fo-off":"")+(picked?" fo-picked":"")});
-      const num = button("num", dateLabel(day)+"，"+list.length+" 项"+(picked?"，查看全部安排":""),
-        () => {
-          if (picked) ctx.openDay(day);
-          else {
-            ctx.pick(day);
-            if (window.matchMedia("(max-width: 760px)").matches) ctx.openDay(day);
-          }
-        },day.getDate(),current && el("small",{},"今天"));
+      const num = button("num", "选择 "+dateLabel(day)+"，"+list.length+" 项",
+        () => ctx.pick(day),day.getDate(),current && el("small",{},"今天"));
       num.disabled = !valid;
       num.setAttribute("aria-pressed",String(picked));
       if (current) num.setAttribute("aria-current","date");
       cell.append(num);
+      const expand = button("expand", "展开"+dateLabel(day)+"当天全部事项", () => ctx.openDay(day), "展开");
+      expand.disabled = !valid;
+      cell.append(expand);
       const limit = list.length > 3 ? 2 : 3;
       for (const e of list.slice(0,limit)) {
         const text = (e.kind==="plan"?"计划 · ":e.kind==="review"?"待核 · ":"")+e.task.title;
@@ -764,8 +764,8 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
         if (e.done) tag.classList.add("fo-done");
         cell.append(tag);
       }
-      if (list.length>limit) cell.append(button("more","查看"+dateLabel(day)+"全部安排",() => ctx.openDay(day),
-        "另有 "+(list.length-limit)+" 项"));
+      if (list.length>limit) cell.append(el("span",{class:"fo-more"},"另有 "+(list.length-limit)+" 项"));
+      cell.addEventListener("click",(event)=>{ if(valid && !event.target.closest("button")) ctx.pick(day); });
       grid.append(cell);
     }
     const legend = el("div",{class:"fo-legend","aria-label":"按类别筛选月历"});
@@ -1006,19 +1006,22 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
     function dayButton(day, isMonth) {
       const { d, enabled, items, state } = day;
       const label = full(d) + "，" + items.length + " 项";
-      const node = button((isMonth ? "number" : "day") + state, label, enabled ? () => ctx.openDay(d) : null,
+      const node = button((isMonth ? "number" : "day") + state, "选择 "+label, enabled ? () => ctx.pick(d) : null,
         el("b", {}, pad(d.getDate())), !isMonth && el("span", {}, +d === +today ? "今天" : weekday(d)));
       if (+d === +today) node.setAttribute("aria-current", "date");
       return node;
     }
-    const more = (d, count) => button("more", full(d) + "，查看当日全部事项", () => ctx.openDay(d), "另有 " + count + " 项");
+    const more = (d, count) => el("span", { class: "bb-more" }, "另有 " + count + " 项");
+    const expandButton = day => button("expand", "展开 "+full(day.d)+" 当天全部事项",
+      day.enabled ? () => ctx.openDay(day.d) : null, "展开");
     if (monthly) {
       for (const ch of "一二三四五六日") table.append(el("strong", {}, "周" + ch));
       for (const day of days) {
         const { d, items, state } = day;
         const limit = items.length > 3 ? 2 : 3;
         const cell = block("mday" + state, dayButton(day, true), items.slice(0, limit).map(item => taskButton(item, true)),
-          items.length > limit && more(d, items.length - limit));
+          items.length > limit && more(d, items.length - limit), expandButton(day));
+        cell.addEventListener("click", event => { if (day.enabled && !event.target.closest("button")) ctx.pick(d); });
         table.append(cell);
       }
     } else {
@@ -1028,12 +1031,13 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
       for (const slot of slots) table.append(block("timehead" + (slot === 0 ? " bb-undated" : ""),
         icon(["date", "am", "pm", "eve"][slot]), el("span", {}, ["未定时", "上午", "下午", "晚上"][slot])));
       for (const day of days) {
-        table.append(dayButton(day, false));
+        table.append(block("dayhead", dayButton(day, false), expandButton(day)));
         for (const slot of slots) {
           const items = day.items.filter(item => slotOf(item) === slot);
           const cls = "cell" + day.state + (items.length === 0 ? " bb-blank" : items.length > 1 ? " bb-dense" : "");
           const cell = block(cls, items.slice(0, 2).map(item => taskButton(item, false)),
             items.length > 2 && more(day.d, items.length - 2));
+          cell.addEventListener("click", event => { if (day.enabled && !event.target.closest("button")) ctx.pick(day.d); });
           table.append(cell);
         }
       }

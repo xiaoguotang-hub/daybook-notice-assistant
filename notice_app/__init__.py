@@ -1,3 +1,3 @@
 """Local always-on notice assistant: store, sync, dashboard and autostart."""
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"

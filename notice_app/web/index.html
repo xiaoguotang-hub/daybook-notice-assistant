@@ -57,6 +57,9 @@
         <button id="open-manual" class="btn btn-primary btn-compact" type="button" title="用自然语言记下自己的事情">
           <svg class="op-icon" aria-hidden="true"><use href="#i-plus"/></svg>手动录入
         </button>
+        <button id="open-wechat-top" class="btn btn-outline btn-compact" type="button" title="添加或管理要自动读取的微信群">
+          添加微信群
+        </button>
         <button id="sync-now" class="btn btn-quiet btn-compact" type="button" title="手动同步已启用的 QQ 群和微信群">
           <svg class="op-icon" aria-hidden="true"><use href="#i-sync"/></svg><span id="sync-action">立即同步</span>
         </button>
@@ -66,6 +69,23 @@
       </div>
     </div>
   </header>
+
+  <div id="location-strip" class="location-strip" aria-label="当前位置">
+    <span class="location-strip__label">当前位置</span>
+    <strong id="location-name">概览</strong>
+    <span id="location-detail"></span>
+    <button type="button" id="location-overview" class="btn btn-quiet btn-compact" hidden>← 回到概览</button>
+  </div>
+
+  <section id="run-banner" class="run-banner" hidden aria-live="polite" aria-label="同步进行中">
+    <span class="run-banner__spinner" aria-hidden="true"></span>
+    <div class="run-banner__copy">
+      <strong id="run-banner-title">正在同步消息…</strong>
+      <span id="run-banner-text"></span>
+      <small id="run-banner-since"></small>
+    </div>
+    <button type="button" id="run-banner-stop" class="btn btn-outline btn-compact">停止当前读取</button>
+  </section>
 
   <main id="main">
     <div id="db-work">
@@ -191,25 +211,35 @@
     </section>
     </div>
     <div id="desk-tasks" class="shell" hidden>
-    <nav class="tabs" aria-label="事务视图" id="tabs">
-      <button class="tab" type="button" role="tab" data-tab="today" aria-selected="true">
-        今天<span class="tab-count" data-count="today"></span>
-      </button>
-      <button class="tab" type="button" role="tab" data-tab="review" aria-selected="false">
-        待确认<span class="tab-count" data-count="review"></span>
-      </button>
-      <button class="tab" type="button" role="tab" data-tab="week" aria-selected="false">
-        近 7 天<span class="tab-count" data-count="week"></span>
-      </button>
-      <button class="tab" type="button" role="tab" data-tab="all" aria-selected="false">
-        全部待办<span class="tab-count" data-count="all"></span>
-      </button>
-      <button class="tab" type="button" role="tab" data-tab="events" aria-selected="false">
-        日程<span class="tab-count" data-count="events"></span>
-      </button>
-      <button class="tab" type="button" role="tab" data-tab="done" aria-selected="false">
-        历史<span class="tab-count" data-count="done"></span>
-      </button>
+    <nav class="tabs tabs--grouped" aria-label="任务视图" id="tabs">
+      <div class="tabs-group" role="group" aria-label="按时间范围看">
+        <span class="tabs-group__label">时间范围</span>
+        <div class="tabs-group__items" role="tablist" aria-label="时间范围">
+          <button class="tab" type="button" role="tab" data-tab="today" aria-selected="true">
+            今天<span class="tab-count" data-count="today"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-tab="week" aria-selected="false">
+            近 7 天<span class="tab-count" data-count="week"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-tab="all" aria-selected="false">
+            全部日期<span class="tab-count" data-count="all"></span>
+          </button>
+        </div>
+      </div>
+      <div class="tabs-group" role="group" aria-label="快捷视图">
+        <span class="tabs-group__label">快捷视图</span>
+        <div class="tabs-group__items" role="tablist" aria-label="快捷视图">
+          <button class="tab" type="button" role="tab" data-tab="review" aria-selected="false">
+            待确认<span class="tab-count" data-count="review"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-tab="events" aria-selected="false">
+            仅日程<span class="tab-count" data-count="events"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-tab="done" aria-selected="false">
+            已完成 / 历史<span class="tab-count" data-count="done"></span>
+          </button>
+        </div>
+      </div>
     </nav>
 
     <section id="task-filters" class="task-filters" aria-label="搜索与筛选">
@@ -396,7 +426,7 @@
   </dialog>
   <dialog id="wechat-dialog" class="dialog" aria-labelledby="wechat-title">
     <div class="dialog__head">
-      <h2 id="wechat-title">微信视觉采集</h2>
+      <h2 id="wechat-title">添加 / 管理微信群</h2>
       <button id="close-wechat" class="icon-button" type="button" aria-label="关闭微信设置">×</button>
     </div>
     <div class="dialog__content">
@@ -422,11 +452,12 @@
   </dialog>
   <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">
     <div class="dialog__head">
-      <h2 id="settings-title">设置与同步状态</h2>
+      <h2 id="settings-title">设置</h2>
       <button id="close-settings" class="icon-button" type="button" aria-label="关闭设置">×</button>
     </div>
     <div id="settings-content" class="dialog__content"></div>
   </dialog>
+  <input id="profile-file" type="file" accept=".json,application/json" hidden>
 
   <dialog id="plan-dialog" class="dialog dialog--small" aria-labelledby="plan-title">
     <form id="plan-form" class="dialog__body">

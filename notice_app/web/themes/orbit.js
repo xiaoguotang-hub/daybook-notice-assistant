@@ -36,7 +36,7 @@ NoticeTheme.register("orbit", function renderOrbit(root, ctx) {
   const heading=btn("o-monthBtn","选择年月",ctx.chooseMonth,y+" . "+pad(m+1));
   function dayButton(i,cls,...children){
     const d=dateAt(i+1), label=(m+1)+"月"+(i+1)+"日 · "+month[i].length+" 条";
-    const b=btn(cls+(day===i+1?" lit":same(d)?" now":""),label,()=>day===i+1?ctx.openDay(d):pick(d),children);
+    const b=btn(cls+(day===i+1?" lit":same(d)?" now":""),"选择 "+label,()=>pick(d),children);
     b.setAttribute("aria-pressed",String(day===i+1));
     if(same(d)) b.setAttribute("aria-current","date");
     return b;
@@ -46,7 +46,9 @@ NoticeTheme.register("orbit", function renderOrbit(root, ctx) {
     for(let i=0;i<(dateAt(1).getDay()+6)%7;i++)cells.append(el("div"));
     month.forEach((items,i)=>{
       const marks=items.slice(0,3).map(e=>el("i",{class:e.done?"dim":e.task.starred?"keyed":""}));
-      cells.append(dayButton(i,"cell",el("b",{},pad(i+1)),el("span",{},marks)));
+      const select=dayButton(i,"cell",el("b",{},pad(i+1)),el("span",{},marks));
+      const expand=btn("o-expand","展开"+(m+1)+"月"+(i+1)+"日当天全部事项",()=>ctx.openDay(dateAt(i+1)),"展开");
+      cells.append(el("div",{class:"o-cellwrap"},select,expand));
     });
     return box("o-matrix",box("matTitle",heading,stepper(-1,"month"),stepper(1,"month")),cells);
   }
@@ -103,14 +105,15 @@ NoticeTheme.register("orbit", function renderOrbit(root, ctx) {
     });
     const weekday=["SUNDAY","MONDAY","TUESDAY","WEDNESDAY","THURSDAY","FRIDAY","SATURDAY"][date.getDay()];
     return box("o-orbit",rings,grid,box("heart",box("month",stepper(-1,"month"),heading,stepper(1,"month")),
-      btn("o-focusDay","查看当日安排",()=>ctx.openDay(date),pad(day)),el("span",{class:"o-dow"},weekday)));
+      el("span",{class:"o-focusDay","aria-hidden":"true"},pad(day)),el("span",{class:"o-dow"},weekday)));
   }
   const key=box("key",el("span",{},el("b"),"有安排"),el("span",{},icon("spark"),"重要"),el("span",{},el("b"),"已完成"));
   const view=options.matrix?"轨道视图":"网格视图";
   const space=box("space",options.matrix?gridView():dial(),box("corners",Array.from({length:4},()=>el("i"))),key,
     btn("o-switch",view,()=>{options.matrix=!options.matrix;ctx.redraw()},icon(options.matrix?"round":"grid"),view));
   const nav=box("daynav",box("",el("span",{class:"dot"}),el("span",{},pad(m+1)+" / "+pad(day)+"　星期"+"日一二三四五六"[date.getDay()])),
-    box("",btn("o-todayBtn","回到今天",()=>pick(today),"今天"),stepper(-1,"day"),stepper(1,"day")));
+    box("",btn("o-expand","展开"+(m+1)+"月"+day+"日当天全部事项",()=>ctx.openDay(date),"展开"),
+      btn("o-todayBtn","回到今天",()=>pick(today),"今天"),stepper(-1,"day"),stepper(1,"day")));
   const items=month[day-1], rows=box("o-agendaRows"),first=items.find(e=>!e.done);
   for(const entry of items){
     const {task,done,category,location,label,clock,kind}=entry;

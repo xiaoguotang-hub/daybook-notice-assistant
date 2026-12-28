@@ -136,6 +136,21 @@ class TestWechatScreenOcr(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result.top, 222)
 
+    def test_short_group_name_tolerates_one_ocr_character_inside_group_section(self):
+        lines = [line("群 聊", 152), line("示 例 小 君", 222), line("搜 索 网 络 结 果", 295)]
+        result = group_result_from_ocr(lines, "示例小群")
+        self.assertIsNotNone(result)
+        self.assertEqual(result.top, 222)
+        self.assertIsNone(group_result_from_ocr([line("示 例 小 君", 222)], "示例小群"))
+        self.assertIsNone(group_result_from_ocr(
+            [line("群 聊", 152), line("另 例 小 群", 222), line("搜 索 网 络 结 果", 295)], "示例小群"))
+
+    def test_short_group_name_with_member_count_suffix_is_accepted(self):
+        lines = [line("群 聊", 152), line("示 例 小 群（3）", 222), line("搜 索 网 络 结 果", 295)]
+        result = group_result_from_ocr(lines, "示例小群")
+        self.assertIsNotNone(result)
+        self.assertEqual(result.top, 222)
+
     def test_input_struct_matches_windows_x64_layout(self):
         self.assertEqual(ctypes.sizeof(wechat_screen._Input), 40)
         self.assertEqual(list(wechat_screen._unicode_units("积a")), [ord("积"), ord("a")])

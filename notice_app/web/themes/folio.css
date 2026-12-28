@@ -74,6 +74,23 @@
 .db-folio .fo-done {color:var(--fo-muted)}
 .db-folio .fo-entry.fo-done span {text-decoration:line-through}
 .db-folio .fo-entry:hover span {text-decoration:underline;text-underline-offset:.16em}
+.db-folio .fo-cell {cursor:pointer}
+.db-folio .fo-num {padding-right:3em}
+.db-folio .fo-expand {
+  position:absolute;top:.62em;right:.42em;z-index:2;
+  padding:0;border:0;background:transparent;color:var(--fo-red);
+  font:600 .72em/1.25 var(--fo-sans);letter-spacing:.03em;text-decoration:underline;
+  text-underline-offset:.18em;cursor:pointer;
+}
+.db-folio .fo-expand:hover,.db-folio .fo-expand:focus-visible {text-decoration-thickness:2px;outline:1px solid currentColor}
+.db-folio .fo-cell.fo-picked .fo-expand {color:var(--fo-paper)}
+.db-folio .fo-expand:disabled {visibility:hidden}
+.db-folio span.fo-more {display:block}
+
+/* A picked/weekend day is a red cell: force paper-white content over the
+   weekend's own red-number rule (which has higher specificity). */
+.db-folio .fo-cell.fo-picked :is(.fo-num,.fo-num small,.fo-entry,.fo-expand,svg) {color:var(--fo-paper) !important}
+.db-folio .fo-cell.fo-picked .fo-entry span {color:var(--fo-paper) !important}
 .db-folio .fo-cell:not(.fo-picked):hover {background:#eee9da}
 .db-folio .fo-cell.fo-picked {background:var(--fo-red);border-color:var(--fo-red)}
 .db-folio .fo-cell.fo-picked :is(.fo-entry,.fo-num,.fo-num small,svg,.fo-more) {color:var(--fo-paper)}
@@ -187,4 +204,3 @@
 @media (prefers-reduced-motion:reduce) {
   .db-folio button {transition:none}
 }
-

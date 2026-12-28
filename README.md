@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.0.0（2026-12-28）** · 公开脱敏快照
+**当前版本：1.0.1（2026-12-28）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -15,6 +15,8 @@ DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群�
 > 公开仓库只包含脱敏后的代码、测试、虚构演示数据和发布影片；不含原使用者的真实待办、群聊、截图、数据库、日志、API Key 或历史提交。演示中的任务、群聊与日期均为虚构。
 
 > **开源项目与致谢**：DAYBOOK 使用了多个开源项目。完整清单、用途与许可证见 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**。随仓库分发的是 **chatlog-keeper**（MIT，Copyright © 2026 labazhou2024）的本地修改版。
+
+> **1.0.1 可用性修复（2026-12-28）**：设置拆成「可修改设置 / 运行状态」；模型 API 置顶，新增 OpenAI 兼容供应商预设和自定义 `base_url`，可填 Key → 获取模型 → 选择并保存（只存本地 `.env`，不回显）。新增网页导入用户档案。顶栏新增“添加微信群”，读取时有全页进度条与停止按钮；任务视图按“时间范围 / 快捷视图”分组，并加“当前位置”条；四主题日历整格点击只选日期、右上“展开”才看详情。修了月刊周末选中看不清、轨道日历外圈越转越偏、地点栏空白误开下拉、无待办时概览红点、禁用按钮转圈光标、窄屏顶栏溢出。详见 [1.0.1 发布说明](RELEASE_NOTES_1.0.1.md)。
 
 ## 主要功能
 
@@ -50,7 +52,7 @@ DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群�
 ### 前置条件
 
 - Windows 10/11；Python 3.11+。
-- 一个 DeepSeek API Key（用于消息与手动录入的 AI 解析）。没有 Key 时仍可打开界面和运行纯计算/测试，但无法进行模型抽取。
+- 一个可用的模型 API Key（用于消息与手动录入的 AI 解析）：支持 DeepSeek，也支持 OpenAI 兼容供应商，可在网页「设置 → 模型 API」里选择并填写。没有 Key 时仍可打开界面和运行纯计算/测试，但无法进行模型抽取。
 - 微信群 OCR 需要已登录的 Windows 微信、中文 OCR 语言包和未锁屏的桌面。
 - QQ 导入依赖随仓库附带的 [tools/chatlog-keeper](tools/chatlog-keeper/)；其说明见该目录的 README。
 
@@ -64,10 +66,10 @@ py -3.11 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
 Copy-Item .env.example .env
-# 编辑 .env，至少填写 NOTICE_PARSER_DEEPSEEK_API_KEY
+# 编辑 .env，至少填写 NOTICE_PARSER_DEEPSEEK_API_KEY；也可启动后在设置→模型 API 里填
 
 Copy-Item config\profile.example.json config\profile.json
-# 按自己的情况编辑 config\profile.json（可选但推荐）
+# 按自己的情况编辑 config\profile.json（可选但推荐；也可启动后从设置→用户档案导入）
 
 .\.venv\Scripts\python.exe -m notice_app daemon
 ```
@@ -89,6 +91,8 @@ Copy-Item config\profile.example.json config\profile.json
 | 变量 | 说明 |
 |---|---|
 | `NOTICE_PARSER_DEEPSEEK_API_KEY` | 必填。自己的 DeepSeek API Key；不会写进仓库。也兼容 `DEEPSEEK_API_KEY`。 |
+| `NOTICE_PARSER_PROVIDER` | 供应商预设 id；默认 `deepseek`，在网页保存模型设置时自动维护。 |
+| `DEEPSEEK_BASE_URL` | OpenAI 兼容接口基址；默认 `https://api.deepseek.com`，自定义供应商时在网页里填写。 |
 | `DEEPSEEK_MODEL` | 模型名，默认 `deepseek-flash`。 |
 | `DEEPSEEK_THINKING` / `DEEPSEEK_MAX_TOKENS` / `DEEPSEEK_TIMEOUT_SECONDS` | 解析模型行为。 |
 | `NOTICE_ASSISTANT_PORT` | 本地网页端口，默认 8765。 |
@@ -97,6 +101,14 @@ Copy-Item config\profile.example.json config\profile.json
 | `NOTICE_SYNC_OVERLAP_SECONDS` / `NOTICE_INITIAL_LOOKBACK_SECONDS` | 同步窗口参数。 |
 
 **不要提交 `.env`。** 它和 `data/`、`logs/`、`.cache/`、`config/profile.json` 等已在 `.gitignore` 中。
+
+### 模型 API、供应商与用户档案（1.0.1）
+
+- 右上「设置」顶部有 **可修改设置** 与 **运行状态** 两个页签；每次打开都回到「可修改设置」顶部。同步状态、监听群、用量、备份列表、诊断在「运行状态」里。
+- **设置 → 可修改设置 → 模型 API**：供应商可选 DeepSeek 官方、OpenAI、通义千问（阿里云百炼）、Kimi（月之暗面）、智谱 GLM、硅基流动 SiliconFlow、OpenRouter，或“自定义 OpenAI 兼容接口”。预设会填只读 Base URL；自定义时可自己填写 `base_url`。
+- 填该供应商的 API Key 后点 **获取模型** → 从返回模型下拉选一个（也可手动填模型名）→ **保存并应用**。当前同步与手动录入立即使用新设置，不用重启。接口不提供 `/models` 或网络失败时会提示，仍可手填模型。
+- Key 只保存在本机 `.env`；页面、`/api/state`、诊断不回显。旧的手动 `.env` 配置方式仍有效。
+- **设置 → 可修改设置 → 用户档案 → 导入用户档案 JSON**：至少要有非空 `name`，`groups` 必须为对象。成功后原子写入 `config/profile.json`，旧档备份为 `config/profile.json.bak`，页面档案名立即更新。仍可手动使用 `config/profile.example.json`。
 
 ## 接入消息来源
 
@@ -143,12 +155,13 @@ Copy-Item config\profile.example.json config\profile.json
 
 ### 日历
 
-- 月历 / 周历 / 分时视图随主题不同；点击日期查看当日全部安排。
+- 月历 / 周历 / 分时视图随主题不同。**点格子任意空白只选中日期**，每格右上角 **展开** 才查看当日全部安排（四主题一致）。
 - 点击任务可进入任务清单详情，并可「返回概览」。
 - 没有具体时刻的安排在蓝图周历中单独列出。
 
 ### 任务清单
 
+- 顶部按两组查看：「时间范围」今天 / 近 7 天 / 全部日期；「快捷视图」待确认 / 仅日程 / 已完成·历史。顶栏下有“当前位置”和“← 回到概览”。
 - 可按关键词、来源、状态、时间筛选；多选后批量完成/稍后/忽略，可统一撤销。
 - 卡片支持编辑标题、动作、步骤，用自然语言改时间/重复；查看原文与修改记录。
 - 「提前准备」会为考试/面试/会议等日程生成准备清单。
@@ -164,8 +177,8 @@ Copy-Item config\profile.example.json config\profile.json
 
 ### 主题与动效
 
-- 设置 → 界面主题：**莱茵 / 轨道 / 月刊 / 蓝图**。
-- 设置 → 动态视觉：**完整 / 轻量 / 静态**；系统开启「减少动态效果」时自动使用静态。
+- 设置 → 可修改设置 → 界面主题：**莱茵 / 轨道 / 月刊 / 蓝图**。
+- 设置 → 可修改设置 → 动态视觉：**完整 / 轻量 / 静态**；系统开启「减少动态效果」时自动使用静态。
 - 月刊可单独启用昼夜配色（晨光 / 白昼 / 日落 / 夜景）。
 - 偏好只保存在当前浏览器；修改主题源文件后运行 `python scripts/build_themes.py`，并用 `--check` 校验。
 
@@ -196,7 +209,7 @@ Copy-Item config\profile.example.json config\profile.json
 
 公开快照当前已通过：
 
-- Python：**495 tests OK（skipped=1）**（`unittest discover -s tests -q`；移除了 3 条依赖私人 PDF/旧交接文件的测试）。
+- Python：**507 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试）。
 - 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
 - 主题构建检查：`python scripts\build_themes.py --check` → 0。
 - 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
@@ -252,6 +265,8 @@ daybook-notice-assistant/
 
 各项目版权归各自作者所有；许可证以对应发行物/仓库原文为准。本项目自身暂未附开源许可证。
 
+**特别致谢**：感谢舍友 **lhc**、好友 **lzy** 在测试中提出的意见与建议。
+
 ## 许可
 
 本项目暂未附带公开开源许可证，默认保留所有权利。若要复用、二次分发或商用，请先联系仓库所有者。
@@ -259,3 +274,4 @@ daybook-notice-assistant/
 ## 版本
 
 - **1.0.0** — 2026-12-28：四页导航、四主题概览/日历、动态插画、四主题概览重设计、时间沙盘与发布演示片。详见 [RELEASE_NOTES_1.0.0.md](RELEASE_NOTES_1.0.0.md)。
+- **1.0.1** — 2026-12-28：设置分区与模型 API 供应商/获取模型、用户档案导入、微信入口与全局进度条、OCR 自适应与短群名容错、任务视图分组、当前位置条、四主题日历整格选日/右上展开、月刊周末对比度、轨道外盘中心、地点栏误触、红点与禁用光标等可用性修复。详见 [RELEASE_NOTES_1.0.1.md](RELEASE_NOTES_1.0.1.md)。

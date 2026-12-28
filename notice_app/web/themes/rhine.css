@@ -163,6 +163,19 @@
 .db-rhine .rh-selected .rh-mark::after,.db-rhine .rh-entry:hover .rh-mark::after{background:white}
 .db-rhine .rh-more{font-size:.8em;font-weight:600;position:relative;padding-left:.6em}
 .db-rhine .rh-selected .rh-more{color:var(--rh-green)}
+
+.db-rhine .rh-day{cursor:pointer}
+.db-rhine .rh-num{padding-right:3.2em}
+.db-rhine .rh-expand{
+  position:absolute;top:.48em;right:.45em;z-index:2;
+  padding:.15em .35em;border:0;background:transparent;color:var(--rh-muted);
+  font:600 .72em/1.2 var(--rh-font);letter-spacing:.04em;text-decoration:underline;
+  text-underline-offset:.18em;cursor:pointer;
+}
+.db-rhine .rh-expand:hover,.db-rhine .rh-expand:focus-visible{color:var(--rh-ink);outline:1px solid currentColor}
+.db-rhine .rh-selected .rh-expand{color:var(--rh-green)}
+.db-rhine .rh-selected .rh-expand:hover{color:white}
+.db-rhine span.rh-more{display:block}
 .db-rhine .rh-bottom{margin-top:clamp(20px,3.15vh,56px);font-size:.84em;gap:1em}
 .db-rhine .rh-legend{gap:.6em clamp(12px,1.4vw,30px);flex-wrap:wrap}
 .db-rhine .rh-filter{display:flex;align-items:center;gap:.5em;font-weight:500}
@@ -255,4 +268,3 @@
   .db-rhine button{transition:color .14s,background-color .14s,transform .16s}
   .db-rhine .rh-plate::after,.db-rhine .rh-section svg{transition:transform .2s}
 }
-
