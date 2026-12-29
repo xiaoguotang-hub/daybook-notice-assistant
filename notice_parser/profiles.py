@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,58 @@ PROMPT_KEYS = (
     "interests",
     "notes",
 )
+
+PROFILE_TEXT_FIELDS = ("name", "grade", "college", "major", "class_name", "notes")
+PROFILE_LIST_FIELDS = (
+    "aliases", "roles", "organizations", "courses", "registered_events", "interests",
+)
+
+
+def profile_fields_for_edit(profile: dict[str, Any] | None) -> dict[str, Any]:
+    """Return the editable personal fields (groups stay server-side)."""
+
+    source = profile or {}
+    out: dict[str, Any] = {}
+    for key in PROFILE_TEXT_FIELDS:
+        value = source.get(key)
+        out[key] = value if isinstance(value, str) else ""
+    for key in PROFILE_LIST_FIELDS:
+        value = source.get(key)
+        out[key] = [str(x).strip() for x in value if str(x).strip()] if isinstance(value, list) else []
+    return out
+
+
+def update_profile_fields(profile: dict[str, Any] | None, payload: Any) -> dict[str, Any]:
+    """Apply in-app profile fields while preserving groups and unknown keys."""
+
+    if not isinstance(payload, dict):
+        raise ProfileError("用户档案必须是一个对象")
+    data = dict(profile or {})
+    for key in PROFILE_TEXT_FIELDS:
+        if key not in payload:
+            continue
+        value = payload[key]
+        if value is None:
+            value = ""
+        if not isinstance(value, str):
+            raise ProfileError("个人档案的文字字段必须是文本")
+        data[key] = value.strip()
+    for key in PROFILE_LIST_FIELDS:
+        if key not in payload:
+            continue
+        value = payload[key]
+        if isinstance(value, str):
+            parts = re.split(r"[\n,，]+", value)
+        elif isinstance(value, list):
+            if any(not isinstance(item, str) for item in value):
+                raise ProfileError("个人档案的列表字段必须是文本")
+            parts = value
+        elif value is None:
+            parts = []
+        else:
+            raise ProfileError("个人档案的列表字段必须是文本列表")
+        data[key] = [item.strip() for item in parts if item.strip()]
+    return validate_profile_data(data)
 
 
 def load_profile(path: str | Path) -> dict[str, Any]:

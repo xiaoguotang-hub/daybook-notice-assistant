@@ -16,7 +16,13 @@ from urllib.parse import parse_qs, unquote, urlparse
 from notice_parser.client import DeepSeekClient, DeepSeekError
 from notice_parser.config import ConfigError, Settings, save_env_updates
 from notice_parser.output import FLAG_LABELS
-from notice_parser.profiles import ProfileError, load_profile, save_profile
+from notice_parser.profiles import (
+    ProfileError,
+    load_profile,
+    profile_fields_for_edit,
+    save_profile,
+    update_profile_fields,
+)
 from notice_parser.providers import (
     ProviderError,
     fetch_provider_balance,
@@ -345,9 +351,12 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
             item["gap_details"] = details
     usage = ctx.store.usage_since(_today_start_iso(now))
     profile_name = None
+    profile_fields = profile_fields_for_edit(None)
     if ctx.profile_path is not None:
         try:
-            profile_name = load_profile(ctx.profile_path).get("name")
+            loaded_profile = load_profile(ctx.profile_path)
+            profile_name = loaded_profile.get("name")
+            profile_fields = profile_fields_for_edit(loaded_profile)
         except ProfileError:
             profile_name = None
     runtime = ctx.runtime.snapshot()
@@ -408,6 +417,7 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
         "autostart": ctx.autostart_info,
         "settings": {
             "profile_name": profile_name,
+            "profile_fields": profile_fields,
             "model": ctx.settings.model,
             "api_key_configured": bool(ctx.settings.api_key),
             "provider": ctx.settings.provider,
@@ -814,6 +824,26 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "profile_name": profile.get("name", ""),
                 "groups": len(profile.get("groups") or {}),
+            })
+        if path == "/api/profile/fields":
+            if self.ctx.profile_path is None:
+                return self._json({"ok": False, "error": "当前本地服务没有配置用户档案路径，无法保存"}, status=409)
+            try:
+                current = load_profile(self.ctx.profile_path)
+            except ProfileError:
+                current = {}
+            try:
+                updated = update_profile_fields(current, payload)
+                target = save_profile(self.ctx.profile_path, updated)
+            except ProfileError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            except OSError:
+                LOG.exception("profile fields save failed")
+                return self._json({"ok": False, "error": "用户档案写入失败，请检查 config 目录写入权限"}, status=500)
+            saved = load_profile(target)
+            return self._json({
+                "ok": True, "profile_name": saved.get("name", ""),
+                "profile_fields": profile_fields_for_edit(saved),
             })
         if path == "/api/settings/providers/save":
             try:

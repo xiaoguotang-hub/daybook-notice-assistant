@@ -32,8 +32,11 @@ PROVIDERS: tuple[dict[str, str], ...] = (
 )
 
 
+PROVIDER_API_KEY_URLS = {'deepseek': 'https://platform.deepseek.com/api_keys', 'openai': 'https://platform.openai.com/api-keys', 'qwen': 'https://bailian.console.aliyun.com/?apiKey=1#/api-key', 'kimi': 'https://platform.moonshot.cn/console/api-keys', 'zhipu': 'https://open.bigmodel.cn/usercenter/apikeys', 'siliconflow': 'https://cloud.siliconflow.cn/account/ak', 'openrouter': 'https://openrouter.ai/keys', 'custom': ''}
+
+
 def provider_options() -> list[dict[str, str]]:
-    return [dict(item) for item in PROVIDERS]
+    return [{**item, 'api_key_url': PROVIDER_API_KEY_URLS.get(item['id'], '')} for item in PROVIDERS]
 
 
 def get_provider(provider_id: str) -> dict[str, str]:

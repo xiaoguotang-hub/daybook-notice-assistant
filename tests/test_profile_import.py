@@ -248,6 +248,30 @@ class ProfileImportAndModelSettingsApi(unittest.TestCase):
         self.assertFalse(result["ok"])
         self.assertIn("查询失败", result["message"])
 
+    def test_profile_fields_form_update_keeps_groups_and_updates_state(self):
+        self.profile_path.parent.mkdir(parents=True, exist_ok=True)
+        self.profile_path.write_text(json.dumps({
+            "name": "小林", "groups": {"示例群": {"my_role": "班长"}}, "extra": "keep",
+        }, ensure_ascii=False), encoding="utf-8")
+        status, result = self.request("POST", "/api/profile/fields", {
+            "name": "小周", "grade": "2024级", "college": "示例学院", "class_name": "示例2401班",
+            "roles": ["团支书"], "courses": "高数\n线代", "aliases": "周周,小周", "notes": "备注",
+        })
+        self.assertEqual(status, 200, result)
+        saved = json.loads(self.profile_path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["name"], "小周")
+        self.assertEqual(saved["roles"], ["团支书"])
+        self.assertEqual(saved["courses"], ["高数", "线代"])
+        self.assertEqual(saved["aliases"], ["周周", "小周"])
+        self.assertEqual(saved["groups"], {"示例群": {"my_role": "班长"}})
+        self.assertEqual(saved["extra"], "keep")
+        state = self.state()["settings"]
+        self.assertEqual(state["profile_name"], "小周")
+        self.assertEqual(state["profile_fields"]["grade"], "2024级")
+        self.assertEqual(state["profile_fields"]["courses"], ["高数", "线代"])
+        status, result = self.request("POST", "/api/profile/fields", {"name": "  "})
+        self.assertEqual(status, 400)
+
 
 class TestProviderHelpers(unittest.TestCase):
     def test_models_url_and_catalog(self):
@@ -257,6 +281,8 @@ class TestProviderHelpers(unittest.TestCase):
         self.assertIn("deepseek", ids)
         self.assertIn("custom", ids)
         self.assertNotIn("api_key", provider_options()[0])
+        self.assertTrue(provider_options()[0]["api_key_url"].startswith("https://"))
+        self.assertEqual(next(p for p in provider_options() if p["id"] == "custom")["api_key_url"], "")
 
     def test_model_list_parsing_sorted_and_deduplicated(self):
         class Response:

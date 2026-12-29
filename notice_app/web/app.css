@@ -2952,3 +2952,16 @@ button.month-date:hover span,.month-today .month-date span {background:var(--tea
 .llm-provider-check input[type=checkbox]{margin:0;accent-color:var(--teal);width:1.1em;height:1.1em;min-height:0}
 #llm-provider-delete{margin-right:auto}
 @media(max-width:560px){.provider-card__top{align-items:flex-start;flex-direction:column}.provider-card__actions{justify-content:flex-start}}
+
+.key-input-row{display:flex;align-items:stretch;gap:6px}
+.key-input-row input{flex:1;min-width:0}
+#llm-provider-key-toggle{flex:none;min-width:3.2em}
+.provider-key-link{margin:-7px 0 0!important;font-size:13px!important}
+.provider-key-link a{color:var(--teal);text-decoration:underline;text-underline-offset:2px}
+#profile-dialog{width:min(680px,calc(100vw - 32px))}
+.profile-field-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;margin:12px 0}
+.profile-field-grid .field{font-size:13px}
+.profile-field-grid .profile-field-wide{grid-column:1/-1}
+.profile-field-grid textarea{min-height:54px;resize:vertical}
+#profile-fields-message{margin:8px 0 0!important}
+@media(max-width:560px){.profile-field-grid{grid-template-columns:1fr}}

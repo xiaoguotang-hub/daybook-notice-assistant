@@ -469,6 +469,7 @@
       <label class="field" for="llm-provider-preset">供应商
         <select id="llm-provider-preset"></select>
       </label>
+      <p class="provider-key-link"><a id="llm-provider-key-link" href="#" target="_blank" rel="noopener noreferrer" hidden>前往供应商平台创建 API Key ↗</a></p>
       <label class="field" for="llm-provider-name">显示名称
         <input id="llm-provider-name" type="text" maxlength="50" required>
       </label>
@@ -476,23 +477,52 @@
         <input id="llm-provider-base" type="url" autocomplete="off" spellcheck="false">
       </label>
       <label class="field" for="llm-provider-key">API Key
-        <input id="llm-provider-key" type="password" autocomplete="off" spellcheck="false">
+        <span class="key-input-row">
+          <input id="llm-provider-key" type="password" autocomplete="off" spellcheck="false">
+          <button id="llm-provider-key-toggle" class="btn btn-outline btn-compact" type="button" aria-label="显示 API Key">显示</button>
+        </span>
       </label>
       <div class="llm-model-row">
         <label class="field" for="llm-provider-model">模型
-          <input id="llm-provider-model" type="text" maxlength="80" autocomplete="off" required>
+          <input id="llm-provider-model" type="text" maxlength="80" autocomplete="off" list="llm-provider-model-options" placeholder="选择获取到的模型，或手动填写" required>
+          <datalist id="llm-provider-model-options"></datalist>
         </label>
         <button id="llm-provider-fetch" class="btn btn-outline btn-compact" type="button">获取模型</button>
       </div>
-      <label class="field" for="llm-provider-model-select">获取到的模型
-        <select id="llm-provider-model-select"><option value="">先点「获取模型」，或手动填写</option></select>
-      </label>
       <label class="llm-provider-check"><input id="llm-provider-make-active" type="checkbox"> 保存后设为当前供应商</label>
       <p id="llm-provider-message" class="muted" role="status"></p>
       <div class="dialog__actions">
         <button id="llm-provider-delete" class="btn btn-quiet" type="button">删除</button>
         <button id="llm-provider-cancel" class="btn btn-quiet" type="button">取消</button>
         <button id="llm-provider-save" class="btn btn-primary" type="submit">保存</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="profile-dialog" class="dialog" aria-labelledby="profile-title">
+    <div class="dialog__head">
+      <h2 id="profile-title">编辑个人档案</h2>
+      <button id="profile-dialog-close" class="icon-button" type="button" aria-label="关闭个人档案">×</button>
+    </div>
+    <form id="profile-fields-form" class="dialog__body">
+      <p class="muted">直接在应用里填写；AI 会用这些信息判断群消息是否与你有关。档案只保存在本机 config/profile.json，群聊专属信息（groups）会保留不变。</p>
+      <div class="profile-field-grid">
+        <label class="field">姓名 / 称呼<input data-profile-field="name" type="text" maxlength="80" required></label>
+        <label class="field">年级<input data-profile-field="grade" type="text"></label>
+        <label class="field">学院 / 书院<input data-profile-field="college" type="text"></label>
+        <label class="field">专业<input data-profile-field="major" type="text"></label>
+        <label class="field">班级<input data-profile-field="class_name" type="text"></label>
+        <label class="field">别名 / 常用称呼（每行一个）<textarea data-profile-field="aliases" rows="2"></textarea></label>
+        <label class="field">角色 / 职务（每行一个）<textarea data-profile-field="roles" rows="2"></textarea></label>
+        <label class="field">组织（每行一个）<textarea data-profile-field="organizations" rows="2"></textarea></label>
+        <label class="field">课程（每行一个）<textarea data-profile-field="courses" rows="2"></textarea></label>
+        <label class="field">已报名活动（每行一个）<textarea data-profile-field="registered_events" rows="2"></textarea></label>
+        <label class="field">兴趣（每行一个）<textarea data-profile-field="interests" rows="2"></textarea></label>
+        <label class="field profile-field-wide">备注（给 AI 的补充）<textarea data-profile-field="notes" rows="3"></textarea></label>
+      </div>
+      <p id="profile-fields-message" class="muted" role="status"></p>
+      <div class="dialog__actions">
+        <button id="profile-fields-cancel" class="btn btn-quiet" type="button">取消</button>
+        <button id="profile-fields-save" class="btn btn-primary" type="submit">保存档案</button>
       </div>
     </form>
   </dialog>

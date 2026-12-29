@@ -3130,10 +3130,16 @@
     $("llm-provider-name").value = profile ? profile.name : preset.name;
     $("llm-provider-base").value = profile ? profile.base_url : preset.base_url;
     $("llm-provider-base").readOnly = presetSelect.value !== "custom";
+    const keyLink = $("llm-provider-key-link");
+    keyLink.hidden = !preset.api_key_url;
+    if (preset.api_key_url) { keyLink.href = preset.api_key_url; keyLink.textContent = `前往${preset.name}创建 API Key ↗`; }
     $("llm-provider-key").value = "";
+    $("llm-provider-key").type = "password";
+    $("llm-provider-key-toggle").textContent = "显示";
+    $("llm-provider-key-toggle").setAttribute("aria-label", "显示 API Key");
     $("llm-provider-key").placeholder = profile?.api_key_configured ? "已配置，留空保持不变" : "粘贴该供应商的 API Key";
     $("llm-provider-model").value = profile ? profile.model : "";
-    $("llm-provider-model-select").replaceChildren(el("option", {value: ""}, "先点「获取模型」，或手动填写"));
+    $("llm-provider-model-options").replaceChildren();
     state.llmModels = [];
     state.llmModelsFor = "";
     const activeBox = $("llm-provider-make-active");
@@ -3159,7 +3165,10 @@
     $("llm-provider-name").value = preset.name;
     $("llm-provider-base").value = preset.base_url;
     $("llm-provider-base").readOnly = id !== "custom";
-    $("llm-provider-model-select").replaceChildren(el("option", {value: ""}, "先点「获取模型」，或手动填写"));
+    const keyLink = $("llm-provider-key-link");
+    keyLink.hidden = !preset.api_key_url;
+    if (preset.api_key_url) { keyLink.href = preset.api_key_url; keyLink.textContent = `前往${preset.name}创建 API Key ↗`; }
+    $("llm-provider-model-options").replaceChildren();
     $("llm-provider-message").textContent = "";
     state.llmModels = [];
     state.llmModelsFor = "";
@@ -3170,7 +3179,7 @@
     const key = $("llm-provider-key").value.trim();
     const message = $("llm-provider-message");
     const button = $("llm-provider-fetch");
-    const select = $("llm-provider-model-select");
+    const datalist = $("llm-provider-model-options");
     if (preset === "custom" && !base) {
       message.textContent = "请先填写自定义供应商的 Base URL";
       return;
@@ -3186,11 +3195,9 @@
       state.llmModels = Array.isArray(result.models) ? result.models : [];
       state.llmModelsFor = preset + "|" + base;
       const current = $("llm-provider-model").value.trim();
-      select.replaceChildren(el("option", {value: ""}, "选择获取到的模型…"),
-        ...state.llmModels.map((id) => el("option", {value: id}, id)));
-      select.value = state.llmModels.includes(current) ? current : (state.llmModels[0] || "");
-      if (select.value) $("llm-provider-model").value = select.value;
-      message.textContent = `获取到 ${result.count ?? state.llmModels.length} 个模型；选择后保存。`;
+      datalist.replaceChildren(...state.llmModels.map((id) => el("option", {value: id})));
+      if (!current && state.llmModels.length) $("llm-provider-model").value = state.llmModels[0];
+      message.textContent = `获取到 ${result.count ?? state.llmModels.length} 个模型；可在「模型」中选择或手动填写。`;
     } catch (error) {
       message.textContent = error.message || "获取模型列表失败";
       showToast(error.message || "获取模型列表失败", {error: true});
@@ -3339,6 +3346,65 @@
     }
   }
 
+  function profileSettingsSection(data) {
+    const edit = el("button", {type: "button", class: "btn btn-outline btn-compact", id: "profile-edit-open"}, "编辑个人档案");
+    edit.onclick = openProfileEditor;
+    return settingsSection(
+      "用户档案",
+      el("p", {class: "profile-summary"},
+        el("strong", {}, data.settings.profile_name ? `当前档案：${data.settings.profile_name}` : "尚未填写用户档案")),
+      el("p", {class: "muted"}, "直接在应用里填写姓名、班级、角色、课程等，AI 会用这份档案判断哪些消息与你有关。档案只保存在本机 config/profile.json；群聊专属信息会保留。"),
+      el("div", {class: "backup-actions"}, edit,
+        el("button", {type: "button", class: "btn btn-quiet btn-compact", dataset: {profileImport: "choose"}}, "导入用户档案 JSON（高级）")),
+      el("p", {id: "profile-import-message", class: "muted", role: "status"},
+        data.settings.profile_name ? "AI 将按当前档案判断相关性。" : "填写档案后，AI 才能可靠判断“与我有关”。"));
+  }
+  function openProfileEditor() {
+    const fields = state.data?.settings?.profile_fields || {};
+    for (const node of document.querySelectorAll("#profile-dialog [data-profile-field]")) {
+      const key = node.dataset.profileField;
+      const value = fields[key];
+      node.value = Array.isArray(value) ? value.join("\n") : (value || "");
+    }
+    $("profile-fields-message").textContent = "";
+    const dialog = $("profile-dialog");
+    if (!dialog.open) dialog.showModal();
+    document.querySelector("#profile-dialog [data-profile-field=name]").focus();
+  }
+  function closeProfileDialog() {
+    const dialog = $("profile-dialog");
+    if (dialog?.open) dialog.close();
+  }
+  async function submitProfileFields(event) {
+    event.preventDefault();
+    const message = $("profile-fields-message");
+    const button = $("profile-fields-save");
+    const payload = {};
+    for (const node of document.querySelectorAll("#profile-dialog [data-profile-field]")) {
+      const key = node.dataset.profileField;
+      payload[key] = (node.tagName === "TEXTAREA" && key !== "notes")
+        ? node.value.split(/\r?\n|[,，]/).map((x) => x.trim()).filter(Boolean)
+        : node.value.trim();
+    }
+    if (!payload.name) { message.textContent = "请填写姓名 / 称呼"; return; }
+    button.disabled = true;
+    message.textContent = "正在保存用户档案…";
+    try {
+      await postJson("/api/profile/fields", payload);
+      state.etag = null;
+      state.signature = "";
+      await refreshState();
+      closeProfileDialog();
+      if (els.settingsDialog.open) renderSettings();
+      showToast("已保存用户档案");
+    } catch (error) {
+      message.textContent = error.message || "保存用户档案失败";
+      showToast(error.message || "保存用户档案失败", {error: true});
+    } finally {
+      button.disabled = false;
+    }
+  }
+
   function renderSettings() {
     const data = state.data;
     const openSettingsDetails = new Set(
@@ -3362,16 +3428,7 @@
         localButton("消息处理与反馈", () => reviewLog()),
         localButton("同步错误日志", showSyncLog))));
     els.settingsContent.append(themeSection());
-    els.settingsContent.append(settingsSection(
-      "用户档案",
-      el("p", { class: "profile-summary" },
-        el("strong", {}, data.settings.profile_name ? `当前档案：${data.settings.profile_name}` : "尚未导入用户档案")),
-      el("p", { class: "muted" }, "AI 用这份档案判断哪些消息与你有关。档案只保存在本机 config/profile.json；至少需要 name，可填学院、班级、角色、课程等。字段示例见程序目录的 config/profile.example.json。"),
-      el("div", { class: "backup-actions" },
-        el("button", { type: "button", class: "btn btn-outline btn-compact", dataset: { profileImport: "choose" } }, "导入用户档案 JSON")),
-      el("p", { id: "profile-import-message", class: "muted", role: "status" },
-        data.settings.profile_name ? "AI 将按当前档案判断相关性。" : "导入 profile.json 后，AI 才能可靠判断“与我有关”。")
-    ));
+    els.settingsContent.append(profileSettingsSection(data));
     els.settingsContent.append(modelSettingsSection(data));
     const enabledSources = data.sources.filter((source) => source.enabled);
     const attentionSources = enabledSources.filter((source) =>
@@ -5485,6 +5542,14 @@
   els.settingsDialog.addEventListener("click", (event) => {
     if (event.target === els.settingsDialog) closeSettings();
   });
+  if ($("profile-dialog")) {
+    $("profile-dialog-close").addEventListener("click", closeProfileDialog);
+    $("profile-fields-cancel").addEventListener("click", closeProfileDialog);
+    $("profile-fields-form").addEventListener("submit", submitProfileFields);
+    $("profile-dialog").addEventListener("click", (event) => {
+      if (event.target === $("profile-dialog")) closeProfileDialog();
+    });
+  }
   if ($("llm-provider-dialog")) {
     $("llm-provider-close").addEventListener("click", closeProviderEditor);
     $("llm-provider-cancel").addEventListener("click", closeProviderEditor);
@@ -5492,8 +5557,13 @@
     $("llm-provider-fetch").addEventListener("click", fetchProviderEditorModels);
     $("llm-provider-delete").addEventListener("click", deleteProviderEditor);
     $("llm-provider-preset").addEventListener("change", syncProviderEditorPreset);
-    $("llm-provider-model-select").addEventListener("change", () => {
-      if ($("llm-provider-model-select").value) $("llm-provider-model").value = $("llm-provider-model-select").value;
+    $("llm-provider-key-toggle").addEventListener("click", () => {
+      const input = $("llm-provider-key");
+      const reveal = input.type === "password";
+      input.type = reveal ? "text" : "password";
+      $("llm-provider-key-toggle").textContent = reveal ? "隐藏" : "显示";
+      $("llm-provider-key-toggle").setAttribute("aria-label", reveal ? "隐藏 API Key" : "显示 API Key");
+      input.focus();
     });
     $("llm-provider-dialog").addEventListener("click", (event) => {
       if (event.target === $("llm-provider-dialog")) closeProviderEditor();

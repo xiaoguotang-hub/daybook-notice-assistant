@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.0.8（2026-12-29）** · 公开脱敏快照
+**当前版本：1.0.9（2026-12-29）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -123,6 +123,16 @@ Copy-Item config\profile.example.json config\profile.json
 > **1.0.7（2026-12-29）**：动态视觉设置去掉「月刊插画随本地时间切换晨昏与昼夜」复选框——昼夜交替只有月刊有，现改为**固定自动开启**；旧存储 `notice-assistant.folio-daylight=0` 被忽略。其它三主题不设置昼夜 data 属性；动态视觉三档（完整/轻量/静态）保留。
 
 > **1.0.8（2026-12-29）**：**模型 API 设置改为多供应商管理**——设置页只显示已添加的供应商卡片（当前高亮、余额、编辑/设为当前），点「添加供应商」打开独立弹窗配置；支持多供应商切换、编辑、删除，余额按供应商查询（DeepSeek 等）；API Key 不在页面回显。旧单供应商设置自动迁成第一张卡片。
+
+> **1.0.9（2026-12-29）**：供应商弹窗选择预设后显示 **平台创建 API Key 跳转链接**；API Key 右侧**显示/隐藏小眼睛**；模型字段与“获取到的模型”合并为**单个可下拉/手填的模型输入**；用户档案可在应用内直接填写（姓名/班级/学院/专业/角色/组织/课程/兴趣/备注），不再必须做 JSON 上传；JSON 导入保留为高级入口。
+
+## 1.0.9：配置体验（供应商链接/眼睛/模型合一）+ 应用内用户档案
+
+- 供应商预设加 `api_key_url`（DeepSeek/OpenAI/通义/Kimi/智谱/硅基流动/OpenRouter），弹窗显示“前往……创建 API Key ↗”；API Key 旁「显示/隐藏」按钮切换 type 并保留值。
+- 模型字段加 datalist；删除单独“获取到的模型”select；获取模型后填充 datalist 并自动选首个。
+- 用户档案新增 `#profile-dialog` 表单、`POST /api/profile/fields`（保留原 groups/未知键）、state `settings.profile_fields`；原 JSON 导入保留为高级入口。
+- 公开 config 实际只有 `profile.example.json` 一个示例；未找到第二个。AI 主动从对话学习关键词未做（先做应用内表单）。
+- 验证：原 545 tests OK，公开 542 tests OK(skipped=1)；Playwright 验证链接、眼睛、datalist、档案保存。
 
 ## 1.0.8：模型 API 多供应商卡片 + 独立配置弹窗 + 余额
 
@@ -298,7 +308,7 @@ Copy-Item config\profile.example.json config\profile.json
 
 公开快照当前已通过：
 
-- Python：**541 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试；1.0.5 新增 4 条微信搜索 OCR 容错测试；1.0.6 新增 3 条窗口/header/滚动与 checkpoint 回归测试；1.0.7 新增 1 条“动态视觉无切换复选框”回归测试；1.0.8 新增 3 条多供应商/余额 API 测试）。
+- Python：**542 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试；1.0.5 新增 4 条微信搜索 OCR 容错测试；1.0.6 新增 3 条窗口/header/滚动与 checkpoint 回归测试；1.0.7 新增 1 条“动态视觉无切换复选框”回归测试；1.0.8 新增 3 条多供应商/余额 API 测试；1.0.9 新增 1 条应用内档案字段测试）。
 - 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
 - 主题构建检查：`python scripts\build_themes.py --check` → 0。
 - 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
@@ -371,3 +381,4 @@ daybook-notice-assistant/
 - **1.0.6** — 2026-12-29：20 轮极端窗口压测；排除 WeChatAppEx 内置浏览器、header 兜底、人数括号OCR容错、checkpoint layout guard、可见行数滚动步长。详见 [RELEASE_NOTES_1.0.6.md](RELEASE_NOTES_1.0.6.md)。
 - **1.0.7** — 2026-12-29：动态视觉去掉月刊昼夜切换复选框，改为固定自动开启；移除旧 daylight localStorage 开关。详见 [RELEASE_NOTES_1.0.7.md](RELEASE_NOTES_1.0.7.md)。
 - **1.0.8** — 2026-12-29：模型 API 多供应商卡片、独立配置弹窗、切换/编辑/删除与余额查询。详见 [RELEASE_NOTES_1.0.8.md](RELEASE_NOTES_1.0.8.md)。
+- **1.0.9** — 2026-12-29：供应商弹窗平台链接、API Key 眼睛、模型 datalist 合并；应用内编辑用户档案。详见 [RELEASE_NOTES_1.0.9.md](RELEASE_NOTES_1.0.9.md)。
