@@ -479,8 +479,8 @@ html[data-theme=blue]{--db-pad:4.2vw;--db-header:clamp(65px,8.25svh,102px);--db-
 .db-top #sync-pill[class]{padding-right:.9em;margin:0;min-width:0;flex:auto;color:var(--masthead-soft);max-width:14vw;overflow:hidden;font-size:clamp(12px,.85vw,16px)}
 .db-top #sync-text{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .db-top #sync-pill .sync-dot{flex:none}
-.db-top #sync-now,.db-top #db-search,.db-top #open-settings,.db-top #open-manual{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;min-height:0;height:2.7em;gap:.55em;font:500 .94em/1.3 var(--db-font);border:0;background:none;color:inherit;padding:0 .55em;border-radius:0}
-.db-top #sync-now:not(:disabled):hover,.db-top #db-search:hover,.db-top #open-settings:hover{background:color-mix(in srgb,var(--masthead-ink) 10%,transparent)}
+.db-top #sync-now,.db-top #db-search,.db-top #open-settings,.db-top #open-wechat-top,.db-top #open-manual{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;min-height:0;height:2.7em;gap:.55em;font:500 .94em/1.3 var(--db-font);border:0;background:none;color:inherit;padding:0 .55em;border-radius:0}
+.db-top #sync-now:not(:disabled):hover,.db-top #db-search:hover,.db-top #open-settings:hover,.db-top #open-wechat-top:hover{background:color-mix(in srgb,var(--masthead-ink) 10%,transparent)}
 .db-top #open-manual{order:1;background:var(--masthead-cta-bg);color:var(--masthead-cta-ink);padding-inline:1em 1.25em;font-weight:580}
 .db-top #open-manual:hover{background:var(--masthead-cta-bg-hover)}
 .db-top .op-icon{width:1.23em;height:1.23em}
