@@ -1,15 +1,28 @@
-DAYBOOK 通知助手 · Windows 版第一次使用
-========================================
+DAYBOOK 通知助手 1.0.3 · Windows 版第一次使用
+================================================
 
 1. 不要只移动 Daybook.exe。请让 Daybook.exe 和 _internal 文件夹保持在同一个目录。
-2. 双击 Daybook.exe：会打开一个黑色本地服务窗口，并自动打开 http://127.0.0.1:8765/ 。
-   这个窗口就是本地服务，运行时不要关闭；关闭窗口 = 停止同步和页面服务。
-3. 第一次使用：
+   整个文件夹请放在英文路径（例如 C:\DAYBOOK 或桌面上的 DAYBOOK），不要放在含中文的路径下。
+
+2. 双击 Daybook.exe：会打开独立的应用窗口「DAYBOOK 通知助手」（有自己的标题栏、图标和任务栏按钮），
+   不会再打开浏览器，也没有黑色控制台窗口弹出。后台服务若未运行会自动启动，已在运行则直接附着。
+   窗口顶部的标题栏颜色跟随「莱茵 / 轨道 / 月刊 / 蓝图」四套主题实时变化。
+
+3. 关闭窗口只关闭界面，后台同步服务继续运行；以后直接再双击 Daybook.exe 就会重新打开。
+   窗口已经打开时再双击只会激活原窗口，不会多开；登录计划任务仍以 `Daybook.exe daemon` 在后台运行。
+   如果换了安装路径或路径含中文，程序会弹中文提示，按提示把整个文件夹移到英文路径即可。
+   临时备用：在命令行运行 Daybook.exe open 可用浏览器打开。
+
+4. 第一次使用：
    - 右上角「设置 → 可修改设置 → 模型 API」：选择供应商、填入 API Key、点“获取模型”选一个模型，再点“保存并应用”。
    - 「设置 → 用户档案」：可导入 profile.json（至少要有 name）。也可以把本目录的 profile.example.json 复制为 profile.json 后编辑再导入。
-4. 数据保存在本目录 data/，配置在 .env 和 config/。升级时保留 data、config、.env 即可。
-   .env.example 仅作模板，不需要把 .env.example 改名为 .env（也可手动复制改名并填写）。
-5. 若 Windows SmartScreen 提示“未知发布者”：本程序未做代码签名。只有你信任来源时才点“更多信息 → 仍要运行”。
-6. 这是 onedir 版（Daybook.exe + _internal），不要用单文件移动方式，也不要把 exe 放到 _internal 里。
-7. QQ 只读导入需要完整的 Python 部署和 chatlog-keeper；这个 exe 已内置网页、手动录入、微信视觉 OCR、课表 AI 与时间沙盘，不需要额外安装 Python。
-8. 遇到同步问题：先确认窗口没被关闭、顶部不是「仅页面模式」；如果是旧版启动脚本留下 --no-worker，请改用这个 exe 或 Python 版的 Start-Daybook.cmd。
+
+5. 数据保存在本目录 data/（含 WebView2 持久存储 data/webview），配置在 .env 和 config/。
+   升级时保留 data、config、.env 即可；.env.example 只是模板。
+
+6. 若 Windows SmartScreen 提示“未知发布者”：本程序未做代码签名。只有你信任来源时才点“更多信息 → 仍要运行”。
+
+7. 这是 onedir 版（Daybook.exe + _internal），请不要把 exe 单独拷走，也不要把 exe 放进 _internal 里。
+
+8. QQ 只读导入需要 Python 版和 chatlog-keeper；这个通用 exe 包不捆绑 chatlog-keeper companion。
+   软件内的网页界面、手动录入、微信视觉 OCR、课表 AI 与时间沙盘不需要额外安装 Python。
