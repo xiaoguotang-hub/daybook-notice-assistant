@@ -458,6 +458,44 @@
     </div>
     <div id="settings-content" class="dialog__content"></div>
   </dialog>
+  <dialog id="llm-provider-dialog" class="dialog dialog--small" aria-labelledby="llm-provider-title">
+    <div class="dialog__head">
+      <h2 id="llm-provider-title">添加供应商</h2>
+      <button id="llm-provider-close" class="icon-button" type="button" aria-label="关闭供应商配置">×</button>
+    </div>
+    <form id="llm-provider-form" class="dialog__body">
+      <p id="llm-provider-lead" class="muted">只保存你自己的供应商信息；API Key 不会在页面回显。</p>
+      <input id="llm-provider-id" type="hidden">
+      <label class="field" for="llm-provider-preset">供应商
+        <select id="llm-provider-preset"></select>
+      </label>
+      <label class="field" for="llm-provider-name">显示名称
+        <input id="llm-provider-name" type="text" maxlength="50" required>
+      </label>
+      <label class="field" for="llm-provider-base">Base URL（OpenAI 兼容接口）
+        <input id="llm-provider-base" type="url" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field" for="llm-provider-key">API Key
+        <input id="llm-provider-key" type="password" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="llm-model-row">
+        <label class="field" for="llm-provider-model">模型
+          <input id="llm-provider-model" type="text" maxlength="80" autocomplete="off" required>
+        </label>
+        <button id="llm-provider-fetch" class="btn btn-outline btn-compact" type="button">获取模型</button>
+      </div>
+      <label class="field" for="llm-provider-model-select">获取到的模型
+        <select id="llm-provider-model-select"><option value="">先点「获取模型」，或手动填写</option></select>
+      </label>
+      <label class="llm-provider-check"><input id="llm-provider-make-active" type="checkbox"> 保存后设为当前供应商</label>
+      <p id="llm-provider-message" class="muted" role="status"></p>
+      <div class="dialog__actions">
+        <button id="llm-provider-delete" class="btn btn-quiet" type="button">删除</button>
+        <button id="llm-provider-cancel" class="btn btn-quiet" type="button">取消</button>
+        <button id="llm-provider-save" class="btn btn-primary" type="submit">保存</button>
+      </div>
+    </form>
+  </dialog>
   <input id="profile-file" type="file" accept=".json,application/json" hidden>
 
   <dialog id="plan-dialog" class="dialog dialog--small" aria-labelledby="plan-title">

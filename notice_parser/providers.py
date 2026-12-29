@@ -128,3 +128,94 @@ def list_provider_models(base_url: str, api_key: str, timeout: float = 20.0) -> 
     if not ids:
         raise ProviderError("这个接口没有返回任何模型；可以改为手动填写模型名")
     return sorted(ids, key=str.casefold)[:300]
+
+
+_BALANCE_PATHS = {
+    "deepseek": "/user/balance",
+    "openrouter": "/credits",
+    "siliconflow": "/user/info",
+    "kimi": "/users/me/balance",
+}
+
+
+def _balance_json(url: str, api_key: str, timeout: float):
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Authorization": f"Bearer {api_key.strip()}",
+            "Accept": "application/json",
+            "User-Agent": "notice-parser/0.1",
+        },
+        method="GET",
+    )
+    try:
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                raw = response.read()
+        except urllib.error.URLError:
+            direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with direct.open(request, timeout=timeout) as response:
+                raw = response.read()
+    except urllib.error.HTTPError as exc:
+        if exc.code in (401, 403):
+            raise ProviderError("API Key 被拒绝，无法查询余额") from exc
+        if exc.code == 404:
+            raise ProviderError("这个供应商/地址没有提供余额查询接口") from exc
+        raise ProviderError(f"查询余额失败（HTTP {exc.code}）") from exc
+    except urllib.error.URLError as exc:
+        raise ProviderError("查询余额失败：无法连接供应商") from exc
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError) as exc:
+        raise ProviderError("余额接口返回了无法识别的内容") from exc
+
+
+def fetch_provider_balance(provider_id: str, base_url: str, api_key: str, timeout: float = 15.0) -> dict:
+    """Query a provider's own balance API when one is publicly available.
+
+    Returns {supported, amount, currency, display}; unsupported providers are
+    reported cleanly (not every OpenAI-compatible vendor exposes balance).
+    """
+    provider_id = str(provider_id or "")
+    path = _BALANCE_PATHS.get(provider_id)
+    if not path:
+        return {"supported": False, "message": "该供应商暂不支持余额查询"}
+    if not str(api_key or "").strip():
+        raise ProviderError("未配置 API Key，无法查询余额")
+    base = normalize_base_url(base_url).rstrip("/")
+    payload = _balance_json(base + path, str(api_key).strip(), timeout)
+    amount = currency = None
+    if provider_id == "deepseek":
+        rows = payload.get("balance_infos") if isinstance(payload, dict) else None
+        if isinstance(rows, list) and rows and isinstance(rows[0], dict):
+            row = rows[0]
+            amount = row.get("total_balance")
+            currency = row.get("currency") or "CNY"
+    elif provider_id == "openrouter":
+        row = payload.get("data") if isinstance(payload, dict) else None
+        if isinstance(row, dict):
+            try:
+                amount = round(float(row.get("total_credits") or 0) - float(row.get("total_usage") or 0), 6)
+            except (TypeError, ValueError):
+                amount = None
+            currency = "USD"
+    elif provider_id == "siliconflow":
+        row = payload.get("data") if isinstance(payload, dict) else None
+        if isinstance(row, dict):
+            amount = row.get("totalBalance") or row.get("total_balance") or row.get("balance") or row.get("chargeBalance")
+            currency = "CNY"
+    elif provider_id == "kimi":
+        row = payload.get("data") if isinstance(payload, dict) else None
+        if isinstance(row, dict):
+            amount = row.get("available_balance") or row.get("balance")
+            currency = "CNY"
+    if amount is None:
+        raise ProviderError("无法从余额接口解析出金额")
+    try:
+        number = float(amount)
+    except (TypeError, ValueError) as exc:
+        raise ProviderError("余额接口返回的金额格式异常") from exc
+    text = f"{number:.2f}"
+    symbol = "¥" if currency == "CNY" else ("$" if currency == "USD" else "")
+    display = f"{symbol}{text}" if symbol else f"{text} {currency}"
+    return {"supported": True, "amount": text, "currency": currency, "display": display}

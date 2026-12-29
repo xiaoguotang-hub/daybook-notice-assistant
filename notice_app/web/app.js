@@ -3054,57 +3054,252 @@
     return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable;
   }
 
+  let llmProviderEditing = null;
+  function providerBalanceText(profile) {
+    if (!profile.api_key_configured) return "未配置 API Key";
+    const entry = (state.providerBalances || {})[profile.id];
+    if (!entry || entry.status === "loading") return "查询中…";
+    if (entry.status === "ok") return entry.text;
+    return entry.message || "暂不可查";
+  }
+  function setProviderBalanceNode(id) {
+    const profile = (state.data?.settings?.provider_profiles || []).find((p) => p.id === id);
+    if (!profile) return;
+    for (const node of document.querySelectorAll("[data-provider-balance]")) {
+      if (node.dataset.providerBalance !== id) continue;
+      node.textContent = providerBalanceText(profile);
+    }
+  }
+  async function refreshProviderBalance(id) {
+    state.providerBalances = state.providerBalances || {};
+    if (state.providerBalances[id]?.status === "loading") return;
+    state.providerBalances[id] = {status: "loading"};
+    setProviderBalanceNode(id);
+    try {
+      const result = await postJson("/api/settings/providers/balance", {id});
+      if (result.ok && result.supported) {
+        state.providerBalances[id] = {status: "ok", text: result.display};
+      } else if (result.ok) {
+        state.providerBalances[id] = {status: "unsupported", message: result.message || "该供应商暂不支持余额查询"};
+      } else {
+        state.providerBalances[id] = {status: "error", message: result.error || result.message || "查询失败"};
+      }
+    } catch (error) {
+      state.providerBalances[id] = {status: "error", message: error.message || "查询失败"};
+    }
+    setProviderBalanceNode(id);
+  }
+  function ensureProviderBalances(profiles) {
+    state.providerBalances = state.providerBalances || {};
+    for (const profile of profiles) {
+      if (profile.api_key_configured && !state.providerBalances[profile.id]) refreshProviderBalance(profile.id);
+    }
+  }
+  async function activateProvider(id, button) {
+    if (button) button.disabled = true;
+    try {
+      const result = await postJson("/api/settings/providers/activate", {id});
+      showToast(`已切换到 ${result.model}（${result.provider}）`);
+      state.etag = null;
+      state.signature = "";
+      await refreshState();
+      if (els.settingsDialog.open) renderSettings();
+    } catch (error) {
+      showToast(error.message || "切换供应商失败", {error: true});
+      if (button) button.disabled = false;
+    }
+  }
+  function openProviderEditor(id = null) {
+    const data = state.data;
+    const dialog = $("llm-provider-dialog");
+    if (!data || !dialog) return;
+    const presets = data.settings.providers || [];
+    const profiles = data.settings.provider_profiles || [];
+    const profile = id ? profiles.find((p) => p.id === id) : null;
+    llmProviderEditing = profile ? profile.id : null;
+    $("llm-provider-id").value = profile ? profile.id : "";
+    $("llm-provider-title").textContent = profile ? "编辑供应商" : "添加供应商";
+    $("llm-provider-lead").textContent = profile
+      ? "修改后保存；API Key 留空表示沿用已保存的 Key。"
+      : "选择预设并填写 API Key；可以获取模型列表，也可以手动填写模型名。";
+    const presetSelect = $("llm-provider-preset");
+    presetSelect.replaceChildren(...presets.map((p) => el("option", {value: p.id}, p.name)));
+    presetSelect.value = profile ? profile.preset : "deepseek";
+    if (!presetSelect.value) presetSelect.value = "custom";
+    const preset = presets.find((p) => p.id === presetSelect.value) || presets[presets.length - 1] || {name: "", base_url: ""};
+    $("llm-provider-name").value = profile ? profile.name : preset.name;
+    $("llm-provider-base").value = profile ? profile.base_url : preset.base_url;
+    $("llm-provider-base").readOnly = presetSelect.value !== "custom";
+    $("llm-provider-key").value = "";
+    $("llm-provider-key").placeholder = profile?.api_key_configured ? "已配置，留空保持不变" : "粘贴该供应商的 API Key";
+    $("llm-provider-model").value = profile ? profile.model : "";
+    $("llm-provider-model-select").replaceChildren(el("option", {value: ""}, "先点「获取模型」，或手动填写"));
+    state.llmModels = [];
+    state.llmModelsFor = "";
+    const activeBox = $("llm-provider-make-active");
+    activeBox.checked = profile ? Boolean(profile.active) : true;
+    activeBox.disabled = Boolean(profile?.active);
+    $("llm-provider-delete").hidden = !profile || Boolean(profile.active);
+    $("llm-provider-message").textContent = profile
+      ? (profile.api_key_configured ? "API Key 已配置（只保存在本机，不会回显）。" : "尚未配置 API Key。")
+      : "";
+    if (!dialog.open) dialog.showModal();
+    ($("llm-provider-key").value ? $("llm-provider-key") : $("llm-provider-name")).focus();
+  }
+  function closeProviderEditor() {
+    const dialog = $("llm-provider-dialog");
+    if (dialog?.open) dialog.close();
+    llmProviderEditing = null;
+  }
+  function syncProviderEditorPreset() {
+    const data = state.data;
+    if (!data) return;
+    const id = $("llm-provider-preset").value;
+    const preset = (data.settings.providers || []).find((p) => p.id === id) || {name: id, base_url: ""};
+    $("llm-provider-name").value = preset.name;
+    $("llm-provider-base").value = preset.base_url;
+    $("llm-provider-base").readOnly = id !== "custom";
+    $("llm-provider-model-select").replaceChildren(el("option", {value: ""}, "先点「获取模型」，或手动填写"));
+    $("llm-provider-message").textContent = "";
+    state.llmModels = [];
+    state.llmModelsFor = "";
+  }
+  async function fetchProviderEditorModels() {
+    const preset = $("llm-provider-preset").value;
+    const base = $("llm-provider-base").value.trim();
+    const key = $("llm-provider-key").value.trim();
+    const message = $("llm-provider-message");
+    const button = $("llm-provider-fetch");
+    const select = $("llm-provider-model-select");
+    if (preset === "custom" && !base) {
+      message.textContent = "请先填写自定义供应商的 Base URL";
+      return;
+    }
+    if (button) button.disabled = true;
+    message.textContent = "正在向供应商获取模型列表…";
+    try {
+      const body = {provider: preset, base_url: base};
+      if (key) body.api_key = key;
+      const editing = $("llm-provider-id").value.trim();
+      if (editing) body.profile_id = editing;
+      const result = await postJson("/api/settings/provider/models", body);
+      state.llmModels = Array.isArray(result.models) ? result.models : [];
+      state.llmModelsFor = preset + "|" + base;
+      const current = $("llm-provider-model").value.trim();
+      select.replaceChildren(el("option", {value: ""}, "选择获取到的模型…"),
+        ...state.llmModels.map((id) => el("option", {value: id}, id)));
+      select.value = state.llmModels.includes(current) ? current : (state.llmModels[0] || "");
+      if (select.value) $("llm-provider-model").value = select.value;
+      message.textContent = `获取到 ${result.count ?? state.llmModels.length} 个模型；选择后保存。`;
+    } catch (error) {
+      message.textContent = error.message || "获取模型列表失败";
+      showToast(error.message || "获取模型列表失败", {error: true});
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+  async function submitProviderEditor(event) {
+    event.preventDefault();
+    const message = $("llm-provider-message");
+    const button = $("llm-provider-save");
+    const id = $("llm-provider-id").value.trim();
+    const preset = $("llm-provider-preset").value;
+    const model = $("llm-provider-model").value.trim();
+    const key = $("llm-provider-key").value.trim();
+    const base = $("llm-provider-base").value.trim();
+    if (!model) {
+      message.textContent = "请填写模型名，或先点「获取模型」并选择";
+      return;
+    }
+    if (preset === "custom" && !base) {
+      message.textContent = "请先填写自定义供应商的 Base URL";
+      return;
+    }
+    if (!id && !key) {
+      message.textContent = "请填写 API Key";
+      return;
+    }
+    button.disabled = true;
+    message.textContent = "正在保存供应商…";
+    try {
+      const body = {preset, name: $("llm-provider-name").value.trim(), base_url: base, model};
+      if (id) body.id = id;
+      if (key) body.api_key = key;
+      const result = await postJson("/api/settings/providers/save", body);
+      const saved = result.profile;
+      if ($("llm-provider-make-active").checked && !saved.active) {
+        await postJson("/api/settings/providers/activate", {id: saved.id});
+      }
+      if (state.providerBalances) delete state.providerBalances[saved.id];
+      state.etag = null;
+      state.signature = "";
+      await refreshState();
+      closeProviderEditor();
+      if (els.settingsDialog.open) renderSettings();
+      showToast(result.created ? "已添加供应商" : "已保存供应商");
+    } catch (error) {
+      message.textContent = error.message || "保存供应商失败";
+      showToast(error.message || "保存供应商失败", {error: true});
+    } finally {
+      button.disabled = false;
+    }
+  }
+  async function deleteProviderEditor() {
+    const id = $("llm-provider-id").value.trim();
+    if (!id || !confirm("确定删除这个供应商？这不会撤销已保存的 .env 当前设置。")) return;
+    try {
+      await postJson("/api/settings/providers/delete", {id});
+      if (state.providerBalances) delete state.providerBalances[id];
+      state.etag = null;
+      state.signature = "";
+      await refreshState();
+      closeProviderEditor();
+      if (els.settingsDialog.open) renderSettings();
+      showToast("已删除供应商");
+    } catch (error) {
+      $("llm-provider-message").textContent = error.message || "删除供应商失败";
+      showToast(error.message || "删除供应商失败", {error: true});
+    }
+  }
+
   function modelSettingsSection(data) {
-    const configured = Boolean(data.settings.api_key_configured);
-    const presets = Array.isArray(data.settings.providers) ? data.settings.providers : [];
-    const currentProvider = data.settings.provider || "deepseek";
-    const providerPreset = presets.find(item => item.id === currentProvider) || { id: currentProvider, name: currentProvider, base_url: data.settings.base_url || "", note: "" };
-    const providerSelect = el("select", { id: "llm-provider", name: "llm-provider" },
-      presets.map(item => el("option", { value: item.id }, item.name)));
-    providerSelect.value = currentProvider;
-    const baseInput = el("input", { id: "llm-base-url", type: "url", autocomplete: "off", spellcheck: "false",
-      value: currentProvider === "custom" ? (data.settings.base_url || "") : providerPreset.base_url });
-    const keyInput = el("input", { id: "llm-api-key", type: "password", autocomplete: "off", spellcheck: "false",
-      placeholder: configured ? "已配置，留空保持不变" : "粘贴该供应商的 API Key" });
-    const modelInput = el("input", { id: "llm-model", type: "text", maxlength: "80", autocomplete: "off",
-      value: data.settings.model || "deepseek-flash" });
-    const cachedModels = state.llmModelsFor === currentProvider + "|" + baseInput.value ? state.llmModels : [];
-    const modelSelect = el("select", { id: "llm-model-select" },
-      el("option", { value: "" }, cachedModels.length ? "选择获取到的模型…" : "先点「获取模型」，或手动填写"),
-      cachedModels.map(id => el("option", { value: id }, id)));
-    if (cachedModels.includes(modelInput.value)) modelSelect.value = modelInput.value;
-    const providerNote = el("p", { id: "llm-provider-note", class: "muted" }, providerPreset.note || "");
-    const fetchButton = el("button", { class: "btn btn-outline btn-compact", type: "button", id: "llm-fetch-models" }, "获取模型");
-    const message = el("p", { id: "llm-settings-message", class: "muted", role: "status" },
-      configured ? "API Key：已配置" : "API Key：尚未配置");
-    const form = el("form", { class: "settings-form", id: "llm-settings-form" },
-      el("p", { class: "muted" }, "用于同步消息与手动录入的 AI 解析。API Key 只保存在本机 .env，不会在页面回显；预设只是常用地址，不会替你保管密钥。"),
-      el("label", { class: "field", for: "llm-provider" }, "供应商", providerSelect),
-      el("label", { class: "field", for: "llm-base-url" }, "Base URL（OpenAI 兼容接口）", baseInput),
-      el("label", { class: "field", for: "llm-api-key" }, "API Key", keyInput),
-      el("div", { class: "llm-model-row" }, el("label", { class: "field", for: "llm-model" }, "模型", modelInput), fetchButton),
-      el("label", { class: "field", for: "llm-model-select" }, "获取到的模型", modelSelect),
-      el("div", { class: "backup-actions" },
-        el("button", { class: "btn btn-primary btn-compact", type: "submit", id: "llm-settings-save" }, "保存并应用")),
-      message, providerNote,
-      el("p", { class: "muted" }, "填好上面 API Key 后点「获取模型」，选中一个模型并保存即可使用。也保留手动填写模型名；切换供应商后请填该供应商的 Key。")
-    );
-    const syncProvider = () => {
-      const preset = presets.find(item => item.id === providerSelect.value);
-      const custom = providerSelect.value === "custom";
-      baseInput.readOnly = !custom;
-      if (!custom) baseInput.value = preset?.base_url || "";
-      providerNote.textContent = preset?.note || "";
-      state.llmModels = [];
-      state.llmModelsFor = "";
-      modelSelect.replaceChildren(el("option", { value: "" }, "先点「获取模型」，或手动填写"));
-    };
-    providerSelect.addEventListener("change", syncProvider);
-    modelSelect.addEventListener("change", () => { if (modelSelect.value) modelInput.value = modelSelect.value; });
-    baseInput.readOnly = currentProvider !== "custom";
-    fetchButton.addEventListener("click", fetchProviderModels);
-    form.addEventListener("submit", saveModelSettings);
-    return settingsSection("模型 API", form);
+    const profiles = data.settings.provider_profiles || [];
+    const presets = data.settings.providers || [];
+    state.providerBalances = state.providerBalances || {};
+    const cards = el("div", {class: "provider-cards", id: "llm-provider-cards"});
+    for (const profile of profiles) {
+      const preset = presets.find((p) => p.id === profile.preset);
+      const edit = el("button", {type: "button", class: "btn btn-quiet btn-compact", dataset: {providerEdit: profile.id}}, "编辑");
+      edit.onclick = () => openProviderEditor(profile.id);
+      const actions = el("div", {class: "provider-card__actions"}, edit);
+      if (!profile.active) {
+        const use = el("button", {type: "button", class: "btn btn-outline btn-compact", dataset: {providerActivate: profile.id}}, "设为当前");
+        use.onclick = () => activateProvider(profile.id, use);
+        actions.prepend(use);
+      }
+      const title = el("div", {class: "provider-card__name"},
+        el("strong", {}, profile.name),
+        profile.active ? el("span", {class: "provider-badge"}, "当前使用") : null);
+      const meta = el("p", {class: "provider-card__meta"},
+        el("span", {class: "provider-card__model"}, profile.model),
+        el("span", {class: "provider-card__base"}, (profile.base_url || preset?.base_url || "").replace(/^https?:\/\//, "")));
+      const balance = el("p", {class: "provider-card__balance"},
+        "余额：", el("span", {dataset: {providerBalance: profile.id}}, providerBalanceText(profile)));
+      cards.append(el("article", {class: `provider-card${profile.active ? " is-active" : ""}`, dataset: {providerId: profile.id}},
+        el("div", {class: "provider-card__top"}, title, actions), meta, balance));
+    }
+    if (!profiles.length) cards.append(el("p", {class: "muted"}, "还没有供应商，点击「添加供应商」开始配置。"));
+    const add = el("button", {type: "button", class: "btn btn-outline btn-compact", id: "llm-provider-add"}, "＋ 添加供应商");
+    add.onclick = () => openProviderEditor();
+    const refresh = el("button", {type: "button", class: "btn btn-quiet btn-compact", id: "llm-balance-refresh"}, "刷新余额");
+    refresh.onclick = () => { state.providerBalances = {}; renderSettings(); };
+    const wrap = el("div", {class: "provider-manager"},
+      el("div", {class: "provider-manager__head"},
+        el("p", {class: "muted"}, "用于同步消息与手动录入的 AI 解析。这里只展示已添加的供应商；API Key 只保存在本机，不会在页面回显。"),
+        el("div", {class: "provider-manager__actions"}, refresh, add)),
+      cards);
+    queueMicrotask(() => ensureProviderBalances(profiles));
+    return settingsSection("模型 API", wrap);
   }
 
   async function fetchProviderModels() {
@@ -5290,6 +5485,20 @@
   els.settingsDialog.addEventListener("click", (event) => {
     if (event.target === els.settingsDialog) closeSettings();
   });
+  if ($("llm-provider-dialog")) {
+    $("llm-provider-close").addEventListener("click", closeProviderEditor);
+    $("llm-provider-cancel").addEventListener("click", closeProviderEditor);
+    $("llm-provider-form").addEventListener("submit", submitProviderEditor);
+    $("llm-provider-fetch").addEventListener("click", fetchProviderEditorModels);
+    $("llm-provider-delete").addEventListener("click", deleteProviderEditor);
+    $("llm-provider-preset").addEventListener("change", syncProviderEditorPreset);
+    $("llm-provider-model-select").addEventListener("change", () => {
+      if ($("llm-provider-model-select").value) $("llm-provider-model").value = $("llm-provider-model-select").value;
+    });
+    $("llm-provider-dialog").addEventListener("click", (event) => {
+      if (event.target === $("llm-provider-dialog")) closeProviderEditor();
+    });
+  }
   els.deadlineCancel.addEventListener("click", () => {
     els.deadlineDialog.close();
     state.deadlineTaskId = null;

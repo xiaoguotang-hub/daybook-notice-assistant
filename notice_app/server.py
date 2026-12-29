@@ -19,6 +19,7 @@ from notice_parser.output import FLAG_LABELS
 from notice_parser.profiles import ProfileError, load_profile, save_profile
 from notice_parser.providers import (
     ProviderError,
+    fetch_provider_balance,
     get_provider,
     list_provider_models,
     normalize_base_url,
@@ -26,7 +27,7 @@ from notice_parser.providers import (
 )
 from .paths import resource_root
 
-from . import __version__, briefing, coverage, daily_instances, event_prep, notice_changes
+from . import __version__, briefing, coverage, daily_instances, event_prep, notice_changes, provider_profiles
 from .backup import BACKUP_NAME_RE, backup_dir_for, create_backup, list_backups
 from .editing import EditInterpretationError, MAX_EDIT_TEXT, parse_time_instruction
 from .insights import build_capacity, find_habit_suggestions, plan_details
@@ -248,6 +249,11 @@ def _prep_decision_payload(prep: dict[str, Any]) -> dict[str, Any]:
 def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, Any]:
     now = datetime.now(SHANGHAI)
     try:
+        profile_list, active_profile = provider_profiles.directory(ctx.store, ctx.settings)
+    except Exception:
+        LOG.exception("provider profiles state failed")
+        profile_list, active_profile = [], ""
+    try:
         daily_instances.ensure_daily_occurrences(ctx.store, now=now)
     except Exception:
         LOG.exception("daily occurrence materialization failed")
@@ -407,6 +413,8 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
             "provider": ctx.settings.provider,
             "base_url": ctx.settings.base_url,
             "providers": provider_options(),
+            "provider_profiles": profile_list,
+            "active_provider_profile": active_profile,
             "web_url": f"http://127.0.0.1:{port}" if port else None,
             "wechat_mode": "visual_ocr",
             "qq_sync_mode": "once_per_logon_then_manual",
@@ -414,6 +422,21 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
             "flag_labels": FLAG_LABELS,
         },
     }
+
+
+def _apply_live_settings(ctx: AppContext, server, new_settings: Settings) -> None:
+    ctx.settings = new_settings
+    worker_service = getattr(getattr(ctx, "worker", None), "service", None)
+    if getattr(worker_service, "settings", None) is not None:
+        worker_service.settings = new_settings
+    supervisor = getattr(getattr(server, "service_actions", None), "__self__", None)
+    supervised_service = getattr(supervisor, "service", None)
+    if (
+        supervised_service is not None
+        and supervised_service is not worker_service
+        and getattr(supervised_service, "settings", None) is not None
+    ):
+        supervised_service.settings = new_settings
 
 
 class NoticeHTTPServer(ThreadingHTTPServer):
@@ -792,6 +815,91 @@ class Handler(BaseHTTPRequestHandler):
                 "profile_name": profile.get("name", ""),
                 "groups": len(profile.get("groups") or {}),
             })
+        if path == "/api/settings/providers/save":
+            try:
+                saved = provider_profiles.save(self.ctx.store, self.ctx.settings, payload)
+            except ProviderError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            if saved["profile"]["active"]:
+                raw = next(
+                    p for p in provider_profiles.load(self.ctx.store, self.ctx.settings)["profiles"]
+                    if p["id"] == saved["profile"]["id"]
+                )
+                if self.ctx.env_path is None:
+                    return self._json({"ok": False, "error": "当前本地服务没有配置 .env 路径，无法保存模型设置"}, status=409)
+                try:
+                    save_env_updates(self.ctx.env_path, {
+                        "NOTICE_PARSER_PROVIDER": raw["preset"],
+                        "DEEPSEEK_BASE_URL": raw["base_url"],
+                        "DEEPSEEK_MODEL": raw["model"],
+                        "NOTICE_PARSER_DEEPSEEK_API_KEY": raw["api_key"],
+                    })
+                except OSError:
+                    LOG.exception("model settings write failed")
+                    return self._json({"ok": False, "error": "模型设置写入 .env 失败，请检查文件写入权限"}, status=500)
+                new_settings = replace(
+                    self.ctx.settings, api_key=raw["api_key"], model=raw["model"],
+                    provider=raw["preset"], base_url=raw["base_url"],
+                )
+                _apply_live_settings(self.ctx, self.server, new_settings)
+            profiles, active = provider_profiles.directory(self.ctx.store, self.ctx.settings)
+            return self._json({
+                "ok": True, "created": saved["created"], "profile": saved["profile"],
+                "provider_profiles": profiles, "active_provider_profile": active,
+            })
+        if path == "/api/settings/providers/activate":
+            profile_id = str(payload.get("id") or "").strip()
+            data = provider_profiles.load(self.ctx.store, self.ctx.settings)
+            profile = next((p for p in data["profiles"] if p["id"] == profile_id), None)
+            if profile is None:
+                return self._json({"ok": False, "error": "供应商不存在，请刷新后重试"}, status=400)
+            if not profile.get("api_key"):
+                return self._json({"ok": False, "error": "该供应商还没有配置 API Key，请先编辑"}, status=400)
+            if self.ctx.env_path is None:
+                return self._json({"ok": False, "error": "当前本地服务没有配置 .env 路径，无法切换供应商"}, status=409)
+            try:
+                save_env_updates(self.ctx.env_path, {
+                    "NOTICE_PARSER_PROVIDER": profile["preset"],
+                    "DEEPSEEK_BASE_URL": profile["base_url"],
+                    "DEEPSEEK_MODEL": profile["model"],
+                    "NOTICE_PARSER_DEEPSEEK_API_KEY": profile["api_key"],
+                })
+            except OSError:
+                LOG.exception("model settings write failed")
+                return self._json({"ok": False, "error": "模型设置写入 .env 失败，请检查文件写入权限"}, status=500)
+            new_settings = replace(
+                self.ctx.settings, api_key=profile["api_key"], model=profile["model"],
+                provider=profile["preset"], base_url=profile["base_url"],
+            )
+            _apply_live_settings(self.ctx, self.server, new_settings)
+            provider_profiles.activate(self.ctx.store, self.ctx.settings, profile_id)
+            profiles, active = provider_profiles.directory(self.ctx.store, self.ctx.settings)
+            return self._json({
+                "ok": True, "active_provider_profile": active,
+                "provider": profile["preset"], "model": profile["model"],
+                "provider_profiles": profiles,
+            })
+        if path == "/api/settings/providers/delete":
+            try:
+                provider_profiles.remove(self.ctx.store, self.ctx.settings, str(payload.get("id") or ""))
+            except ProviderError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            profiles, active = provider_profiles.directory(self.ctx.store, self.ctx.settings)
+            return self._json({"ok": True, "provider_profiles": profiles, "active_provider_profile": active})
+        if path == "/api/settings/providers/balance":
+            data = provider_profiles.load(self.ctx.store, self.ctx.settings)
+            profile = next((p for p in data["profiles"] if p["id"] == str(payload.get("id") or "")), None)
+            if profile is None:
+                return self._json({"ok": False, "error": "供应商不存在，请刷新后重试"}, status=400)
+            if not profile.get("api_key"):
+                return self._json({"ok": False, "supported": False, "message": "未配置 API Key"})
+            try:
+                result = fetch_provider_balance(profile["preset"], profile["base_url"], profile["api_key"])
+            except ProviderError as exc:
+                return self._json({"ok": False, "supported": True, "message": str(exc)})
+            if result.get("supported"):
+                return self._json({"ok": True, **result})
+            return self._json({"ok": True, "supported": False, "message": result.get("message", "该供应商暂不支持余额查询")})
         if path == "/api/settings/provider/models":
             provider_id = str(payload.get("provider") or self.ctx.settings.provider or "deepseek").strip()
             try:
@@ -809,6 +917,12 @@ class Handler(BaseHTTPRequestHandler):
             if api_key is not None and not isinstance(api_key, str):
                 return self._json({"ok": False, "error": "API Key 必须是文本"}, status=400)
             key = (api_key or "").strip() or self.ctx.settings.api_key or ""
+            profile_id = payload.get("profile_id")
+            if not (api_key or "").strip() and isinstance(profile_id, str) and profile_id:
+                saved = provider_profiles.load(self.ctx.store, self.ctx.settings)
+                row = next((p for p in saved["profiles"] if p["id"] == profile_id), None)
+                if row is not None:
+                    key = row.get("api_key") or ""
             if not key:
                 return self._json({"ok": False, "error": "请先填写 API Key，再获取模型列表"}, status=400)
             try:

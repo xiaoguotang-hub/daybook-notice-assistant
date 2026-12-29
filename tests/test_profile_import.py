@@ -175,6 +175,80 @@ class ProfileImportAndModelSettingsApi(unittest.TestCase):
         self.assertEqual(status, 400)
 
 
+    def test_provider_profiles_add_activate_edit_delete_and_keep_secret_out(self):
+        initial = self.state()["settings"]["provider_profiles"]
+        self.assertEqual(len(initial), 1)
+        self.assertEqual(initial[0]["id"], "default")
+        self.assertTrue(initial[0]["active"])
+        secret = "sk-test-1234567890abcdef"
+        status, result = self.request("POST", "/api/settings/providers/save", {
+            "preset": "openai", "name": "OpenAI 备用", "model": "gpt-4o-mini", "api_key": secret,
+        })
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["created"])
+        pid = result["profile"]["id"]
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertEqual(self.ctx.settings.provider, "deepseek")  # new inactive profile doesn't switch
+        self.assertEqual(len(self.state()["settings"]["provider_profiles"]), 2)
+        status, result = self.request("POST", "/api/settings/providers/activate", {"id": pid})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(self.ctx.settings.provider, "openai")
+        self.assertEqual(self.ctx.settings.model, "gpt-4o-mini")
+        self.assertEqual(self.ctx.settings.api_key, secret)
+        self.assertIn("NOTICE_PARSER_PROVIDER=openai", self.env_path.read_text(encoding="utf-8"))
+        status, result = self.request("POST", "/api/settings/providers/save", {
+            "id": pid, "name": "OpenAI 主力", "model": "gpt-4o",
+        })
+        self.assertEqual(status, 200, result)
+        self.assertEqual(self.ctx.settings.model, "gpt-4o")  # editing active applies immediately
+        self.assertEqual(self.ctx.settings.api_key, secret)  # blank key keeps saved secret
+        self.assertNotIn(secret, json.dumps(result))
+        status, result = self.request("POST", "/api/settings/providers/delete", {"id": pid})
+        self.assertEqual(status, 400)
+        status, result = self.request("POST", "/api/settings/providers/activate", {"id": "default"})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(self.ctx.settings.provider, "deepseek")
+        status, result = self.request("POST", "/api/settings/providers/delete", {"id": pid})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(len(self.state()["settings"]["provider_profiles"]), 1)
+
+    def test_provider_models_uses_saved_profile_key_without_echo(self):
+        status, result = self.request("POST", "/api/settings/providers/save", {
+            "preset": "openai", "name": "OpenAI 备用", "model": "gpt-4o-mini",
+            "api_key": "sk-test-1234567890abcdef",
+        })
+        pid = result["profile"]["id"]
+        with patch("notice_app.server.list_provider_models", return_value=["gpt-4o"]) as listing:
+            status, result = self.request("POST", "/api/settings/provider/models", {
+                "provider": "openai", "profile_id": pid,
+            })
+        self.assertEqual(status, 200, result)
+        listing.assert_called_once_with("https://api.openai.com/v1", "sk-test-1234567890abcdef")
+        self.assertNotIn("sk-test", json.dumps(result))
+
+    def test_provider_balance_endpoint_supported_unsupported_and_error(self):
+        initial = self.state()["settings"]["provider_profiles"]
+        pid = initial[0]["id"]
+        with patch("notice_app.server.fetch_provider_balance", return_value={
+            "supported": True, "amount": "39.09", "currency": "CNY", "display": "¥39.09",
+        }):
+            status, result = self.request("POST", "/api/settings/providers/balance", {"id": pid})
+        self.assertEqual(status, 200)
+        self.assertEqual(result["display"], "¥39.09")
+        with patch("notice_app.server.fetch_provider_balance", return_value={
+            "supported": False, "message": "该供应商暂不支持余额查询",
+        }):
+            status, result = self.request("POST", "/api/settings/providers/balance", {"id": pid})
+        self.assertEqual(status, 200)
+        self.assertFalse(result["supported"])
+        from notice_parser.providers import ProviderError
+        with patch("notice_app.server.fetch_provider_balance", side_effect=ProviderError("查询失败")):
+            status, result = self.request("POST", "/api/settings/providers/balance", {"id": pid})
+        self.assertEqual(status, 200)
+        self.assertFalse(result["ok"])
+        self.assertIn("查询失败", result["message"])
+
+
 class TestProviderHelpers(unittest.TestCase):
     def test_models_url_and_catalog(self):
         self.assertEqual(models_url("https://api.example.com/v1/"), "https://api.example.com/v1/models")
