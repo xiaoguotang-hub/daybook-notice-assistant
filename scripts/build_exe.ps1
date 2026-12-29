@@ -19,6 +19,8 @@ $fixtures = Join-Path $root "notice_app\planner\fixtures"
     --workpath (Join-Path $build "work-dir") `
     --specpath (Join-Path $build "spec-dir") `
     --icon "$root\notice_app\web\assets\daybook.ico" `
+    --add-data "$root\notice_app\rec.onnx;notice_app" `
+    --add-data "$root\notice_app\OCR_*;notice_app" `
     --add-data "$web;notice_app/web" `
     --add-data "$fixtures;notice_app/planner/fixtures" `
     (Join-Path $root "scripts\daybook_exe.py")

@@ -43,3 +43,7 @@ DAYBOOK 通知助手 1.0.0 使用了以下开源项目与第三方组件。各�
 ## 本项目自身
 
 本仓库目前**没有附带适用于项目自身代码的开源许可证**，默认保留所有权利。第三方组件的原有许可证仅适用于对应组件本身。
+
+## PaddleOCR PP-OCRv6 small recognition
+
+Unmodified ONNX model from RapidOCR 3.10.1. See notice_app/OCR_LICENSE and notice_app/OCR_MODEL_LICENSES.md. ONNX Runtime is licensed under MIT.
