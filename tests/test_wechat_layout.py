@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+import unittest
+from unittest.mock import patch
+
+from PIL import Image, ImageDraw
+
+from notice_app import wechat_screen
+from notice_app.wechat_screen import (
+    ChatLayout,
+    OcrLine,
+    _header_anchor_box,
+    detect_message_bottom_ratio,
+    fit_client_to_work_area,
+)
+
+
+class TestWechatLayoutAdaptive(unittest.TestCase):
+    def test_window_geometry_shrinks_to_small_screen_work_area(self):
+        x, y, width, height = fit_client_to_work_area(
+            2561, 1529, 2583, 1540, (0, 0, 1920, 1040)
+        )
+        self.assertLessEqual(width, 1920 - 56 - 22)
+        self.assertLessEqual(height, 1040 - 56 - 11)
+        self.assertGreaterEqual(x, 0)
+        self.assertGreaterEqual(y, 0)
+        self.assertLessEqual(x + width + 22, 1920)
+        self.assertLessEqual(y + height + 11, 1040)
+        self.assertEqual((width, height), (1842, 973))
+
+    def test_window_geometry_keeps_calibrated_cap_on_large_screen(self):
+        x, y, width, height = fit_client_to_work_area(
+            2561, 1529, 2583, 1540, (0, 0, 3840, 2088)
+        )
+        self.assertEqual((width, height), (2561, 1529))
+        self.assertLessEqual(x + width + 22, 3840)
+        self.assertLessEqual(y + height + 11, 2088)
+
+    def test_find_main_window_accepts_localized_wechat_titles(self):
+        class FakeWin:
+            titles = {1: "微信", 2: "WeChat", 3: "ChatGPT", 4: "Weixin"}
+            rects = {1: (0, 0, 600, 500), 2: (0, 0, 1800, 1100), 3: (0, 0, 3000, 2000), 4: (0, 0, 800, 600)}
+
+            @staticmethod
+            def EnumWindows(callback, extra):
+                for hwnd in (1, 2, 3, 4):
+                    callback(hwnd, extra)
+
+            @staticmethod
+            def GetWindowText(hwnd):
+                return FakeWin.titles[hwnd]
+
+            @staticmethod
+            def GetWindowRect(hwnd):
+                return FakeWin.rects[hwnd]
+
+            @staticmethod
+            def IsWindowVisible(hwnd):
+                return True
+
+        with patch.object(wechat_screen, "win32gui", FakeWin):
+            self.assertEqual(wechat_screen.find_main_window(), 2)
+
+    def test_header_anchor_prefers_verified_line(self):
+        lines = [
+            OcrLine("群聊", 100, 20, 130, 40),
+            OcrLine("测试群(23)", 474, 73, 612, 94),
+            OcrLine("其他文字", 100, 120, 200, 140),
+        ]
+        self.assertEqual(_header_anchor_box(lines, "测试群"), (474, 73, 612, 94))
+
+    def test_header_anchor_joins_split_ocr_lines(self):
+        lines = [OcrLine("测试群", 474, 73, 560, 94), OcrLine("(23)", 565, 73, 610, 94)]
+        self.assertEqual(_header_anchor_box(lines, "测试群"), (474, 73, 610, 94))
+
+    def test_bottom_edge_detector_finds_full_width_input_border(self):
+        image = Image.new("RGB", (1200, 1000), (30, 30, 30))
+        draw = ImageDraw.Draw(image)
+        draw.rectangle([360, 850, 1103, 852], fill=(180, 180, 180))
+        ratio = detect_message_bottom_ratio(image, (0, 0, 1200, 1000), 0.865)
+        self.assertAlmostEqual(ratio, 0.850, delta=0.012)
+        self.assertNotAlmostEqual(ratio, 0.865, places=3)
+
+    def test_bottom_edge_detector_falls_back_without_line(self):
+        image = Image.new("RGB", (1200, 1000), (30, 30, 30))
+        self.assertEqual(detect_message_bottom_ratio(image, (0, 0, 1200, 1000), 0.865), 0.865)
+
+    def test_calibrate_layout_learns_header_left_top_and_input_bottom(self):
+        screen = wechat_screen.WeChatScreen()
+        screen._last_header_ocr_lines = [OcrLine("测试群(23)", 400, 60, 540, 84)]
+        image = Image.new("RGB", (1920, 1040), (30, 30, 30))
+        ImageDraw.Draw(image).rectangle([550, 884, 1700, 886], fill=(180, 180, 180))
+        with patch.object(screen, "_client_geometry", return_value=(0, 0, 1920, 1040)):
+            self.assertTrue(screen._calibrate_layout_from_header(image, "测试群"))
+        self.assertTrue(isinstance(screen._layout, ChatLayout))
+        self.assertEqual(screen._layout.source, "screenshot")
+        self.assertAlmostEqual(screen._layout.content_left, 400 / 1920 - 0.004, delta=0.002)
+        self.assertGreater(screen._layout.content_top, 84 / 1040)
+        self.assertLess(screen._layout.content_top, 0.15)
+        self.assertAlmostEqual(screen._layout.content_bottom, 884 / 1040, delta=0.01)
+
+    def test_page_retries_with_enhanced_ocr_when_first_pass_empty(self):
+        screen = wechat_screen.WeChatScreen()
+        screen._main = 1
+        screen._stage = "test"
+        screen._client_geometry = lambda: (0, 0, 1000, 800)
+        screen._screen = lambda: Image.new("RGB", (10, 10), (0, 0, 0))
+        screen._header_matches = lambda image, name: True
+        calls = []
+        def fake_ocr(image, box, scale=1.0):
+            calls.append(scale)
+            return [] if len(calls) == 1 else [OcrLine("一条消息", 0, 0, 10, 10)]
+        screen._ocr_region = fake_ocr
+        with patch.object(screen, "_check_foreground"):
+            result = screen.page("测试群")
+        self.assertEqual([str(x) for x in result], ["一条消息"])
+        self.assertEqual(calls, [1.0, 1.25])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.0.3（2026-12-29）** · 公开脱敏快照
+**当前版本：1.0.4（2026-12-29）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -21,6 +21,8 @@ DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群�
 > **1.0.2（2026-12-29）**：课表新增 **AI 智能识别原始文件**（PDF/TXT/CSV/XLSX/DOCX/ICS → 标准周课表，保留 `week_list`，后半学期只排对应周）；步行路网可**删除此方向 / 删除该地点全部路线 / 清空全部路线**；修正 `--no-worker` 调试启动的“立即同步”误报并加正确 `Start-Daybook.cmd`；`.env` 的 `NOTICE_ASSISTANT_PORT` 生效；新增可双击的 Windows **onedir exe**（`Daybook.exe` + `_internal`）。详见 [1.0.2 发布说明](RELEASE_NOTES_1.0.2.md)。
 
 > **1.0.3（2026-12-29）**：`Daybook.exe` 双击改为**独立桌面窗口**（内置 Edge WebView2 / pywebview），不再打开系统浏览器；有自己的标题栏、图标和任务栏身份，无地址栏/标签页/控制台。标题栏用 DWM 跟随四套主题实时换色（莱茵/轨道/月刊/蓝图），窗口按屏幕自适应。后台仍由登录计划任务 `Daybook.exe daemon` 提供同步；关闭窗口只关界面，重新双击打开（已开则聚焦单实例）。新增 WebView2 持久存储 `data/webview`。**安装路径需为英文**（中文路径会弹提示）。`Daybook.exe open` 保留浏览器备用入口。
+
+> **1.0.4（2026-12-29）**：微信视觉读取按**实际屏幕工作区与微信窗口**自适应：不再硬把微信窗口设成 2561×1529（小屏/高 DPI 会超出屏幕）；工作区适配后，用整窗截图 OCR 找群标题行、用全宽输入区水平边界校准消息区 content-left/top/bottom（失败回退旧比例）。窗口标题支持 微信 / WeChat / Weixin；正文 OCR 空结果自动用灰度+对比度增强重试。详见「1.0.4 微信视觉读取：窗口与分区自适应」。
 
 ## 主要功能
 
@@ -113,6 +115,15 @@ Copy-Item config\profile.example.json config\profile.json
 - 填该供应商的 API Key 后点 **获取模型** → 从返回模型下拉选一个（也可手动填模型名）→ **保存并应用**。当前同步与手动录入立即使用新设置，不用重启。接口不提供 `/models` 或网络失败时会提示，仍可手填模型。
 - Key 只保存在本机 `.env`；页面、`/api/state`、诊断不回显。旧的手动 `.env` 配置方式仍有效。
 - **设置 → 可修改设置 → 用户档案 → 导入用户档案 JSON**：至少要有非空 `name`，`groups` 必须为对象。成功后原子写入 `config/profile.json`，旧档备份为 `config/profile.json.bak`，页面档案名立即更新。仍可手动使用 `config/profile.example.json`。
+
+## 1.0.4：微信视觉读取窗口与分区自适应
+
+- 旧逻辑把微信主窗口设成固定 2561×1529 客户端（开发机大屏校准），并按 `.185/.075/.865` 裁剪；对 1920×1080 / 1366×768 / 高 DPI 用户会窗口超出屏幕、裁剪比例错位。现改为：
+  - `find_main_window()` 用 Win32 `EnumWindows` 找窗口（无需 OCR），标题支持 `微信` / `WeChat` / `Weixin`，不再强依赖 `Qt` 类名；仍按可见+面积取最大主窗口。
+  - `fit_client_to_work_area()` 按微信所在显示器的 work area 取 `min(2561×1529, 可用区域)` 并居中（留边距/边框）；本机大屏仍 2561×1529，1920×1040 工作区会得到 1842×973。尺寸已适配且在屏内时不移动窗口。
+  - 群标题通过硬校验后，`_header_anchor_box()` 用 OCR 标题行框校准 `content_left/content_top`；`detect_message_bottom_ratio()` 用整窗灰度行梯度找全宽输入区上边线作为 `content_bottom`。任一步不合理/失败就保留原比例。
+  - `page()` 正常 OCR 返回空文本时，自动用灰度+autocontrast+1.25x 再识别一次；已有增强模式不变。
+- 新增 9 条测试覆盖：工作区自适应、标题别名、header 锚点（整行/拆行）、全宽输入线检测与 fallback、真实截图校准、空 OCR 自动增强。
 
 ## 1.0.3：独立桌面窗口（WebView2，非浏览器）
 
@@ -252,7 +263,7 @@ Copy-Item config\profile.example.json config\profile.json
 
 公开快照当前已通过：
 
-- Python：**521 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试）。
+- Python：**530 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试）。
 - 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
 - 主题构建检查：`python scripts\build_themes.py --check` → 0。
 - 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
@@ -320,3 +331,4 @@ daybook-notice-assistant/
 - **1.0.1** — 2026-12-28：设置分区与模型 API 供应商/获取模型、用户档案导入、微信入口与全局进度条、OCR 自适应与短群名容错、任务视图分组、当前位置条、四主题日历整格选日/右上展开、月刊周末对比度、轨道外盘中心、地点栏误触、红点与禁用光标等可用性修复。详见 [RELEASE_NOTES_1.0.1.md](RELEASE_NOTES_1.0.1.md)。
 - **1.0.2** — 2026-12-29：课表 AI 原始文件识别与精确周次（后半学期）、路线删除、`--no-worker` 明确诊断与正确启动脚本、`.env` 端口生效与 Windows onedir exe。详见 [RELEASE_NOTES_1.0.2.md](RELEASE_NOTES_1.0.2.md)。
 - **1.0.3** — 2026-12-29：独立 WebView2 原生桌面窗口（非浏览器）、四主题联动标题栏、自适应窗口/图标/任务栏身份、WebView2 持久存储。详见 [RELEASE_NOTES_1.0.3.md](RELEASE_NOTES_1.0.3.md)。
+- **1.0.4** — 2026-12-29：微信视觉读取的显示器工作区自适应、整窗 OCR 标题/输入区边界校准、WeChat/Weixin 标题识别与正文 OCR 自动增强。详见 [RELEASE_NOTES_1.0.4.md](RELEASE_NOTES_1.0.4.md)。

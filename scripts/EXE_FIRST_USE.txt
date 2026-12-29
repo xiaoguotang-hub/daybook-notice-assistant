@@ -1,4 +1,4 @@
-DAYBOOK 通知助手 1.0.3 · Windows 版第一次使用
+DAYBOOK 通知助手 · Windows 版第一次使用
 ================================================
 
 1. 不要只移动 Daybook.exe。请让 Daybook.exe 和 _internal 文件夹保持在同一个目录。

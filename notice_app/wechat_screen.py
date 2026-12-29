@@ -48,7 +48,7 @@ MOUSEEVENTF_WHEEL = 0x0800
 # They are layout rules, not a stored window handle or absolute coordinate.
 CONTENT_LEFT = 0.185
 # The header title starts almost exactly at CONTENT_LEFT.  A too-tight
-# crop makes OCR drop the first character ("示例团建…" -> "航团建…").
+# crop makes OCR drop the first character ("示例团建…" -> "例团建…").
 # Start a little left; the sidebar background pixels are harmless because
 # header_is_group looks for the exact name + member count in the text.
 HEADER_LEFT = 0.17
@@ -64,6 +64,8 @@ SEARCH_TOP = 0.04
 SEARCH_BOTTOM = 0.55
 SEARCH_LEFT = 0.0
 SEARCH_RIGHT = 0.45
+WINDOW_TITLES = {"微信", "wechat", "weixin"}
+TARGET_CLIENT_SIZE = (2561, 1529)
 
 # Calibrated/validated on real 理论 and 示例 screenshots with the boundary
 # tolerant merge: 20 notches per step gave 9–14 lines of real overlap.
@@ -86,6 +88,123 @@ class OcrLine:
         return (self.left + self.right) // 2, (self.top + self.bottom) // 2
 
 
+@dataclass(frozen=True)
+class ChatLayout:
+    """Ratios of the conversation pane, learned from a real window screenshot."""
+
+    content_left: float = CONTENT_LEFT
+    content_top: float = CONTENT_TOP
+    content_right: float = CONTENT_RIGHT
+    content_bottom: float = CONTENT_BOTTOM
+    header_left: float = HEADER_LEFT
+    header_top: float = HEADER_TOP
+    header_right: float = CONTENT_LEFT + 0.35
+    header_bottom: float = HEADER_BOTTOM
+    source: str = "default"
+
+
+def fit_client_to_work_area(
+    client_w: int, client_h: int, outer_w: int, outer_h: int,
+    work_area: tuple[int, int, int, int],
+) -> tuple[int, int, int, int]:
+    """Largest validated-ish client that fits this monitor's work area.
+
+    The 2561×1529 geometry is only a *cap* (it was the original calibration
+    window), never a requirement. Smaller displays keep the whole window on
+    screen and the layout ratios are calibrated from the real screenshot.
+    """
+    work_left, work_top, work_right, work_bottom = work_area
+    work_w, work_h = max(1, work_right - work_left), max(1, work_bottom - work_top)
+    frame_w, frame_h = max(0, outer_w - client_w), max(0, outer_h - client_h)
+    margin = min(28, max(8, min(work_w, work_h) // 32))
+    avail_w = max(480, work_w - 2 * margin - frame_w)
+    avail_h = max(360, work_h - 2 * margin - frame_h)
+    target_w = min(TARGET_CLIENT_SIZE[0], avail_w)
+    target_h = min(TARGET_CLIENT_SIZE[1], avail_h)
+    x = work_left + max(0, (work_w - (target_w + frame_w)) // 2)
+    y = work_top + max(0, (work_h - (target_h + frame_h)) // 2)
+    return x, y, target_w, target_h
+
+
+def _work_area_for(hwnd: int) -> tuple[int, int, int, int]:
+    """Monitor work rectangle (excluding taskbar), physical pixels."""
+    try:
+        class MONITORINFO(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", wintypes.DWORD),
+                ("rcMonitor", wintypes.RECT),
+                ("rcWork", wintypes.RECT),
+                ("dwFlags", wintypes.DWORD),
+            ]
+
+        monitor = ctypes.windll.user32.MonitorFromWindow(hwnd, 2)  # nearest
+        if monitor:
+            info = MONITORINFO()
+            info.cbSize = ctypes.sizeof(info)
+            if ctypes.windll.user32.GetMonitorInfoW(monitor, ctypes.byref(info)):
+                work = info.rcWork
+                return int(work.left), int(work.top), int(work.right), int(work.bottom)
+    except Exception:
+        pass
+    return 0, 0, int(ctypes.windll.user32.GetSystemMetrics(0)), int(ctypes.windll.user32.GetSystemMetrics(1))
+
+
+def _header_anchor_box(lines: list[OcrLine], name: str) -> tuple[int, int, int, int] | None:
+    """Bounding box of the OCR line(s) that prove the group header."""
+    ordered = sorted(lines, key=lambda line: (line.top, line.left))
+    single = [line for line in ordered if valid_title(line.text, name)]
+    if single:
+        line = single[0]
+        return line.left, line.top, line.right, line.bottom
+    for start in range(len(ordered)):
+        for end in range(start + 1, min(len(ordered), start + 4) + 1):
+            group = ordered[start:end]
+            if header_is_group([line.text for line in group], name):
+                return (
+                    min(line.left for line in group), min(line.top for line in group),
+                    max(line.right for line in group), max(line.bottom for line in group),
+                )
+    return None
+
+
+def detect_message_bottom_ratio(
+    image: Image.Image, client: tuple[int, int, int, int], fallback: float,
+) -> float:
+    """Find the full-width input-box top border below the message stream.
+
+    A conversation screenshot has many short text edges, but the input box has
+    a long horizontal hairline across almost the whole conversation pane. Using
+    that visual boundary avoids hard-coded `bottom=0.865` clipping after DPI /
+    window-size changes.
+    """
+    try:
+        import numpy as np
+
+        left, top, width, height = client
+        x0 = left + int(width * 0.30)
+        x1 = left + int(width * 0.92)
+        y0 = top + int(height * 0.68)
+        y1 = top + int(height * 0.94)
+        if x1 <= x0 or y1 <= y0:
+            return fallback
+        gray = image.crop((x0, y0, x1, y1)).convert("L")
+        pixels = np.asarray(gray, dtype=np.float32)
+        if pixels.shape[0] < 3 or pixels.shape[1] < 10:
+            return fallback
+        row_delta = np.abs(np.diff(pixels, axis=0))
+        mean_delta = row_delta.mean(axis=1)
+        coverage = (row_delta > 6.0).mean(axis=1)
+        eligible = (coverage >= 0.55) & (mean_delta >= 3.0)
+        if not bool(eligible.any()):
+            return fallback
+        score = np.where(eligible, mean_delta, -1.0)
+        index = int(np.argmax(score))
+        # `index` is the last row before the boundary delta; use it as bottom.
+        return max(0.30, min(0.98, (index + y0 - top) / max(1, height)))
+    except Exception:
+        return fallback
+
+
 def ensure_dpi_aware() -> None:
     try:
         ctypes.windll.shcore.SetProcessDpiAwareness(2)
@@ -103,9 +222,8 @@ def find_main_window() -> int:
 
     def visit(hwnd, _):
         try:
-            if win32gui.GetWindowText(hwnd) != "微信":
-                return
-            if not win32gui.GetClassName(hwnd).startswith("Qt"):
+            title = win32gui.GetWindowText(hwnd).strip().casefold()
+            if title not in WINDOW_TITLES:
                 return
             left, top, right, bottom = win32gui.GetWindowRect(hwnd)
             if right - left >= 500 and bottom - top >= 400:
@@ -379,6 +497,9 @@ class WeChatScreen:
         self._last_search_image: Image.Image | None = None
         self._last_search_hint = ""
         self._last_search_lines: list[str] = []
+        self._layout = ChatLayout()
+        self._layout_checked = False
+        self._last_header_ocr_lines: list[OcrLine] = []
 
     # ── small checks ───────────────────────────────────────────────────────
 
@@ -604,23 +725,29 @@ class WeChatScreen:
             rect = win32gui.GetWindowRect(self._main)
             client = win32gui.GetClientRect(self._main)
             cw, ch = client[2], client[3]
-            sw = ctypes.windll.user32.GetSystemMetrics(0)
-            sh = ctypes.windll.user32.GetSystemMetrics(1)
-            fits = rect[0] >= 0 and rect[1] >= 0 and rect[2] <= sw and rect[3] <= sh
-            target_w, target_h = 2561, 1529
-            if (cw, ch) != (target_w, target_h) or not fits:
-                extra_w = (rect[2] - rect[0]) - cw
-                extra_h = (rect[3] - rect[1]) - ch
-                win32gui.SetWindowPos(
-                    self._main,
-                    0,
-                    0,
-                    0,
-                    target_w + extra_w,
-                    target_h + extra_h,
-                    win32con.SWP_SHOWWINDOW | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE,
-                )
-                self._sleep(0.30)
+            work = _work_area_for(self._main)
+            work_left, work_top, work_right, work_bottom = work
+            fits = (
+                rect[0] >= work_left and rect[1] >= work_top
+                and rect[2] <= work_right and rect[3] <= work_bottom
+            )
+            # 2561×1529 is the original calibration size, only a cap now:
+            # common 1920×1080 / 1366×768 / scaled displays must stay on-screen.
+            if (cw, ch) == TARGET_CLIENT_SIZE and fits:
+                return
+            outer_w, outer_h = rect[2] - rect[0], rect[3] - rect[1]
+            x, y, target_w, target_h = fit_client_to_work_area(cw, ch, outer_w, outer_h, work)
+            extra_w, extra_h = outer_w - cw, outer_h - ch
+            win32gui.SetWindowPos(
+                self._main,
+                0,
+                x,
+                y,
+                target_w + extra_w,
+                target_h + extra_h,
+                win32con.SWP_SHOWWINDOW | win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE,
+            )
+            self._sleep(0.30)
         except Exception:
             # Do not abort a read only because resizing was unavailable; the
             # subsequent foreground/header checks still validate the screen.
@@ -775,22 +902,26 @@ class WeChatScreen:
         )
 
     def _header_ok(self, image: Image.Image, name: str) -> bool:
+        lay = self._layout
         lines = self._ocr_region(
             image,
-            self._box(HEADER_LEFT, HEADER_TOP, CONTENT_LEFT + 0.35, HEADER_BOTTOM),
+            self._box(lay.header_left, lay.header_top, lay.header_right, lay.header_bottom),
             scale=2.0,
         )
         self._last_header_lines = [line.text for line in lines]
+        self._last_header_ocr_lines = lines
         return header_is_group(self._last_header_lines, name)
 
     def _header_ok_enhanced(self, image: Image.Image, name: str) -> bool:
+        lay = self._layout
         gray = ImageOps.autocontrast(ImageOps.grayscale(image))
         lines = self._ocr_region(
             gray,
-            self._box(HEADER_LEFT, HEADER_TOP, CONTENT_LEFT + 0.35, HEADER_BOTTOM),
+            self._box(lay.header_left, lay.header_top, lay.header_right, lay.header_bottom),
             scale=2.0,
         )
         texts = [line.text for line in lines]
+        self._last_header_ocr_lines = lines
         if header_is_group(texts, name):
             self._last_header_lines = texts
             return True
@@ -810,6 +941,7 @@ class WeChatScreen:
 
         lines = self._ocr_region(image, self._box(0.0, 0.0, 0.55, 0.12), scale=1.0)
         texts = [line.text for line in lines]
+        self._last_header_ocr_lines = lines
         if header_is_group(texts, name):
             self._last_header_lines = texts
             return True
@@ -824,6 +956,50 @@ class WeChatScreen:
             or self._header_ok_wide(image, name)
         )
 
+    def _calibrate_layout_from_header(self, image: Image.Image, name: str) -> bool:
+        """Learn pane boundaries from this real window's header + divider.
+
+        Different users have different DPI and window proportions. Once the
+        group header is OCR-verified we know its actual left/bottom; the
+        conversation crop starts there instead of assuming 0.185/0.075. The
+        input-box top is a long full-width horizontal edge near the bottom.
+        """
+        box = _header_anchor_box(self._last_header_ocr_lines, name)
+        if box is None:
+            return False
+        try:
+            left, top, width, height = self._client_geometry()
+            hx0, hy0, hx1, hy1 = box
+            rx0 = (hx0 - left) / max(1, width)
+            ry0 = (hy0 - top) / max(1, height)
+            rx1 = (hx1 - left) / max(1, width)
+            ry1 = (hy1 - top) / max(1, height)
+            if not (0.05 <= rx0 <= 0.55 and 0.0 <= ry0 <= 0.20 and rx1 <= 0.9):
+                return False
+            line_h = max(0.012, ry1 - ry0)
+            content_left = max(0.08, min(0.40, rx0 - 0.004))
+            content_top = max(0.03, min(0.25, ry1 + line_h * 0.9))
+            content_bottom = detect_message_bottom_ratio(
+                image, (left, top, width, height), self._layout.content_bottom
+            )
+            if content_bottom <= content_top + 0.12:
+                content_bottom = self._layout.content_bottom
+            self._layout = ChatLayout(
+                content_left=content_left,
+                content_top=content_top,
+                content_right=self._layout.content_right,
+                content_bottom=content_bottom,
+                header_left=max(0.01, rx0 - 0.012),
+                header_top=max(0.0, ry0 - 0.012),
+                header_right=self._layout.header_right,
+                header_bottom=min(0.25, ry1 + 0.012),
+                source="screenshot",
+            )
+            self._layout_checked = True
+            return True
+        except Exception:
+            return False
+
     def _wait_for_header(self, name: str, timeout: float = 5.0) -> bool:
         deadline = time.monotonic() + timeout
         while True:
@@ -831,6 +1007,7 @@ class WeChatScreen:
             image = self._screen()
             self._last_header_image = image
             if self._header_matches(image, name):
+                self._calibrate_layout_from_header(image, name)
                 return True
             if time.monotonic() >= deadline:
                 return False
@@ -962,13 +1139,23 @@ class WeChatScreen:
                 "visual_title_mismatch",
             )
         enhanced = getattr(self, "enhanced_read", False)
+        lay = self._layout
+        box = self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom)
         lines = self._ocr_region(
             ImageOps.autocontrast(ImageOps.grayscale(image)) if enhanced else image,
-            self._box(CONTENT_LEFT, CONTENT_TOP, CONTENT_RIGHT, CONTENT_BOTTOM),
+            box,
             scale=1.25 if enhanced else 1.0,
         )
         from .visual import screen_lines
-        return screen_lines(lines)
+        texts = screen_lines(lines)
+        if texts or enhanced:
+            return texts
+        # Poor contrast / dark theme / odd fonts can make the first OCR pass
+        # return no text even though the page is fine. Retry once enhanced.
+        retry = self._ocr_region(
+            ImageOps.autocontrast(ImageOps.grayscale(image)), box, scale=1.25
+        )
+        return screen_lines(retry)
 
     def dump_page_debug(self) -> list[str]:
         """Save the last two full screenshots after a page-gap for diagnosis."""
