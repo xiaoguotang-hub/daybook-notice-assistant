@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.0.2（2026-12-29）** · 公开脱敏快照
+**当前版本：1.0.3（2026-12-29）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -19,6 +19,8 @@ DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群�
 > **1.0.1 可用性修复（2026-12-28）**：设置拆成「可修改设置 / 运行状态」；模型 API 置顶，新增 OpenAI 兼容供应商预设和自定义 `base_url`，可填 Key → 获取模型 → 选择并保存（只存本地 `.env`，不回显）。新增网页导入用户档案。顶栏新增“添加微信群”，读取时有全页进度条与停止按钮；任务视图按“时间范围 / 快捷视图”分组，并加“当前位置”条；四主题日历整格点击只选日期、右上“展开”才看详情。修了月刊周末选中看不清、轨道日历外圈越转越偏、地点栏空白误开下拉、无待办时概览红点、禁用按钮转圈光标、窄屏顶栏溢出。详见 [1.0.1 发布说明](RELEASE_NOTES_1.0.1.md)。
 
 > **1.0.2（2026-12-29）**：课表新增 **AI 智能识别原始文件**（PDF/TXT/CSV/XLSX/DOCX/ICS → 标准周课表，保留 `week_list`，后半学期只排对应周）；步行路网可**删除此方向 / 删除该地点全部路线 / 清空全部路线**；修正 `--no-worker` 调试启动的“立即同步”误报并加正确 `Start-Daybook.cmd`；`.env` 的 `NOTICE_ASSISTANT_PORT` 生效；新增可双击的 Windows **onedir exe**（`Daybook.exe` + `_internal`）。详见 [1.0.2 发布说明](RELEASE_NOTES_1.0.2.md)。
+
+> **1.0.3（2026-12-29）**：`Daybook.exe` 双击改为**独立桌面窗口**（内置 Edge WebView2 / pywebview），不再打开系统浏览器；有自己的标题栏、图标和任务栏身份，无地址栏/标签页/控制台。标题栏用 DWM 跟随四套主题实时换色（莱茵/轨道/月刊/蓝图），窗口按屏幕自适应。后台仍由登录计划任务 `Daybook.exe daemon` 提供同步；关闭窗口只关界面，重新双击打开（已开则聚焦单实例）。新增 WebView2 持久存储 `data/webview`。**安装路径需为英文**（中文路径会弹提示）。`Daybook.exe open` 保留浏览器备用入口。
 
 ## 主要功能
 
@@ -112,7 +114,18 @@ Copy-Item config\profile.example.json config\profile.json
 - Key 只保存在本机 `.env`；页面、`/api/state`、诊断不回显。旧的手动 `.env` 配置方式仍有效。
 - **设置 → 可修改设置 → 用户档案 → 导入用户档案 JSON**：至少要有非空 `name`，`groups` 必须为对象。成功后原子写入 `config/profile.json`，旧档备份为 `config/profile.json.bak`，页面档案名立即更新。仍可手动使用 `config/profile.example.json`。
 
+## 1.0.3：独立桌面窗口（WebView2，非浏览器）
+
+- **双击 `Daybook.exe` = 独立应用窗口**：pywebview + Windows 内置 Edge WebView2，自带标题栏（应用图标 + 「DAYBOOK 通知助手」）和最小化/最大化/关闭；没有浏览器地址栏、标签页、收藏夹，也没有控制台黑窗。系统默认浏览器不会被调用。
+- **后台服务不变**：登录计划任务 `NoticeAssistant` 仍运行 `DAYBOOK\Daybook.exe daemon`。窗口附着到已运行的服务；服务没运行时会在后台启动 `Daybook.exe daemon`。**关闭窗口只关界面，后台同步继续**；再次双击重新打开；窗口已开时只激活原窗口（单实例窗口）。
+- **标题栏美化 + 四主题联动**：原 Windows 深色模式黑色标题栏已去掉——启动时通过 DWM 设置为与页面一致的颜色，并由 `notice_app/web/desktop-shell.js` 监听 `notice-theme`、读取 `--masthead-bg` / `--masthead-ink` / `--line`，调用 pywebview JS API 实时重设标题栏底色/文字/边框。莱茵（浅灰奶油）、轨道（深墨绿）、月刊（纸色）、蓝图（品牌蓝）各有配色；另有应用图标（多尺寸 .ico）、Windows AppUserModelID（独立任务栏身份）与按屏幕自适应初始尺寸（1320×880 上限，最小 960×620）。
+- **独立存储**：WebView2 持久存储位于 `data/webview`（`private_mode=False`），保存主题、动效、月历密度、方案核对记录与时间沙盘草稿；它与系统浏览器 localStorage 不互通、不自动迁移。
+- **边界**：原生窗口的 pythonnet/WebView2 组件在**含中文的安装路径**无法加载；已加检测并在中文路径下弹窗提示把整个目录移到英文路径（如 `C:\DAYBOOK`），不会静默崩溃。`Daybook.exe open` 仍可用浏览器备用界面。
+- **构建**：`pywebview==6.2.1` 加入运行依赖；`scripts/build_exe.ps1` 改为 PyInstaller `--windowed` + `--icon notice_app/web/assets/daybook.ico`，仍 onedir（`Daybook.exe` + `_internal`）。`Daybook.exe daemon` 继续可用作无控制台后台服务与计划任务。
+
 ## 1.0.2：课表 AI、路线删除、no-worker 与 Windows exe
+
+> 注：1.0.3 起 `Daybook.exe` 双击改为独立 WebView2 桌面窗口，不再打开浏览器；本节保留 1.0.2 发布历史。
 
 ### 课表 AI 原始文件识别
 
@@ -239,7 +252,7 @@ Copy-Item config\profile.example.json config\profile.json
 
 公开快照当前已通过：
 
-- Python：**513 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试）。
+- Python：**521 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试）。
 - 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
 - 主题构建检查：`python scripts\build_themes.py --check` → 0。
 - 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
@@ -306,3 +319,4 @@ daybook-notice-assistant/
 - **1.0.0** — 2026-12-28：四页导航、四主题概览/日历、动态插画、四主题概览重设计、时间沙盘与发布演示片。详见 [RELEASE_NOTES_1.0.0.md](RELEASE_NOTES_1.0.0.md)。
 - **1.0.1** — 2026-12-28：设置分区与模型 API 供应商/获取模型、用户档案导入、微信入口与全局进度条、OCR 自适应与短群名容错、任务视图分组、当前位置条、四主题日历整格选日/右上展开、月刊周末对比度、轨道外盘中心、地点栏误触、红点与禁用光标等可用性修复。详见 [RELEASE_NOTES_1.0.1.md](RELEASE_NOTES_1.0.1.md)。
 - **1.0.2** — 2026-12-29：课表 AI 原始文件识别与精确周次（后半学期）、路线删除、`--no-worker` 明确诊断与正确启动脚本、`.env` 端口生效与 Windows onedir exe。详见 [RELEASE_NOTES_1.0.2.md](RELEASE_NOTES_1.0.2.md)。
+- **1.0.3** — 2026-12-29：独立 WebView2 原生桌面窗口（非浏览器）、四主题联动标题栏、自适应窗口/图标/任务栏身份、WebView2 持久存储。详见 [RELEASE_NOTES_1.0.3.md](RELEASE_NOTES_1.0.3.md)。

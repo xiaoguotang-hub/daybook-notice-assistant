@@ -14,10 +14,11 @@ $build = Join-Path $root ".runtime\exe-build"
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 $web = Join-Path $root "notice_app\web"
 $fixtures = Join-Path $root "notice_app\planner\fixtures"
-& $python -m PyInstaller --noconfirm --clean --onedir --console --name Daybook `
+& $python -m PyInstaller --noconfirm --clean --onedir --windowed --name Daybook `
     --distpath (Join-Path $build "onedir") `
     --workpath (Join-Path $build "work-dir") `
     --specpath (Join-Path $build "spec-dir") `
+    --icon "$root\notice_app\web\assets\daybook.ico" `
     --add-data "$web;notice_app/web" `
     --add-data "$fixtures;notice_app/planner/fixtures" `
     (Join-Path $root "scripts\daybook_exe.py")

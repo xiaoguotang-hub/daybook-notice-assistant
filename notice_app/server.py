@@ -559,6 +559,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_static("theme.css", "text/css; charset=utf-8")
         if path == "/assets/theme.js":
             return self._serve_static("theme.js", "text/javascript; charset=utf-8")
+        if path == "/assets/desktop-shell.js":
+            return self._serve_static("desktop-shell.js", "text/javascript; charset=utf-8")
         if path == "/assets/planner.css":
             return self._serve_static("planner.css", "text/css; charset=utf-8")
         if path == "/assets/planner-tools.js":
@@ -744,6 +746,7 @@ class Handler(BaseHTTPRequestHandler):
         allowed = {
             "index.html", "app.css", "app.js", "theme.css", "theme.js", "ops.css",
             "planner.css", "planner.js", "planner-actions.js", "planner-tools.js",
+            "desktop-shell.js",
         }
         if name not in allowed:
             return self._json({"ok": False, "error": "not found"}, status=404)
