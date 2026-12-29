@@ -116,6 +116,46 @@ class TestWechatLayoutAdaptive(unittest.TestCase):
         self.assertEqual([str(x) for x in result], ["一条消息"])
         self.assertEqual(calls, [1.0, 1.25])
 
+    def test_wait_group_result_merges_heading_and_candidate_across_passes(self):
+        screen = wechat_screen.WeChatScreen()
+        screen._client_geometry = lambda: (0, 0, 1000, 800)
+        screen._screen = lambda: Image.new("RGB", (1000, 800), (30, 30, 30))
+        screen._check_foreground = lambda: None
+        screen._search_lines = lambda image: [OcrLine("群聊", 10, 20, 40, 40)]
+        screen._search_lines_enhanced = lambda image: [OcrLine("示例通知群", 100, 60, 180, 80)]
+        screen._ocr_region = lambda image, box, scale=1.0: []
+        result = screen._wait_for_group_result("示例通知群", timeout=0.0)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.text, "示例通知群")
+
+    def test_wait_group_result_combines_sharp_heading_with_other_candidate(self):
+        screen = wechat_screen.WeChatScreen()
+        screen._client_geometry = lambda: (0, 0, 1000, 800)
+        screen._screen = lambda: Image.new("RGB", (1000, 800), (30, 30, 30))
+        screen._check_foreground = lambda: None
+        screen._search_lines = lambda image: []
+        screen._search_lines_enhanced = lambda image: [OcrLine("示例通知群", 100, 60, 180, 80)]
+        results = [[], [], [OcrLine("群聊", 10, 20, 40, 40)]]  # wide, wide_enhanced, wide_sharp
+        screen._ocr_region = lambda image, box, scale=1.0: results.pop(0) if results else []
+        result = screen._wait_for_group_result("示例通知群", timeout=0.0)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.text, "示例通知群")
+
+    def test_wait_group_result_uses_sharp_normal_search_box(self):
+        screen = wechat_screen.WeChatScreen()
+        screen._client_geometry = lambda: (0, 0, 1000, 800)
+        screen._screen = lambda: Image.new("RGB", (1000, 800), (30, 30, 30))
+        screen._check_foreground = lambda: None
+        screen._search_lines = lambda image: []
+        screen._search_lines_enhanced = lambda image: []
+        screen._ocr_region = lambda image, box, scale=1.0: [
+            OcrLine("群聊", 10, 20, 40, 40),
+            OcrLine("示例通知群", 100, 60, 180, 80),
+        ]
+        result = screen._wait_for_group_result("示例通知群", timeout=0.0)
+        self.assertIsNotNone(result)
+        self.assertEqual(result.text, "示例通知群")
+
 
 if __name__ == "__main__":
     unittest.main()

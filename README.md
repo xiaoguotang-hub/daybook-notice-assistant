@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.0.4（2026-12-29）** · 公开脱敏快照
+**当前版本：1.0.5（2026-12-29）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -23,6 +23,8 @@ DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群�
 > **1.0.3（2026-12-29）**：`Daybook.exe` 双击改为**独立桌面窗口**（内置 Edge WebView2 / pywebview），不再打开系统浏览器；有自己的标题栏、图标和任务栏身份，无地址栏/标签页/控制台。标题栏用 DWM 跟随四套主题实时换色（莱茵/轨道/月刊/蓝图），窗口按屏幕自适应。后台仍由登录计划任务 `Daybook.exe daemon` 提供同步；关闭窗口只关界面，重新双击打开（已开则聚焦单实例）。新增 WebView2 持久存储 `data/webview`。**安装路径需为英文**（中文路径会弹提示）。`Daybook.exe open` 保留浏览器备用入口。
 
 > **1.0.4（2026-12-29）**：微信视觉读取按**实际屏幕工作区与微信窗口**自适应：不再硬把微信窗口设成 2561×1529（小屏/高 DPI 会超出屏幕）；工作区适配后，用整窗截图 OCR 找群标题行、用全宽输入区水平边界校准消息区 content-left/top/bottom（失败回退旧比例）。窗口标题支持 微信 / WeChat / Weixin；正文 OCR 空结果自动用灰度+对比度增强重试。详见「1.0.4 微信视觉读取：窗口与分区自适应」。
+
+> **1.0.5（2026-12-29）**：修小屏浅色主题下已显示同名群聊结果却报「已识别群聊分区标题，但没有与群名相符的候选」：① 各 OCR pass 的合并结果现在也用于匹配（此前只做失败 hint）；② 新增**常规搜索区域**的锐化灰阶 pass（宽区域锐化保留）；③ 候选行前面被 OCR 多读 1–4 个噪声字（如 `是和示例聊吧`）时，只要完整群名包含在候选里也接受（后续群名+人数 header 仍是硬门）。
 
 ## 主要功能
 
@@ -115,6 +117,12 @@ Copy-Item config\profile.example.json config\profile.json
 - 填该供应商的 API Key 后点 **获取模型** → 从返回模型下拉选一个（也可手动填模型名）→ **保存并应用**。当前同步与手动录入立即使用新设置，不用重启。接口不提供 `/models` 或网络失败时会提示，仍可手填模型。
 - Key 只保存在本机 `.env`；页面、`/api/state`、诊断不回显。旧的手动 `.env` 配置方式仍有效。
 - **设置 → 可修改设置 → 用户档案 → 导入用户档案 JSON**：至少要有非空 `name`，`groups` 必须为对象。成功后原子写入 `config/profile.json`，旧档备份为 `config/profile.json.bak`，页面档案名立即更新。仍可手动使用 `config/profile.example.json`。
+
+## 1.0.5：微信搜索跨 OCR pass 合并匹配
+
+- 实机录屏现象：小屏 1.0.4 搜群聊后分区已显示同名群，却报“已识别群聊分区标题，但没有与群名相符的候选”。
+- 复现视频帧 OCR 发现不是“视角识别精度低/复杂字单个原因”：复杂字群名的绿色候选在彩色/灰度 pass 读不出，**常规搜索 box 的锐化灰阶**能读对（宽区域在 1918 屏上只放大 1.74x 不够）；常用字群名的候选则被 OCR 多读出 2 个前缀噪声字（如 `是和示例聊吧`、`过是示例聊吧`），旧 matcher 只认整行相等/前缀而拒掉。
+- 修：新增常规搜索区域的 sharp pass；6 个 pass 的 OCR 行合并后再调用 `group_result_from_ocr`；`_result_name_matches` 允许“完整群名包含在候选里且额外噪声≤4字”（≥4字群名）。坐标均为原屏幕坐标可直接点击，header 群名+人数仍是硬门；旧的单 pass 成功路径优先，4 条新回归测试。
 
 ## 1.0.4：微信视觉读取窗口与分区自适应
 
@@ -263,7 +271,7 @@ Copy-Item config\profile.example.json config\profile.json
 
 公开快照当前已通过：
 
-- Python：**530 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试）。
+- Python：**534 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试；1.0.5 新增 4 条微信搜索 OCR 容错测试）。
 - 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
 - 主题构建检查：`python scripts\build_themes.py --check` → 0。
 - 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
@@ -332,3 +340,4 @@ daybook-notice-assistant/
 - **1.0.2** — 2026-12-29：课表 AI 原始文件识别与精确周次（后半学期）、路线删除、`--no-worker` 明确诊断与正确启动脚本、`.env` 端口生效与 Windows onedir exe。详见 [RELEASE_NOTES_1.0.2.md](RELEASE_NOTES_1.0.2.md)。
 - **1.0.3** — 2026-12-29：独立 WebView2 原生桌面窗口（非浏览器）、四主题联动标题栏、自适应窗口/图标/任务栏身份、WebView2 持久存储。详见 [RELEASE_NOTES_1.0.3.md](RELEASE_NOTES_1.0.3.md)。
 - **1.0.4** — 2026-12-29：微信视觉读取的显示器工作区自适应、整窗 OCR 标题/输入区边界校准、WeChat/Weixin 标题识别与正文 OCR 自动增强。详见 [RELEASE_NOTES_1.0.4.md](RELEASE_NOTES_1.0.4.md)。
+- **1.0.5** — 2026-12-29：小屏高亮搜索结果的跨 OCR pass 合并匹配（normal/灰度/宽区域/锐化），修复“已识别群聊分区标题但无相符候选”。详见 [RELEASE_NOTES_1.0.5.md](RELEASE_NOTES_1.0.5.md)。

@@ -28,7 +28,7 @@ import win32api
 import win32con
 import win32gui
 import win32process
-from PIL import Image, ImageGrab, ImageOps
+from PIL import Image, ImageFilter, ImageGrab, ImageOps
 
 from .visual import Interrupted, VisualError, group_key, normalize, valid_title
 
@@ -265,6 +265,13 @@ def _result_name_matches(text: str, name: str) -> bool:
     if not candidate:
         return False
     if candidate == target:
+        return True
+    # Highlighted search rows on small screens sometimes pick up one or two
+    # leading characters from the icon/search highlight (e.g. OCR reads
+    # 「是 和 示 例 聊 吧」 or 「过 是 示 例 聊 吧」 for group 「示例聊吧」).
+    # Accept the complete name inside a short noisy row; the following
+    # header name+member-count check remains the hard guard.
+    if len(target) >= 4 and target in candidate and len(candidate) <= len(target) + 4:
         return True
     if len(candidate) >= 6 and target.startswith(candidate):
         return True
@@ -1047,6 +1054,16 @@ class WeChatScreen:
         result = group_result_from_ocr(enhanced, name)
         if result is not None:
             return result
+        # The highlighted result row may be skipped by both the color and the
+        # plain grayscale pass. Sharpening the normal search crop made Windows
+        # OCR read the candidate row on a 1918×1078 screen (wide box is only
+        # scaled to ~1.7x there and loses the text).
+        sharp = ImageOps.autocontrast(ImageOps.grayscale(image)).filter(ImageFilter.SHARPEN)
+        search_box = self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM)
+        sharp_lines = self._ocr_region(sharp, search_box, scale=self._ocr_scale_for_box(search_box))
+        result = group_result_from_ocr(sharp_lines, name)
+        if result is not None:
+            return result
         # The calibrated search crop misses some layouts (a wider or lower
         # result block, changed DPI, etc.). Retry the same frame with a larger
         # region before giving up; the group-section + group-name + header
@@ -1061,11 +1078,24 @@ class WeChatScreen:
         wide_gray = ImageOps.autocontrast(ImageOps.grayscale(image))
         wide_enhanced = self._ocr_region(wide_gray, wide_box, scale=self._ocr_scale_for_box(wide_box))
         result = group_result_from_ocr(wide_enhanced, name)
-        if result is None:
-            combined = lines + enhanced + wide + wide_enhanced
-            self._last_search_hint = group_search_hint(combined, name)
-            self._last_search_lines = list(dict.fromkeys(line.text for line in combined))
-        return result
+        if result is not None:
+            return result
+        # One pass may read the 「群聊」 heading while another reads the highlighted
+        # candidate name (or one reads only the heading). Merging the OCR boxes
+        # from all passes must be tried for matching too, not just for the hint;
+        # otherwise a perfectly visible result reports “no matching candidate”.
+        wide_sharp = self._ocr_region(sharp, wide_box, scale=self._ocr_scale_for_box(wide_box))
+        result = group_result_from_ocr(wide_sharp, name)
+        if result is not None:
+            return result
+        self._check_foreground()
+        combined = lines + enhanced + sharp_lines + wide + wide_enhanced + wide_sharp
+        result = group_result_from_ocr(combined, name)
+        if result is not None:
+            return result
+        self._last_search_hint = group_search_hint(combined, name)
+        self._last_search_lines = list(dict.fromkeys(line.text for line in combined))
+        return None
 
     # ── page interface used by visual.read_group ──────────────────────────
 

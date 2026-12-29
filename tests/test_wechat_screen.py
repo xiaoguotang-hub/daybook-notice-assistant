@@ -151,6 +151,17 @@ class TestWechatScreenOcr(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result.top, 222)
 
+    def test_highlighted_row_with_leading_ocr_noise_is_accepted(self):
+        # Small-screen green search highlights can make OCR prepend one or two
+        # characters from the icon/highlight; the full group name is still read.
+        for candidate in ("是 和 示 例 聊 吧", "过 是 示 例 聊 吧"):
+            lines = [line("群 聊", 152), line(candidate, 222), line("聊 天 记 录", 295)]
+            result = group_result_from_ocr(lines, "示例聊吧")
+            self.assertIsNotNone(result, candidate)
+            self.assertEqual(result.top, 222)
+        noisy = [line("群 聊", 152), line("这 并 不 是 示 例 聊 吧 啊 啊 啊", 222), line("聊 天 记 录", 295)]
+        self.assertIsNone(group_result_from_ocr(noisy, "示例聊吧"))
+
     def test_input_struct_matches_windows_x64_layout(self):
         self.assertEqual(ctypes.sizeof(wechat_screen._Input), 40)
         self.assertEqual(list(wechat_screen._unicode_units("积a")), [ord("积"), ord("a")])
