@@ -31,6 +31,7 @@
 
 - `daybook-1.0.2-win-x64.zip` 解压后包含 **`Daybook.exe` + `_internal\`**（务必保持同目录）以及 `.env.example`、`profile.example.json`、README、发布说明、第一次使用。
 - 双击 `Daybook.exe`：无参数默认运行**完整 daemon（含 worker）**，打印地址并约 2.5 秒后自动打开 `http://127.0.0.1:8765/`。控制台窗口是本机服务，关闭=停止服务。数据/日志在 exe 同目录 `data/`、`logs/`；`.env`、`config/` 也放旁边，升级保留。
+- 若已有实例在运行，再双击会先查 `/api/health` 确认是本服务，只打开本地页面并退出，不抢端口/数据库锁；计划任务可用 `daemon` 参数静默启动。
 - 已做 frozen 适配：`PROJECT_ROOT`=exe 目录、资源用 `_MEIPASS`；首次可使用网页「设置 → 模型 API」写 `.env`，不必手工复制。`scripts/build_exe.ps1` + `requirements-build.txt`（PyInstaller 6.22.3）可复现。
 - 采用 **onedir**：onefile 的 bootloader 在含中文的 exe 路径（例如中文目录）会报 `Could not create temporary directory!`，复制到纯 ASCII 路径才正常；onedir 无需解包临时目录，中英文路径都能启动。
 - **边界**：未做代码签名，SmartScreen 可能提示未知发布者。exe 内含网页、手动录入、课表 AI、微信视觉 OCR 等；QQ 只读导入仍需 Python 版 + chatlog-keeper（或 `CHATLOG_KEEPER_BIN` 指向外部导出器），exe 不捆绑源码版导出器。
@@ -40,7 +41,7 @@
 - 公开快照：**513 tests / 100.225s OK（skipped=1）**；原项目 516 tests / 98.600s OK（新增 `tests/test_timetable_ai.py` 5 条 + test_server 的 worker 三态/health 1 条；更新 planner 静态白名单允许只读 `/api/planner/timetable/ai`）。
 - Planner JS 18/18、`scripts/build_themes.py --check` → 0（1.0.1 主题 E2E 已过）。
 - Playwright 102：**16/16**——拦截 AI 上传预览：`10–16周` 保留、term_start 自动填、加入后 local draft 有两条规则；路线删除此方向/清空全部/删除地点全部路线均从 local draft 移除。
-- 冻结 exe：onedir 在含中文路径的隔离目录无参数启动，读取无 BOM `.env` 端口 8771；`/api/health` version=1.0.2、worker_running=true、phase=waiting_for_sources；首页 200、`planner.js` 含 AI 课表/路线删除、AI 空请求返回 400。最终 zip **46,192,440 B**，SHA256 `97503C8DC935B7DB785AF3244CC2638A26B8B2BBDA6BF61129C99C8CEAF46C42`。
+- 冻结 exe：onedir 在含中文路径的隔离目录无参数启动，读取无 BOM `.env` 端口 8771；`/api/health` version=1.0.2、worker_running=true、phase=waiting_for_sources；首页 200、`planner.js` 含 AI 课表/路线删除、AI 空请求返回 400。已运行服务时再次双击 exe 只打开页面并退出。zip 的 SHA256 见与 zip 同目录的 `.sha256` 侧车文件。
 
 ## 已知边界
 

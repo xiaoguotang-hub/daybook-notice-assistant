@@ -135,6 +135,7 @@ Copy-Item config\profile.example.json config\profile.json
 ### Windows 可执行文件（onedir）
 
 - 公开发布包 `daybook-1.0.2-win-x64.zip`：解压后 `Daybook.exe` 与 `_internal\` 必须放同一目录（不要只搬 exe）。双击 `Daybook.exe` 无参数默认运行完整 daemon（含 worker），打印地址，约 2.5 秒后自动打开 `http://127.0.0.1:8765/`。黑色控制台是本机服务窗口，关闭=停止服务。
+- 如果计划任务/已有进程已在运行，再双击 `Daybook.exe` 会先查 `/api/health` 确认是本服务，直接打开本地页面并退出，不再抢端口或数据库锁。计划任务可用 `Daybook.exe daemon` 参数静默启动，不自动打开浏览器。
 - 数据在 exe 同目录 `data/`，`.env`/`config/` 也放旁边；升级时保留它们。首次可只开网页，在「设置 → 模型 API」填 Key→获取模型→保存，不必手改 `.env`。
 - 未做代码签名，SmartScreen 可能提示未知发布者。exe 内包含网页、手动录入、课表 AI、微信视觉 OCR 等；**QQ 只读导入**需要 Python 版 + chatlog-keeper（或 `CHATLOG_KEEPER_BIN` 指向外部导出器），该 exe 不捆绑源码导出器。
 - 复现：`pip install -r requirements-build.txt`（PyInstaller 6.22.3）后运行 `powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1`，入口 `scripts/daybook_exe.py`，输出 `dist\daybook-<version>-win-x64\`。用 **onedir** 而非 onefile：onefile bootloader 在含中文的 exe 路径会报 `Could not create temporary directory!`，onedir 已验证中英文路径都能启动。
