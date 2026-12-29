@@ -68,12 +68,12 @@
   "use strict";
   if (!document.addEventListener || !window.matchMedia || !window.IntersectionObserver || !window.ResizeObserver) return;
   const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const key = "notice-assistant.motion", cycleKey = "notice-assistant.folio-daylight";
+  const key = "notice-assistant.motion";
   const modes = ["full", "light", "static"];
   function read(name) { try { return localStorage.getItem(name); } catch { return null; } }
   function save(name, value) { try { localStorage.setItem(name, value); } catch {} }
   const normalize = mode => modes.includes(mode) ? mode : "full";
-  let preference = normalize(read(key)), daylight = read(cycleKey) === "1";
+  let preference = normalize(read(key));
   const mode = () => media.matches ? "static" : preference;
   const scenes = new Map(), phases = new Map();
   let active, frame, last, due, hourTimer, transition;
@@ -81,7 +81,7 @@
   function updateSky() {
     clearTimeout(hourTimer);
     delete html.dataset.daylight;
-    if (!daylight || document.hidden || !active?.art.matches(".fh-print,.fo-print")) return;
+    if (document.hidden || !active?.art.matches(".fh-print,.fo-print")) return;
     const now = new Date(), hour = now.getHours();
     html.dataset.daylight = hour < 5 || hour >= 19 ? "night" : hour < 8 ? "dawn" : hour < 16 ? "day" : "sunset";
     hourTimer = setTimeout(updateSky, (60 - now.getMinutes()) * 60000 - now.getSeconds() * 1000);
@@ -255,7 +255,7 @@
     }
   }
   function settings() {
-    return {preference, reduced:media.matches, mode:mode(), daylight};
+    return {preference, reduced:media.matches, mode:mode()};
   }
   function changed() {
     cancelTransition();
@@ -266,13 +266,12 @@
   window.NoticeMotion = Object.freeze({
     register(selector,create) { scenes.set(selector,create); },
     beforePage, settings,
-    choose(value) { preference=normalize(value); save(key,preference); changed(); },
-    cycle(value) { daylight=Boolean(value); save(cycleKey,daylight?"1":"0"); changed(); }
+    choose(value) { preference=normalize(value); save(key,preference); changed(); }
   });
   media.addEventListener("change",changed);
   window.addEventListener("storage",event=>{
-    if (event.key !== key && event.key !== cycleKey) return;
-    preference=normalize(read(key)); daylight=read(cycleKey)==="1"; changed();
+    if (event.key !== key) return;
+    preference=normalize(read(key)); changed();
   });
   document.addEventListener("visibilitychange",()=>{ playback(); updateSky(); });
   document.addEventListener("DOMContentLoaded",()=>{

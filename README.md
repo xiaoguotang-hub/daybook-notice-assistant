@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.0.6（2026-12-29）** · 公开脱敏快照
+**当前版本：1.0.7（2026-12-29）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -119,6 +119,14 @@ Copy-Item config\profile.example.json config\profile.json
 - 填该供应商的 API Key 后点 **获取模型** → 从返回模型下拉选一个（也可手动填模型名）→ **保存并应用**。当前同步与手动录入立即使用新设置，不用重启。接口不提供 `/models` 或网络失败时会提示，仍可手填模型。
 - Key 只保存在本机 `.env`；页面、`/api/state`、诊断不回显。旧的手动 `.env` 配置方式仍有效。
 - **设置 → 可修改设置 → 用户档案 → 导入用户档案 JSON**：至少要有非空 `name`，`groups` 必须为对象。成功后原子写入 `config/profile.json`，旧档备份为 `config/profile.json.bak`，页面档案名立即更新。仍可手动使用 `config/profile.example.json`。
+
+> **1.0.7（2026-12-29）**：动态视觉设置去掉「月刊插画随本地时间切换晨昏与昼夜」复选框——昼夜交替只有月刊有，现改为**固定自动开启**；旧存储 `notice-assistant.folio-daylight=0` 被忽略。其它三主题不设置昼夜 data 属性；动态视觉三档（完整/轻量/静态）保留。
+
+## 1.0.7：动态视觉自动昼夜（移除复选框）
+
+- `themes/motion.js` 不再读取/写入 `notice-assistant.folio-daylight`，移除 `cycle()` API；`updateSky()` 对月刊插画始终按本地时间计算 `dawn/day/sunset/night`（仍受 `document.hidden` 与 `prefers-reduced-motion` 等原逻辑约束）。
+- `app.js` 移除 `#folio-daylight` checkbox 与标签；设置只保留动态视觉三档与当前模式说明。`themes/motion.css` 清理 `.motion-daylight` 控件样式；新增1条静态回归测试。
+- Playwright：预置旧 `folio-daylight=0` → reload；rhine/orbit/blue 无 `data-daylight`，folio 为 `day`；设置 checkbox=0、动态按钮=3、旧文案不存在。
 
 ## 1.0.6：极端窗口 20 轮压测修复
 
@@ -279,7 +287,7 @@ Copy-Item config\profile.example.json config\profile.json
 
 公开快照当前已通过：
 
-- Python：**537 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试；1.0.5 新增 4 条微信搜索 OCR 容错测试；1.0.6 新增 3 条窗口/header/滚动与 checkpoint 回归测试）。
+- Python：**538 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试；1.0.5 新增 4 条微信搜索 OCR 容错测试；1.0.6 新增 3 条窗口/header/滚动与 checkpoint 回归测试；1.0.7 新增 1 条“动态视觉无切换复选框”回归测试）。
 - 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
 - 主题构建检查：`python scripts\build_themes.py --check` → 0。
 - 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
@@ -349,4 +357,5 @@ daybook-notice-assistant/
 - **1.0.3** — 2026-12-29：独立 WebView2 原生桌面窗口（非浏览器）、四主题联动标题栏、自适应窗口/图标/任务栏身份、WebView2 持久存储。详见 [RELEASE_NOTES_1.0.3.md](RELEASE_NOTES_1.0.3.md)。
 - **1.0.4** — 2026-12-29：微信视觉读取的显示器工作区自适应、整窗 OCR 标题/输入区边界校准、WeChat/Weixin 标题识别与正文 OCR 自动增强。详见 [RELEASE_NOTES_1.0.4.md](RELEASE_NOTES_1.0.4.md)。
 - **1.0.5** — 2026-12-29：小屏高亮搜索结果的跨 OCR pass 合并匹配（normal/灰度/宽区域/锐化），修复“已识别群聊分区标题但无相符候选”。详见 [RELEASE_NOTES_1.0.5.md](RELEASE_NOTES_1.0.5.md)。
-- **1.0.6** — 2026-12-29：20 轮极端窗口压测；Exclude WeChatAppEx 内置浏览器、header 兜底、人数括号OCR容错、checkpoint layout guard、可见行数滚动步长。详见 [RELEASE_NOTES_1.0.6.md](RELEASE_NOTES_1.0.6.md)。
+- **1.0.6** — 2026-12-29：20 轮极端窗口压测；排除 WeChatAppEx 内置浏览器、header 兜底、人数括号OCR容错、checkpoint layout guard、可见行数滚动步长。详见 [RELEASE_NOTES_1.0.6.md](RELEASE_NOTES_1.0.6.md)。
+- **1.0.7** — 2026-12-29：动态视觉去掉月刊昼夜切换复选框，改为固定自动开启；移除旧 daylight localStorage 开关。详见 [RELEASE_NOTES_1.0.7.md](RELEASE_NOTES_1.0.7.md)。

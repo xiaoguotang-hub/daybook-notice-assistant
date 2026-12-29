@@ -3021,8 +3021,6 @@
     const description=root.querySelector(".motion-description");
     if(description) description.textContent=motion.reduced?"系统已开启减少动态效果，当前使用静态画面。":
       ({full:"连续播放主视觉和页面转场。",light:"降低帧率，保留主要动作，简化转场。",static:"保留原画，关闭循环动效和主视觉转场。"})[motion.mode];
-    const cycle=root.querySelector("#folio-daylight");
-    if(cycle) cycle.checked=motion.daylight;
   }
   window.addEventListener("notice-motion",updateMotionOptions);
   function motionOptions(){
@@ -3034,13 +3032,10 @@
       button.onclick=()=>api.choose(id);
       choices.append(button);
     }
-    const cycle=el("input",{id:"folio-daylight",type:"checkbox"});
-    cycle.onchange=()=>api.cycle(cycle.checked);
     queueMicrotask(updateMotionOptions);
     return el("div",{class:"motion-settings"},
       el("div",{class:"motion-line"},el("strong",{},"动态视觉"),choices),
-      el("p",{class:"motion-description","aria-live":"polite"}),
-      el("label",{class:"motion-daylight"},cycle,"月刊插画随本地时间切换晨昏与昼夜"));
+      el("p",{class:"motion-description","aria-live":"polite"}));
   }
 
   function themeSection() {

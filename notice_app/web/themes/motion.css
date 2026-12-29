@@ -1,14 +1,12 @@
 /* Motion preferences are independent of the selected layout. */
 .motion-settings {margin-top:1.2rem;padding-top:1rem;border-top:1px solid var(--line);color:var(--ink)}
-.motion-line,.motion-daylight,.motion-options {display:flex;align-items:center}
+.motion-line,.motion-options {display:flex;align-items:center}
 .motion-line {justify-content:space-between;gap:.6em;flex-wrap:wrap}
 .motion-settings .motion-options button {background:var(--paper);color:var(--ink);border:1px solid var(--line-strong);border-radius:0;box-shadow:none;min-height:36px;padding:.42em 1em;font-size:.91em}
 .motion-settings .motion-options button+button {margin-left:-1px}
 .motion-settings .motion-options button[aria-pressed=true] {background:var(--ink);border-color:var(--ink);color:var(--paper)}
 .motion-settings .motion-options button:focus-visible {outline:2px solid var(--accent-strong);outline-offset:2px;z-index:1}
-.motion-description {color:var(--muted);font-size:.88em;margin:.55em 0 1em}
-.motion-settings .motion-daylight {gap:.6em;cursor:pointer;font-size:.94em}
-.motion-daylight input[type=checkbox] {margin:0;accent-color:var(--teal);width:1.1em;height:1.1em;min-height:0}
+.motion-description {color:var(--muted);font-size:.88em;margin:.55em 0 0}
 .motion-out {position:fixed!important;pointer-events:none!important;z-index:3;overflow:hidden;fill:none;stroke:none}
 .motion-out.motion-card {background:#0d1412;color:#f7f6f2;display:grid;place-items:center;line-height:1;font:bold 1em Arial}
 .motion-out.motion-card b {font-size:min(5.2vw,9vh)}

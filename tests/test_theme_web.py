@@ -43,6 +43,13 @@ class ThemeWebStatic(unittest.TestCase):
         self.assertIsNotNone(match, theme_id)
         return match.group(1)
 
+    def test_folio_daylight_is_automatic_without_a_setting_toggle(self):
+        combined = self.app_js + "\n" + self.theme_js + "\n" + self.theme_css
+        for token in ("folio-daylight", "motion-daylight", "NoticeMotion.cycle", "motion.daylight"):
+            self.assertNotIn(token, combined)
+        self.assertNotIn("月刊插画随本地时间切换晨昏与昼夜", self.app_js)
+        self.assertIn('if (document.hidden || !active?.art.matches(".fh-print,.fo-print")) return;', self.theme_js)
+
     def test_theme_script_defines_only_the_four_layouts(self):
         for theme_id in THEME_IDS:
             self.assertIn(f'id: "{theme_id}"', self.theme_js)
