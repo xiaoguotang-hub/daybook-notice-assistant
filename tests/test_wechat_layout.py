@@ -12,10 +12,18 @@ from notice_app.wechat_screen import (
     _header_anchor_box,
     detect_message_bottom_ratio,
     fit_client_to_work_area,
+    wheel_notches_for_visible_lines,
 )
 
 
 class TestWechatLayoutAdaptive(unittest.TestCase):
+    def test_wheel_step_scales_with_visible_line_count(self):
+        self.assertEqual(wheel_notches_for_visible_lines(11), 3)
+        self.assertEqual(wheel_notches_for_visible_lines(8), 2)
+        self.assertEqual(wheel_notches_for_visible_lines(25), 7)
+        self.assertEqual(wheel_notches_for_visible_lines(100), 16)
+        self.assertEqual(wheel_notches_for_visible_lines(0), 16)
+
     def test_window_geometry_shrinks_to_small_screen_work_area(self):
         x, y, width, height = fit_client_to_work_area(
             2561, 1529, 2583, 1540, (0, 0, 1920, 1040)
@@ -38,12 +46,15 @@ class TestWechatLayoutAdaptive(unittest.TestCase):
 
     def test_find_main_window_accepts_localized_wechat_titles(self):
         class FakeWin:
-            titles = {1: "微信", 2: "WeChat", 3: "ChatGPT", 4: "Weixin"}
-            rects = {1: (0, 0, 600, 500), 2: (0, 0, 1800, 1100), 3: (0, 0, 3000, 2000), 4: (0, 0, 800, 600)}
+            titles = {1: "微信", 2: "WeChat", 3: "ChatGPT", 4: "Weixin", 5: "微信"}
+            rects = {1: (0, 0, 600, 500), 2: (0, 0, 1800, 1100), 3: (0, 0, 3000, 2000),
+                     4: (0, 0, 800, 600), 5: (0, 0, 3000, 2000)}
+            classes = {1: "Qt51514QWindowIcon", 2: "Qt51514QWindowIcon", 3: "Chrome_WidgetWin_1",
+                       4: "Qt51514QWindowIcon", 5: "Chrome_WidgetWin_0"}
 
             @staticmethod
             def EnumWindows(callback, extra):
-                for hwnd in (1, 2, 3, 4):
+                for hwnd in (1, 2, 3, 4, 5):
                     callback(hwnd, extra)
 
             @staticmethod
@@ -53,6 +64,10 @@ class TestWechatLayoutAdaptive(unittest.TestCase):
             @staticmethod
             def GetWindowRect(hwnd):
                 return FakeWin.rects[hwnd]
+
+            @staticmethod
+            def GetClassName(hwnd):
+                return FakeWin.classes[hwnd]
 
             @staticmethod
             def IsWindowVisible(hwnd):
@@ -155,6 +170,23 @@ class TestWechatLayoutAdaptive(unittest.TestCase):
         result = screen._wait_for_group_result("示例通知群", timeout=0.0)
         self.assertIsNotNone(result)
         self.assertEqual(result.text, "示例通知群")
+
+    def test_header_wide_fallback_covers_small_window_title_and_scales(self):
+        screen = wechat_screen.WeChatScreen()
+        screen._client_geometry = lambda: (0, 0, 1280, 720)
+        seen = {}
+
+        def fake_ocr(image, box, scale=1.0):
+            seen["box"] = box
+            seen["scale"] = scale
+            if box[1] <= 73 and box[3] >= 94:
+                return [OcrLine("示 例 通 知 群 （ 29 ）", 486, 73, 638, 94)]
+            return []
+
+        screen._ocr_region = fake_ocr
+        self.assertTrue(screen._header_ok_wide(Image.new("RGB", (1280, 720)), "示例通知群"))
+        self.assertGreater(seen["scale"], 1.0)
+        self.assertGreaterEqual(seen["box"][3], 94)
 
 
 if __name__ == "__main__":

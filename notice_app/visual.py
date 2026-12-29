@@ -57,8 +57,24 @@ def group_key(name: str) -> str:
 def valid_title(title: str, name: str) -> bool:
     """A verified group header is the exact whitelist name plus "(人数)"."""
 
-    match = re.fullmatch(r"(.+?)\((\d{1,5})\)", group_key(title))
-    return bool(match and match[1] == group_key(name))
+    text = group_key(title)
+    key = group_key(name)
+    match = re.fullmatch(r"(.+?)\((\d{1,5})\)", text)
+    if match and match[1] == key:
+        return True
+    # OCR can drop one bracket or misread a member-count digit. Real 1280×720
+    # header: 「示例…代表 (104)」 -> 「…代表 0 04 ）」. Accept a suffix
+    # that is only a bracket + 1–5 digits/confusable glyphs (and at least one
+    # real digit + one bracket); a different name prefix / trailing text
+    # still never matches.
+    if text.startswith(key):
+        suffix = text[len(key):]
+        loose = re.fullmatch(r"[（(]?([0-9OoIl|]{1,5})[）)]?", suffix)
+        return bool(
+            loose and any(ch.isdigit() for ch in loose.group(1))
+            and any(bracket in suffix for bracket in "()（）")
+        )
+    return False
 
 
 def group_row(name: str) -> tuple[str, str, str]:
@@ -176,7 +192,11 @@ def _same_ocr_line(a: str, b: str) -> bool:
 
 def layout_join(older, previous, accumulated, now=None):
     """Find a common cut using rows that moved together between two screenshots."""
-    if not older or not previous or not hasattr(older[0], "top"):
+    # A checkpoint restored from JSON has plain strings (ScreenText metadata
+    # such as .top/.left is not serialized). Without coordinates we cannot
+    # do a layout join; fall back to the normal text-overlap merge instead of
+    # crashing with AttributeError on retry after a page gap.
+    if not older or not previous or not hasattr(older[0], "top") or not hasattr(previous[0], "top"):
         return None
     left, right = [list(map(normalize, rows)) for rows in (older, previous)]
     pairs = []

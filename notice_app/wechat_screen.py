@@ -72,6 +72,20 @@ TARGET_CLIENT_SIZE = (2561, 1529)
 # (A 15-notch spaced attempt did not improve the first page transition in
 # the next live run, so keep the measured 20-notch step.)
 WHEEL_NOTCHES = 16
+
+
+def wheel_notches_for_visible_lines(visible_lines: int) -> int:
+    """Scale the wheel scroll to the number of OCR lines on the latest page.
+
+    A fixed 16 notches was tuned on 2561×1529. On 1280×720 probe (11 lines on
+    screen): step 5 → shared 0 lines, step 4 → 2, step 3 → 6. Keep roughly
+    one third of the visible lines as overlap; at least 2: it is the merge
+    minimum and avoids page gaps on small panes.
+    """
+
+    if visible_lines <= 0:
+        return WHEEL_NOTCHES
+    return max(2, min(WHEEL_NOTCHES, max(2, int(visible_lines * 0.3))))
 _ULONG_PTR = ctypes.c_size_t
 
 
@@ -225,6 +239,12 @@ def find_main_window() -> int:
             title = win32gui.GetWindowText(hwnd).strip().casefold()
             if title not in WINDOW_TITLES:
                 return
+            # WeChat's embedded AppEx browser / mini-program uses
+            # Chrome_WidgetWin_0 and is also titled 「微信」. On small screens
+            # (main window < appex), choosing it makes Ctrl+F open a web page
+            # instead of the chat search. The real chat window is Qt.
+            if win32gui.GetClassName(hwnd).startswith("Chrome_WidgetWin_"):
+                return
             left, top, right, bottom = win32gui.GetWindowRect(hwnd)
             if right - left >= 500 and bottom - top >= 400:
                 found.append(hwnd)
@@ -237,6 +257,7 @@ def find_main_window() -> int:
     # Prefer a visible window, then the largest one.
     found.sort(
         key=lambda h: (
+            win32gui.GetClassName(h).startswith("Qt"),
             bool(win32gui.IsWindowVisible(h)),
             (lambda r: (r[2] - r[0]) * (r[3] - r[1]))(win32gui.GetWindowRect(h)),
         ),
@@ -946,7 +967,13 @@ class WeChatScreen:
         still requires the exact whitelist name plus a member count.
         """
 
-        lines = self._ocr_region(image, self._box(0.0, 0.0, 0.55, 0.12), scale=1.0)
+        # The header is fixed-height UI, not proportional: at 1280×720 the
+        # title sits at y≈73–94 (10–13% of the window), outside the old
+        # 0–12% strip; the old 1.0× OCR of that strip returned zero lines.
+        # Use a taller top strip and the same text-size normalization as the
+        # search crop; header_is_group still requires the exact name+count.
+        box = self._box(0.0, 0.0, 0.70, 0.25)
+        lines = self._ocr_region(image, box, scale=self._ocr_scale_for_box(box))
         texts = [line.text for line in lines]
         self._last_header_ocr_lines = lines
         if header_is_group(texts, name):
@@ -1243,6 +1270,9 @@ class WeChatScreen:
             verified = self.page(name)
             if verified and same_page(current, verified):
                 self._verified_bottom = True
+                # 1280×720 probe: 11 visible lines, step5 → shared0, step4 →2,
+                # step3 →6. Fixed 16 overshoots the whole small pane.
+                self._step = wheel_notches_for_visible_lines(len(verified))
                 return verified
         raise VisualError("未能确认最新消息位置，保留原进度", "visual_bottom")
 
@@ -1250,7 +1280,7 @@ class WeChatScreen:
         back = max(1, self._step // 3)
         self._scroll(-back)
         self._distance -= back
-        self._step = max(6, self._step - 2)
+        self._step = max(2, int(self._step * 0.7))
 
     def older(self) -> None:
         self._check_foreground()

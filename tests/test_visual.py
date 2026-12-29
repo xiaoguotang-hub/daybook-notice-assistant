@@ -82,6 +82,11 @@ class TestVisualParsing(unittest.TestCase):
         self.assertIsNone(day_time("没有时间", NOW))
         self.assertTrue(valid_title("示 例 积 极 群 （ 23 ）", "示例积极群"))
         self.assertFalse(valid_title("示 例 积 极 群", "示例积极群"))
+        self.assertTrue(valid_title("示例项目代表 0 04 ）", "示例项目代表"))
+        self.assertTrue(valid_title("示例项目代表（l04）", "示例项目代表"))
+        self.assertFalse(valid_title("示例项目代表通知群(104)", "示例项目代表"))
+        self.assertFalse(valid_title("示例项目代表104", "示例项目代表"))
+        self.assertFalse(valid_title("示例项目代表（）", "示例项目代表"))
         self.assertEqual(group_key("2026-2027学年“蓄力领航”计划"), group_key("2026-2027学年“蓄力领航”计划"))
         self.assertTrue(is_visual(source()))
         with self.assertRaises(ValueError):

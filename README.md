@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.0.5（2026-12-29）** · 公开脱敏快照
+**当前版本：1.0.6（2026-12-29）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -25,6 +25,8 @@ DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群�
 > **1.0.4（2026-12-29）**：微信视觉读取按**实际屏幕工作区与微信窗口**自适应：不再硬把微信窗口设成 2561×1529（小屏/高 DPI 会超出屏幕）；工作区适配后，用整窗截图 OCR 找群标题行、用全宽输入区水平边界校准消息区 content-left/top/bottom（失败回退旧比例）。窗口标题支持 微信 / WeChat / Weixin；正文 OCR 空结果自动用灰度+对比度增强重试。详见「1.0.4 微信视觉读取：窗口与分区自适应」。
 
 > **1.0.5（2026-12-29）**：修小屏浅色主题下已显示同名群聊结果却报「已识别群聊分区标题，但没有与群名相符的候选」：① 各 OCR pass 的合并结果现在也用于匹配（此前只做失败 hint）；② 新增**常规搜索区域**的锐化灰阶 pass（宽区域锐化保留）；③ 候选行前面被 OCR 多读 1–4 个噪声字（如 `是和示例聊吧`）时，只要完整群名包含在候选里也接受（后续群名+人数 header 仍是硬门）。
+
+> **1.0.6（2026-12-29）**：20 轮极端窗口压测发现并修复：找窗跳过 `WeChatAppEx.exe` 内置浏览器（`Chrome_WidgetWin_0` 标题也叫「微信」）；header 兜底框扩到 70%×25% 并自适应放大；`valid_title` 容忍人数括号/数字 OCR 噪声（如 `代表 0 04 ）`）；`layout_join` 不再对 checkpoint 恢复的普通 str 崩溃；滚动步长按可见行数 30% 设置（1280×720 实测 11 行→3 notch，原固定16→相邻页 shared0）。20 轮真实读取：**174/240；大窗全 12/12**，小窗/窄/超高窗口仍有失败。
 
 ## 主要功能
 
@@ -117,6 +119,12 @@ Copy-Item config\profile.example.json config\profile.json
 - 填该供应商的 API Key 后点 **获取模型** → 从返回模型下拉选一个（也可手动填模型名）→ **保存并应用**。当前同步与手动录入立即使用新设置，不用重启。接口不提供 `/models` 或网络失败时会提示，仍可手填模型。
 - Key 只保存在本机 `.env`；页面、`/api/state`、诊断不回显。旧的手动 `.env` 配置方式仍有效。
 - **设置 → 可修改设置 → 用户档案 → 导入用户档案 JSON**：至少要有非空 `name`，`groups` 必须为对象。成功后原子写入 `config/profile.json`，旧档备份为 `config/profile.json.bak`，页面档案名立即更新。仍可手动使用 `config/profile.example.json`。
+
+## 1.0.6：极端窗口 20 轮压测修复
+
+- 20 个 16:9 / 16:10 / 4:3 及 5:4、3:4、10:3、9:16 窗口，每轮改微信 client 尺寸（跳过自动 fit）、逐群真实读取（不改 anchor、不调 AI）。
+- 结果 174/240（72.5%）；大窗 2560×1440/3200×1800、1920×1200/2560×1600、1920×1440/2400×1800 全 12/12；小窗仍会 title_mismatch / page_gap / anchor_missing。微信最小高度 666，1024×576→1024×666，1600×480→1600×666。R17 900×1200 第一群1.26s窗口切换中止。
+- 修：`find_main_window` 排除 Chrome_WidgetWin_*（WeChatAppEx 内置浏览器）并优先 Qt；`_header_ok_wide` 改 box(0,0,0.70,0.25)+自适应缩放；`valid_title` 容忍人数括号/数字 OCR 噪声；`layout_join` checkpoint 普通str安全返回None；滚动步长按可见行数×0.3（11→3 notch）+bridge×0.7。
 
 ## 1.0.5：微信搜索跨 OCR pass 合并匹配
 
@@ -271,7 +279,7 @@ Copy-Item config\profile.example.json config\profile.json
 
 公开快照当前已通过：
 
-- Python：**534 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试；1.0.5 新增 4 条微信搜索 OCR 容错测试）。
+- Python：**537 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试；1.0.3 新增 8 条桌面窗口测试；1.0.4 新增 9 条微信视觉自适应测试；1.0.5 新增 4 条微信搜索 OCR 容错测试；1.0.6 新增 3 条窗口/header/滚动与 checkpoint 回归测试）。
 - 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
 - 主题构建检查：`python scripts\build_themes.py --check` → 0。
 - 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
@@ -341,3 +349,4 @@ daybook-notice-assistant/
 - **1.0.3** — 2026-12-29：独立 WebView2 原生桌面窗口（非浏览器）、四主题联动标题栏、自适应窗口/图标/任务栏身份、WebView2 持久存储。详见 [RELEASE_NOTES_1.0.3.md](RELEASE_NOTES_1.0.3.md)。
 - **1.0.4** — 2026-12-29：微信视觉读取的显示器工作区自适应、整窗 OCR 标题/输入区边界校准、WeChat/Weixin 标题识别与正文 OCR 自动增强。详见 [RELEASE_NOTES_1.0.4.md](RELEASE_NOTES_1.0.4.md)。
 - **1.0.5** — 2026-12-29：小屏高亮搜索结果的跨 OCR pass 合并匹配（normal/灰度/宽区域/锐化），修复“已识别群聊分区标题但无相符候选”。详见 [RELEASE_NOTES_1.0.5.md](RELEASE_NOTES_1.0.5.md)。
+- **1.0.6** — 2026-12-29：20 轮极端窗口压测；Exclude WeChatAppEx 内置浏览器、header 兜底、人数括号OCR容错、checkpoint layout guard、可见行数滚动步长。详见 [RELEASE_NOTES_1.0.6.md](RELEASE_NOTES_1.0.6.md)。

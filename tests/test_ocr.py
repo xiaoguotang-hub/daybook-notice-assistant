@@ -51,6 +51,13 @@ class TestDiagnostics(unittest.TestCase):
         older[-1].top += 50
         self.assertIsNone(layout_join(older,previous,previous))
 
+    def test_layout_ignores_screen_text_metadata_lost_in_checkpoint(self):
+        values = ["数据分析活动", "机器学习讲座", "实验设计大赛"]
+        previous = rows(values + ["新消息"], 0)
+        older = rows(["旧消息"] + values, 0)
+        plain_previous = [str(x) for x in previous]  # JSON round-trip loses .top/.left
+        self.assertIsNone(layout_join(older, plain_previous, list(previous)))
+
     def test_log(self):
         with tempfile.TemporaryDirectory() as d:
             src = dict(source(),id=1)
