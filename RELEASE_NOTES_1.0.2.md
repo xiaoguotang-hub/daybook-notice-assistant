@@ -40,7 +40,7 @@
 - 公开快照：**513 tests / 100.225s OK（skipped=1）**；原项目 516 tests / 98.600s OK（新增 `tests/test_timetable_ai.py` 5 条 + test_server 的 worker 三态/health 1 条；更新 planner 静态白名单允许只读 `/api/planner/timetable/ai`）。
 - Planner JS 18/18、`scripts/build_themes.py --check` → 0（1.0.1 主题 E2E 已过）。
 - Playwright 102：**16/16**——拦截 AI 上传预览：`10–16周` 保留、term_start 自动填、加入后 local draft 有两条规则；路线删除此方向/清空全部/删除地点全部路线均从 local draft 移除。
-- 冻结 exe：onedir 在含中文路径的隔离目录无参数启动，读取无 BOM `.env` 端口 8771；`/api/health` version=1.0.2、worker_running=true、phase=waiting_for_sources；首页 200、`planner.js` 含 AI 课表/路线删除、AI 空请求返回 400。最终 zip **46,192,316 B**，SHA256 `3ED3BA3C7BEB6B92FFBA2DF35DCFC62449366F8C90640F09D294F5AEBAD84E4E`。
+- 冻结 exe：onedir 在含中文路径的隔离目录无参数启动，读取无 BOM `.env` 端口 8771；`/api/health` version=1.0.2、worker_running=true、phase=waiting_for_sources；首页 200、`planner.js` 含 AI 课表/路线删除、AI 空请求返回 400。最终 zip **46,192,440 B**，SHA256 `97503C8DC935B7DB785AF3244CC2638A26B8B2BBDA6BF61129C99C8CEAF46C42`。
 
 ## 已知边界
 
