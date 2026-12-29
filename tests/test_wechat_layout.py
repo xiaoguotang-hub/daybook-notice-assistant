@@ -171,6 +171,59 @@ class TestWechatLayoutAdaptive(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result.text, "示例通知群")
 
+    def test_exact_header_and_reflow(self):
+        from notice_app.visual import resume_index
+        self.assertFalse(wechat_screen.header_is_group(["其他课程群(23)"], "课程群"))
+        anchor=["本周课题组会议安排调整", "请大家在周四下午五点之前", "提交课程设计电子稿"]
+        wrapped=["本周课题组会议安排调整请大家", "在周四下午五点之前提交课程设计电子稿"]
+        self.assertEqual(resume_index(wrapped+["新的内容"],anchor,None),2)
+        self.assertIsNone(resume_index(wrapped*2,anchor,None))
+        self.assertIsNone(resume_index(wrapped[:-1]+[wrapped[-1]+"变更"],anchor,None))
+
+    def test_sparse_pixel_overlap_requires_other_pixels(self):
+        from notice_app.visual import screen_lines
+        from PIL import ImageDraw
+        s=wechat_screen.WeChatScreen()
+        s._box=lambda *args:(0,0,400,300)
+        text="十二月三十一日材料力学考试"
+        prev=screen_lines([OcrLine(text,40,30,300,52)])
+        older=screen_lines([OcrLine(text,40,130,300,152)])
+        pane=Image.new("L",(400,300),240)
+        draw=ImageDraw.Draw(pane)
+        for x in range(30,300,10):
+            draw.rectangle((x,100,x+4,120),fill=15)
+        s._accepted_pane=((0,0,400,300),pane)
+        s._last_page_image=Image.new("L",(400,300),240)
+        self.assertFalse(s.pixel_overlap(older,prev))
+        s._last_page_image.paste(pane,(0,100))
+        self.assertTrue(s.pixel_overlap(older,prev))
+        self.assertFalse(s.pixel_overlap(older,prev*2))
+
+    def test_small_step_bridge_never_returns_to_origin(self):
+        s=wechat_screen.WeChatScreen()
+        s._step=s._remaining_step=s._distance=2
+        moves=[]
+        s._scroll=moves.append
+        s.bridge()
+        s.bridge()
+        self.assertEqual(moves,[-1])
+        self.assertEqual(s._distance,1)
+
+    def test_title_expansion_restores_window(self):
+        from unittest.mock import MagicMock
+        win=MagicMock()
+        win.GetWindowRect.side_effect=[(60,0,1106,777), (60,0,1522,777), (60,0,1522,777)]
+        s=wechat_screen.WeChatScreen()
+        s._main=1
+        s._sleep=lambda _:None
+        s._check_foreground=lambda:None
+        s._client_geometry=lambda:(71,0,1024,766)
+        with patch.object(wechat_screen,"win32gui",win), patch.object(wechat_screen,"_work_area_for",return_value=(0,0,1920,1080)):
+            self.assertTrue(s._expand_title())
+            s._restore_read_width()
+            self.assertEqual(win.SetWindowPos.call_args_list[0].args[2:6],(60,0,1462,777))
+            self.assertEqual(win.SetWindowPos.call_args_list[1].args[2:6],(60,0,1046,777))
+
     def test_header_wide_fallback_covers_small_window_title_and_scales(self):
         screen = wechat_screen.WeChatScreen()
         screen._client_geometry = lambda: (0, 0, 1280, 720)

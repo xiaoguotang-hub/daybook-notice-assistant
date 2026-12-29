@@ -208,6 +208,7 @@ def serialize_source(source: dict[str, Any]) -> dict[str, Any]:
         "platform": source["source"],
         "platform_label": "微信视觉" if visual else PLATFORM_LABELS.get(source["source"], source["source"]),
         "visual": visual,
+        **({"group_number": source["conversation_id"]} if source["source"] == "qq" and source["conversation_type"] == "group" else {}),
         "conversation_name": source["conversation_name"],
         "conversation_type": source["conversation_type"],
         "enabled": bool(source["enabled"]),
@@ -1179,13 +1180,34 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "stopping": False})
             worker.stop_visual()
             return self._json({"ok": True, "stopping": True})
-        if path.startswith("/api/wechat/group/"):
+        if path.startswith(("/api/wechat/group/", "/api/qq/group/")):
             if self.ctx.runtime.snapshot().get("syncing"):
                 return self._json({"ok": False, "error": "同步过程中不能更改群名单，请稍候"}, status=409)
             # Whitelist edits only save configuration. They never wake a
             # desktop capture; a later logon or an explicit 立即同步 does that.
             try:
                 action = path.rsplit("/", 1)[-1]
+                qq = path.startswith("/api/qq/")
+                if qq and action in ("add", "rename"):
+                    label = str(payload.get("name") or "").strip()
+                    if not label or len(label) > 80 or not label.isprintable():
+                        raise ValueError("请输入有效的 QQ 群名称")
+                    if action == "add":
+                        account = str(payload.get("account") or "").strip()
+                        room = str(payload.get("room") or "").strip()
+                        if not account:
+                            with self.ctx.store._lock:
+                                accounts = self.ctx.store.conn.execute(
+                                    "SELECT DISTINCT account_id FROM sources WHERE source='qq' AND conversation_type='group'"
+                                ).fetchall()
+                            if len(accounts) == 1:
+                                account = accounts[0][0]
+                        for value, field in ((account, "本人 QQ 号"), (room, "QQ 群号")):
+                            if not (value.isascii() and value.isdigit() and 5 <= len(value) <= 15 and not value.startswith("0")):
+                                raise ValueError(f"请填写正确的{field}")
+                        sid = self.ctx.store.add_source(source="qq", account_id=account,
+                            conversation_id=room, conversation_name=label, conversation_type="group", enabled=True)
+                        return self._json({"ok": True, "source_id": sid})
                 if action == "add":
                     account, room, label = group_row(str(payload.get("name") or "").strip())
                     source_id = self.ctx.store.add_source(
@@ -1199,8 +1221,19 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": True, "source_id": source_id})
                 source_id = payload.get("id")
                 source = self.ctx.store.get_source(source_id) if type(source_id) is int else None
-                if not source or not is_visual(source):
-                    raise ValueError("请选择已添加的微信视觉群")
+                if not source or source["conversation_type"] != "group" or (
+                    source["source"] != "qq" if qq else not is_visual(source)
+                ):
+                    raise ValueError("请选择已添加的对应平台群聊")
+                if action == "delete":
+                    self.ctx.store.archive_group(source_id)
+                    return self._json({"ok": True})
+                if qq and action == "rename":
+                    with self.ctx.store._write_scope():
+                        self.ctx.store.conn.execute("UPDATE sources SET conversation_name=? WHERE id=?", (label, source_id))
+                    return self._json({"ok": True, "name": label})
+                if qq and action != "toggle":
+                    raise ValueError("不支持此操作")
                 if action == "reset":
                     with self.ctx.store._write_scope():
                         if self.ctx.runtime.snapshot().get("syncing"):

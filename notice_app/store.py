@@ -650,6 +650,7 @@ class Store:
                 (source, account_id, conversation_type, conversation_id),
             ).fetchone()
             source_id = int(row["id"])
+            self.conn.execute("DELETE FROM app_meta WHERE key=?", (f"removed_group:{source_id}",))
             self.conn.execute(
                 "INSERT OR IGNORE INTO source_state(source_id) VALUES (?)", (source_id,)
             )
@@ -709,7 +710,7 @@ class Store:
 
     def list_sources(self, *, enabled_only: bool = False) -> list[dict[str, Any]]:
         with self._lock:
-            rows = self.conn.execute("SELECT * FROM sources ORDER BY id").fetchall()
+            rows = self.conn.execute("SELECT * FROM sources WHERE NOT EXISTS (SELECT 1 FROM app_meta WHERE key='removed_group:' || sources.id) ORDER BY id").fetchall()
             states = {
                 int(row["source_id"]): dict(row)
                 for row in self.conn.execute("SELECT * FROM source_state").fetchall()
@@ -737,6 +738,13 @@ class Store:
                 "UPDATE sources SET enabled=? WHERE id=?", (1 if enabled else 0, source_id)
             )
             return cur.rowcount > 0
+
+    def archive_group(self, source_id: int) -> None:
+        # Preserve source IDs, evidence, and progress when re-adding a group.
+        with self._write_scope():
+            self.conn.execute("UPDATE sources SET enabled=0 WHERE id=?", (source_id,))
+            self.conn.execute("INSERT OR REPLACE INTO app_meta VALUES (?,?)",
+                              (f"removed_group:{source_id}", now_iso()))
 
     def remove_source(self, source_id: int) -> bool:
         with self._lock, self.conn:

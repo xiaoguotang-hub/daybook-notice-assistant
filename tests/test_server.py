@@ -316,6 +316,30 @@ class TestServer(unittest.TestCase):
         status, payload = self.request("GET", "/assets/../.env")
         self.assertEqual(status, 404)
 
+    def test_managed_group_lifecycle(self):
+        for platform in ("wechat", "qq"):
+            path = "/api/" + platform + "/group/"
+            args = dict(name="演示通知群", account="12345678", room="5678901")
+            code, response = self.request("POST", path+"add", args)
+            self.assertEqual(code, 200, response)
+            sid = response["source_id"]
+            other = "qq" if platform == "wechat" else "wechat"
+            self.assertEqual(self.request("POST", "/api/"+other+"/group/delete", dict(id=sid))[0],400)
+            self.assertEqual(self.request("POST", path+"toggle", dict(id=sid,enabled=False))[0],200)
+            self.assertFalse(self.store.get_source(sid)["enabled"])
+            self.assertEqual(self.request("POST", path+"rename", dict(id=sid,name="新群名"))[0],200)
+            self.assertEqual(self.store.get_source(sid)["conversation_name"], "新群名")
+            self.store.set_meta(f"capture:{sid}", "marker")
+            self.assertEqual(self.request("POST", path+"delete", dict(id=sid))[0],200)
+            self.assertIsNone(self.store.get_source(sid))
+            self.assertNotIn(sid, [s["id"] for s in self.state()["sources"]])
+            args["name"]="新群名"
+            code, response=self.request("POST", path+"add", args)
+            self.assertEqual(response["source_id"],sid)
+            self.assertTrue(self.store.get_source(sid)["enabled"])
+            self.assertEqual(self.store.get_meta(f"capture:{sid}"), "marker")
+        self.assertEqual(self.request("POST",path+"add",dict(name="演示",room="坏号码"))[0],400)
+
     def test_wechat_whitelist_add_toggle_rename_without_waking_capture(self):
         code, payload = self.request("POST", "/api/wechat/group/add", {"name": " 新视觉群 "})
         self.assertEqual(code, 200)

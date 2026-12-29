@@ -382,10 +382,9 @@ def header_is_group(texts: list[str], name: str) -> bool:
     joined = "".join(texts)
     if valid_title(joined, name):
         return True
-    # Header crop may also contain an adjacent label; allow the exact
-    # whitelist name + "(digits)" sequence inside the normalized text.
-    key = group_key(name)
-    return re.search(re.escape(key) + r"\(\d{1,5}\)", group_key(joined)) is not None
+    # Do not accept a suffix of another group's longer name.
+    return False
+
 
 
 class _KeyboardInput(ctypes.Structure):
@@ -879,8 +878,9 @@ class WeChatScreen:
         self._check_foreground()
         left, top, width, height = self._client_geometry()
         # The message pane is the right-hand side and vertically central.
-        x = left + int(width * 0.60)
-        y = top + int(height * 0.46)
+        layout = self._layout
+        x = left + int(width * (layout.content_left + layout.content_right) / 2)
+        y = top + int(height * (layout.content_top + layout.content_bottom) / 2)
         try:
             win32api.SetCursorPos((x, y))
             step = 120 if notches > 0 else -120
@@ -972,15 +972,29 @@ class WeChatScreen:
         # 0–12% strip; the old 1.0× OCR of that strip returned zero lines.
         # Use a taller top strip and the same text-size normalization as the
         # search crop; header_is_group still requires the exact name+count.
-        box = self._box(0.0, 0.0, 0.70, 0.25)
+        # Window controls scale with the system DPI, not client height.
+        left, top, width, height = self._client_geometry()
+        try:
+            dpi = ctypes.windll.user32.GetDpiForWindow(self._main) or 96
+        except (AttributeError, TypeError, ctypes.ArgumentError):
+            dpi = 96
+        # Limit fallback to the title band. Never scan a tall pane's messages.
+        band = min(height // 4, max(112, round(74 * dpi / 96)))
+        box = (left + int(width * .12), top, left + width, top + band)
         lines = self._ocr_region(image, box, scale=self._ocr_scale_for_box(box))
-        texts = [line.text for line in lines]
-        self._last_header_ocr_lines = lines
-        if header_is_group(texts, name):
-            self._last_header_lines = texts
-            return True
-        if not self._last_header_lines:
-            self._last_header_lines = texts
+        for scale in (None, 1.0, 1.5):
+            if scale is not None:
+                tight = (left + round(width * .18), top + round(band * .38),
+                         left + width - 5, top + band)
+                lines = self._ocr_region(image, tight, scale=scale)
+            # Do not mistake the chat list at the left for the open chat.
+            lines = [l for l in lines if l.left >= left + width * .08
+                     and l.bottom <= top + band and l.top >= top + band * .18]
+            anchor = _header_anchor_box(lines, name)
+            if anchor and anchor[3] - anchor[1] <= max(38, band * .4):
+                self._last_header_lines = [l.text for l in lines]
+                self._last_header_ocr_lines = lines
+                return True
         return False
 
     def _header_matches(self, image: Image.Image, name: str) -> bool:
@@ -1008,10 +1022,10 @@ class WeChatScreen:
             ry0 = (hy0 - top) / max(1, height)
             rx1 = (hx1 - left) / max(1, width)
             ry1 = (hy1 - top) / max(1, height)
-            if not (0.05 <= rx0 <= 0.55 and 0.0 <= ry0 <= 0.20 and rx1 <= 0.9):
+            if not (0.05 <= rx0 <= 0.75 and 0.0 <= ry0 <= 0.20 and rx1 <= 0.99):
                 return False
             line_h = max(0.012, ry1 - ry0)
-            content_left = max(0.08, min(0.40, rx0 - 0.004))
+            content_left = max(0.08, min(0.75, rx0 - 0.004))
             content_top = max(0.03, min(0.25, ry1 + line_h * 0.9))
             content_bottom = detect_message_bottom_ratio(
                 image, (left, top, width, height), self._layout.content_bottom
@@ -1025,7 +1039,7 @@ class WeChatScreen:
                 content_bottom=content_bottom,
                 header_left=max(0.01, rx0 - 0.012),
                 header_top=max(0.0, ry0 - 0.012),
-                header_right=self._layout.header_right,
+                header_right=min(.995, max(self._layout.header_right, rx1 + .065)),
                 header_bottom=min(0.25, ry1 + 0.012),
                 source="screenshot",
             )
@@ -1034,8 +1048,40 @@ class WeChatScreen:
         except Exception:
             return False
 
+    def _expand_title(self):
+        """Expose an ellipsized title after selecting a verified search result."""
+        self._check_foreground()
+        left, top, width, height = self._client_geometry()
+        if width >= 1440 or getattr(self, "_width_restore", None):
+            return False
+        x, y, r, b = win32gui.GetWindowRect(self._main)
+        lo, _, hi, _ = _work_area_for(self._main)
+        # Grow right first. On a small display only hide part of the sidebar,
+        # never the title or transcript. Restore before the next search.
+        grow = min(1440-width, max(0, hi-r) + max(0, x-lo) + min(220, width//5))
+        if grow < 32:
+            return False
+        nx = min(x, hi - (r-x+grow))
+        flags = win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE
+        win32gui.SetWindowPos(self._main, 0, nx, y, r-x+grow, b-y, flags)
+        self._width_restore = ((x,y,r,b), win32gui.GetWindowRect(self._main))
+        self._sleep(.35)
+        self._check_foreground()
+        return True
+
+    def _restore_read_width(self):
+        saved = getattr(self, "_width_restore", None)
+        if not saved:
+            return
+        (x,y,r,b), expanded = saved
+        self._width_restore = None
+        if win32gui.IsWindow(self._main) and win32gui.GetWindowRect(self._main) == expanded:
+            win32gui.SetWindowPos(self._main, 0, x, y, r-x, b-y,
+                win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
+
     def _wait_for_header(self, name: str, timeout: float = 5.0) -> bool:
         deadline = time.monotonic() + timeout
+        tries = 0
         while True:
             self._check_foreground()
             image = self._screen()
@@ -1043,6 +1089,9 @@ class WeChatScreen:
             if self._header_matches(image, name):
                 self._calibrate_layout_from_header(image, name)
                 return True
+            tries += 1
+            if tries == 2 and time.monotonic() < deadline:
+                self._expand_title()
             if time.monotonic() >= deadline:
                 return False
             self._sleep(0.25)
@@ -1128,6 +1177,9 @@ class WeChatScreen:
 
     def open_group(self, name: str) -> None:
         self._prepare()
+        self._restore_read_width()
+        self._accepted_pane = None
+        self._layout = ChatLayout()
         self._stage = f"搜索并打开「{name}」"
         self._check_foreground()
         for attempt in range(2):
@@ -1189,12 +1241,23 @@ class WeChatScreen:
         self._previous_page_image = self._last_page_image
         self._last_page_image = image
         if not self._header_matches(image, name):
+            # A frame taken during a redraw is not evidence of a different
+            # chat. Recheck once and only read the newly validated frame.
+            self._sleep(.18)
+            image = self._screen()
+            self._last_page_image = image
+            self._last_header_image = image
+            if self._header_matches(image, name):
+                return self._read_body(image)
             self._aborted = True
             self.dump_header_debug()
             raise VisualError(
                 "读取正文时聊天标题发生变化，已停止本轮微信操作",
                 "visual_title_mismatch",
             )
+        return self._read_body(image)
+
+    def _read_body(self, image):
         enhanced = getattr(self, "enhanced_read", False)
         lay = self._layout
         box = self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom)
@@ -1272,24 +1335,91 @@ class WeChatScreen:
                 self._verified_bottom = True
                 # 1280×720 probe: 11 visible lines, step5 → shared0, step4 →2,
                 # step3 →6. Fixed 16 overshoots the whole small pane.
-                self._step = wheel_notches_for_visible_lines(len(verified))
+                self._step = self._page_step(len(verified))
                 return verified
         raise VisualError("未能确认最新消息位置，保留原进度", "visual_bottom")
 
+    def remember_pane(self, chunk):
+        """Retain just one accepted pane in memory, never the last failed retry."""
+        lay = self._layout
+        box = self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom)
+        self._accepted_pane = (box, self._last_page_image.crop(box).convert("L"))
+        # Adapt to sparse pages encountered midway, not just the first page.
+        self._step = min(self._step + 1, self._page_step(len(chunk)))
+
+    def pixel_overlap(self, older, previous):
+        """Validate a sparse, exact boundary line with independently moving pixels."""
+        from .visual import normalize, anchor_for
+        if not older or not previous or not getattr(self, "_accepted_pane", None):
+            return False
+        a, b = older[-1], previous[0]
+        if not hasattr(a,"top") or not hasattr(b,"top"):
+            return False
+        key = normalize(a)
+        if (len(key) < 10 or len(set(key)) < 6 or key != normalize(b)
+                or not anchor_for([key]) or abs(a.left-b.left) > 4
+                or list(map(normalize,older)).count(key) != 1
+                or list(map(normalize,previous)).count(key) != 1):
+            return False
+        import numpy as np
+        box, accepted = self._accepted_pane
+        lay = self._layout
+        if box != self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom):
+            return False
+        old = np.asarray(accepted, dtype=np.int16)
+        new = np.asarray(self._last_page_image.crop(box).convert("L"), dtype=np.int16)
+        # Require a matching band outside the common OCR row as well, so a
+        # repeated sentence with a different neighbor cannot join two pages.
+        for dy in range(a.top-b.top-2, a.top-b.top+3):
+            if not 10 < dy < len(old)-96:
+                continue
+            left, right = old[:-dy, 8:-16], new[dy:, 8:-16]
+            if left.shape[1] < 100:
+                return False
+            edges = np.abs(np.diff(left, axis=1)) > 30
+            edges[max(0,b.top-box[1]-10):b.top-box[1]+42] = False
+            if edges.sum() < 180:
+                continue
+            delta = np.abs(left-right)
+            if (delta > 14).mean() < .005 and (delta[:,:-1][edges] > 14).mean() < .03:
+                return True
+        return False
+
+    def _page_step(self, count):
+        # Dense timestamps, short replies and emojis inflate the line count.
+        # Bound movement by actual available message height and font size.
+        step = wheel_notches_for_visible_lines(count)
+        if self._layout.source == "screenshot":
+            height = self._client_geometry()[3]
+            px = height * (self._layout.content_bottom - self._layout.content_top)
+            step = min(step, max(2, int(px / 115)))
+        return max(1, (step+1) // 2) if getattr(self, "enhanced_read", False) else step
+
     def bridge(self):
-        back = max(1, self._step // 3)
+        remaining = getattr(self, "_remaining_step", self._step)
+        if remaining <= 1:
+            return
+        back = max(1, remaining // 3)
+        self._remaining_step = remaining - back
         self._scroll(-back)
         self._distance -= back
-        self._step = max(2, int(self._step * 0.7))
+        self._step = max(1, int(self._step * 0.7))
 
     def older(self) -> None:
         self._check_foreground()
         step = getattr(self, "_step", WHEEL_NOTCHES)
         self._verified_bottom = False
+        self._remaining_step = step
         self._scroll(step)
         self._distance = getattr(self, "_distance", 0) + step
 
     def bottom_if_safe(self) -> None:
+        try:
+            self._return_to_bottom()
+        finally:
+            self._restore_read_width()
+
+    def _return_to_bottom(self) -> None:
         if self._stop.is_set() or self._aborted or not self._main:
             return
         try:
@@ -1305,6 +1435,7 @@ class WeChatScreen:
             return
 
     def close(self) -> None:
+        self._restore_read_width()
         if not self._prepared:
             return
         try:

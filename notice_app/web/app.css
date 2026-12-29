@@ -2965,3 +2965,9 @@ button.month-date:hover span,.month-today .month-date span {background:var(--tea
 .profile-field-grid textarea{min-height:54px;resize:vertical}
 #profile-fields-message{margin:8px 0 0!important}
 @media(max-width:560px){.profile-field-grid{grid-template-columns:1fr}}
+
+.group-platform { display:flex;gap:8px;margin-bottom:14px }
+#qq-fields:not([hidden]) { display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:12px }
+#qq-fields input {width:100%;min-width:0}
+#wechat-selected .wechat-row {display:flex;flex-wrap:wrap;align-items:center}
+#wechat-selected .wechat-row__main {min-width:min(160px,100%)}

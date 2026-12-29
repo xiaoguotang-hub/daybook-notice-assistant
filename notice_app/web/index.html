@@ -58,8 +58,8 @@
         <button id="open-manual" class="btn btn-primary btn-compact" type="button" title="用自然语言记下自己的事情">
           <svg class="op-icon" aria-hidden="true"><use href="#i-plus"/></svg>手动录入
         </button>
-        <button id="open-wechat-top" class="btn btn-outline btn-compact" type="button" title="添加或管理要自动读取的微信群">
-          添加微信群
+        <button id="open-wechat-top" class="btn btn-outline btn-compact" type="button" title="管理微信和 QQ 群">
+          群聊管理
         </button>
         <button id="sync-now" class="btn btn-quiet btn-compact" type="button" title="手动同步已启用的 QQ 群和微信群">
           <svg class="op-icon" aria-hidden="true"><use href="#i-sync"/></svg><span id="sync-action">立即同步</span>
@@ -130,7 +130,7 @@
 
     <section id="wechat-bar" class="wechat-bar" aria-label="微信连接" hidden>
       <div><strong id="wechat-summary"></strong><span id="wechat-detail"></span></div>
-      <button id="open-wechat" class="btn btn-outline btn-compact" type="button">管理微信群</button>
+      <button id="open-wechat" class="btn btn-outline btn-compact" type="button">群聊管理</button>
     </section>
 
     <details class="review-panel" id="coverage" hidden>
@@ -427,20 +427,29 @@
   </dialog>
   <dialog id="wechat-dialog" class="dialog" aria-labelledby="wechat-title">
     <div class="dialog__head">
-      <h2 id="wechat-title">添加 / 管理微信群</h2>
-      <button id="close-wechat" class="icon-button" type="button" aria-label="关闭微信设置">×</button>
+      <h2 id="wechat-title">群聊管理</h2>
+      <button id="close-wechat" class="icon-button" type="button" aria-label="关闭群聊管理">×</button>
     </div>
     <div class="dialog__content">
+      <div class="group-platform">
+        <button type="button" id="groups-wx" class="btn btn-primary" aria-pressed="true">微信群</button>
+        <button type="button" id="groups-qq" class="btn btn-outline" aria-pressed="false">QQ 群</button>
+      </div>
       <p id="wechat-message" class="muted" role="status"></p>
       <div id="wechat-selected"></div>
+      <div id="qq-fields" hidden>
+        <label class="field">本人 QQ 号<input id="qq-account" inputmode="numeric" maxlength="15" placeholder="只有一个已配置账号时可留空"></label>
+        <label class="field">QQ 群号<input id="qq-room" inputmode="numeric" maxlength="15" placeholder="填写群号，不是群名称"></label>
+      </div>
       <label class="field" id="wechat-filter" for="wechat-search">
-        添加要监听的微信群（完整群名，不带人数）
+        <span id="group-label">添加要监听的微信群（完整群名，不带人数）</span>
         <div class="wechat-add-row">
           <input type="text" id="wechat-search" placeholder="例如：示例通知群" autocomplete="off" maxlength="80">
           <button id="wechat-add" class="btn btn-primary" type="button">添加群</button>
         </div>
       </label>
-      <p class="muted">只读取你列出的微信群。读取时会把微信切到前台，按群名搜索并核对「群聊」结果，再逐屏 OCR；可能改变群消息的已读状态。读取期间请不要操作鼠标键盘，可在下面停止。添加、暂停或改名只保存名单，下一次登录或点「立即同步」后才读取。</p>
+      <p id="qq-note" class="muted" hidden>QQ 按账号和群号读取，群名仅用于显示。请先配置本机 QQ 数据源。删除仅移出同步名单，保留历史记录和任务，不会退出群聊。</p>
+      <p id="wx-note" class="muted">只读取你列出的微信群。读取时会把微信切到前台，按群名搜索并核对「群聊」结果，再逐屏 OCR；可能改变群消息的已读状态。读取期间请不要操作鼠标键盘，可在下面停止。添加、暂停或改名只保存名单，下一次登录或点「立即同步」后才读取。</p>
       <div class="dialog__actions">
         <button id="wechat-stop" class="btn btn-outline" type="button" disabled>停止当前读取</button>
       </div>

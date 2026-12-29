@@ -434,6 +434,23 @@ def resume_index(lines, anchor, now, diagnostic=None, anchor_context=None):
     indices = [i for i,t in enumerate(lines) if anchor_for([t], now)]
     visible = [normalize(lines[i]) for i in indices]
     end, info = _anchor_match(visible, anchor)
+    # A changed pane width wraps the same message onto different OCR rows.
+    # Only a unique complete text span ending exactly on a row boundary
+    # qualifies. Retain the existing time/context checks below.
+    if info["grade"] != "full" and anchor:
+        needle = "".join(map(normalize, anchor))
+        if len(needle) >= 24 and len(set(needle)) >= 8:
+            stream = "".join(visible)
+            pos = stream.find(needle)
+            if pos >= 0 and stream.find(needle, pos+1) < 0:
+                offset = 0
+                for i, line in enumerate(visible):
+                    offset += len(line)
+                    if offset == pos + len(needle):
+                        end = i + 1
+                        info = dict(grade="full", matched=len(anchor), candidates=1,
+                                    ambiguous=False, rewrapped=True)
+                        break
     accepted = False
     if end and info["grade"] == "full":
         # A full match is still a text-only guess.  When 0.8.6 context exists
@@ -767,6 +784,12 @@ def read_group(
                             diagnostic.setdefault("merge", []).append(
                                 {"page": page + 1, **merge_evidence})
                         break
+                    pixel_check = getattr(screen, "pixel_overlap", None)
+                    if (callable(pixel_check) and lines and previous_chunk and lines[0] == previous_chunk[0]
+                            and pixel_check(chunk, previous_chunk)):
+                        merged, joined = list(chunk[:-1]) + lines, True
+                        diagnostic.setdefault("pixel_overlap", []).append(page+1)
+                        break
                     if attempt == 2 or not hasattr(screen, "bridge") or time.monotonic() >= deadline:
                         break
                     diagnostic["stage"] = "回滚补读"
@@ -834,6 +857,8 @@ def read_group(
                     "start": start, "seeking_time": seeking_time,
                     "warnings": list(warnings), "diagnostic": dict(diagnostic),
                 })
+            if callable(getattr(screen, "remember_pane", None)):
+                screen.remember_pane(chunk)
             previous_chunk = list(chunk)
             screen.older()
         if anchor and start is None:

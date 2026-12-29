@@ -605,14 +605,14 @@
     const w = data.wechat;
     renderCoverage(w);
     let summary = "微信视觉 · 尚未添加监听群";
-    let detail = "在「管理微信群」里添加要监听的群名；读取时会打开微信并逐屏 OCR。";
+    let detail = "在「群聊管理」里添加要监听的群名；读取时会打开微信并逐屏 OCR。";
     let ready = false;
     if (w.total) {
       summary = `微信视觉 · 已启用 ${w.enabled} / ${w.total} 个群`;
       const gaps = (w.coverage || []).filter(r => r.status !== "ok").length;
       ready = w.enabled > 0 && !w.errors && !gaps;
-      if (w.syncing) detail = data.runtime?.visual_progress || "正在读取微信，请暂勿操作鼠标键盘；可在「管理微信群」停止当前读取。";
-      else if (w.errors) detail = `${w.errors} 个群需要处理，详情见「管理微信群」或设置。`;
+      if (w.syncing) detail = data.runtime?.visual_progress || "正在读取微信，请暂勿操作鼠标键盘；可在「群聊管理」停止当前读取。";
+      else if (w.errors) detail = `${w.errors} 个群需要处理，详情见「群聊管理」或设置。`;
       else if (gaps) detail = gaps + " 个群有未读或待核对内容，请展开完整度查看。";
       else if (w.last_success_at) detail = `上次成功 ${fmtDateTime(w.last_success_at)} · 只读窗口 OCR`;
       else detail = w.enabled ? "尚未读取；点「立即同步」开始，或等下次登录自动一轮。" : "已全部暂停；恢复后才能读取。";
@@ -636,13 +636,31 @@
     }
   }
 
+  let isQQ = false;
+  function selectPlatform(qq) {
+    if (wxBusy) return;
+    isQQ = qq;
+    for (const id of ["groups-wx","groups-qq"]) {
+      const active = (id === "groups-qq") === qq;
+      $(id).className = active ? "btn btn-primary" : "btn btn-outline";
+      $(id).setAttribute("aria-pressed",String(active));
+    }
+    $("qq-fields").hidden = $("qq-note").hidden = !qq;
+    $("wx-note").hidden = wxStop.hidden = qq;
+    $("group-label").textContent = qq ? "QQ 群名称" : "添加要监听的微信群（完整群名，不带人数）";
+    wxSearch.placeholder = qq ? "例如：课程交流群" : "例如：示例通知群";
+    wxSearch.value = "";
+    drawWechat();
+  }
+  $("groups-wx").onclick = () => selectPlatform(false);
+  $("groups-qq").onclick = () => selectPlatform(true);
   function drawWechat() {
     const data = state.data;
     if (!data || !wxList) return;
     const w = data.wechat || {};
-    const visual = visualSources(data);
+    const visual = isQQ ? data.sources.filter(s => s.platform === "qq" && s.conversation_type === "group") : visualSources(data);
     const enabled = visual.filter((source) => source.enabled).length;
-    if (!visual.length) {
+    if (isQQ) { wxMessage.textContent = "已配置 " + visual.length + " 个 QQ 群，启用 " + enabled + " 个。"; } else if (!visual.length) {
       wxMessage.textContent = "还没有微信视觉监听群。添加完整群名；只保存名单，不会立即读取。";
     } else if (w.syncing) {
       wxMessage.textContent = data.runtime?.visual_progress || "微信读取中，轻微移动鼠标后请停一下。点击、滚轮或键盘操作会中断读取。";
@@ -655,7 +673,7 @@
       main.append(el("strong", {}, source.conversation_name));
       const meta = [
         source.enabled ? "已启用" : "已暂停",
-        source.status_label,
+        isQQ ? source.group_number : "", source.status_label,
         source.last_success_at ? `上次成功 ${fmtDateTime(source.last_success_at)}` : "",
       ].filter(Boolean).join(" · ");
       main.append(el("span", {}, meta));
@@ -666,11 +684,16 @@
       const rename = el("button", { type: "button", class: "btn btn-quiet btn-compact" }, "改名");
       rename.disabled = wxBusy;
       rename.addEventListener("click", () => {
-        const value = window.prompt("修改微信群全名（不含人数）。只改名单，不会立即读取。", source.conversation_name);
+        const value = window.prompt(isQQ ? "修改 QQ 群显示名称" : "修改微信群全名（不含人数）。只改名单，不会立即读取。", source.conversation_name);
         if (value === null || value.trim() === "" || value.trim() === source.conversation_name) return;
         changeWechatGroup({ action: "rename", id: source.id, name: value.trim() });
       });
-      wxList.append(el("div", { class: "wechat-row" }, main, toggle, rename));
+      const del = el("button", {type:"button", class:"btn btn-quiet btn-compact"}, "删除");
+      del.onclick = () => {
+        if (window.confirm("从同步名单删除「" + source.conversation_name + "」？不会退出群聊，已有任务、日程和历史记录将保留。"))
+          changeWechatGroup({action:"delete", id:source.id});
+      };
+      wxList.append(el("div", { class: "wechat-row" }, main, toggle, rename, del));
     }
     setWechatBusy(wxBusy);
   }
@@ -680,13 +703,14 @@
     wxBusy = true;
     setWechatBusy(true);
     try {
-      await postJson("/api/wechat/group/" + payload.action, payload);
+      await postJson((isQQ ? "/api/qq/group/" : "/api/wechat/group/") + payload.action, payload);
       await refreshState();
       drawWechat();
-      if (payload.action === "toggle") {
+      if (payload.action === "delete") showToast("已从同步名单删除");
+      else if (payload.action === "toggle") {
         showToast(payload.enabled ? "已启用；下一次同步时读取" : "已暂停；不会在下一轮读取");
       } else if (payload.action === "rename") {
-        showToast("群名已更新；OCR 进度会重新开始");
+        showToast(isQQ ? "QQ 群显示名称已更新" : "群名已更新；OCR 进度会重新开始");
       }
     } catch (error) {
       wxMessage.textContent = error.message;
@@ -700,14 +724,17 @@
     if (wxBusy) return;
     const name = wxSearch.value.trim();
     if (!name) {
-      wxMessage.textContent = "请输入单行微信群全名，不含末尾人数。";
+      wxMessage.textContent = isQQ ? "请输入 QQ 群名称" : "请输入单行微信群全名，不含末尾人数。";
       wxSearch.focus();
       return;
     }
     wxBusy = true;
     setWechatBusy(true);
     try {
-      await postJson("/api/wechat/group/add", { name });
+      if (isQQ) {
+        await postJson("/api/qq/group/add", {name,account:$("qq-account").value.trim(),room:$("qq-room").value.trim()});
+        $("qq-room").value = "";
+      } else await postJson("/api/wechat/group/add", { name });
       wxSearch.value = "";
       await refreshState();
       drawWechat();
@@ -739,7 +766,7 @@
 
   function openWechatDialog() {
     wxSearch.value = "";
-    drawWechat();
+    selectPlatform(false);
     wxDialog.showModal();
   }
   $("open-wechat").addEventListener("click", openWechatDialog);
