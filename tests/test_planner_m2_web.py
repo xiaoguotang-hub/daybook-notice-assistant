@@ -20,11 +20,11 @@ class TestPlannerM2WebStatic(unittest.TestCase):
 
     def test_only_existing_readonly_planner_endpoints_are_fetched(self):
         # M2 assumptions ride the existing preview payload; the one added
-        # endpoint only parses a PDF in memory for preview (no writes/worker).
+        # endpoints only parse an uploaded file in memory for preview (no writes/worker).
         fetch_calls = re.findall(r'fetch\(([^\n]+)', self.js)
         self.assertEqual(
             re.findall(r'fetch\("([^"]+)"', self.js),
-            ["/api/planner/context?days=7", "/api/planner/timetable/pdf", "/api/planner/preview"],
+        ["/api/planner/context?days=7", "/api/planner/timetable/ai", "/api/planner/timetable/pdf", "/api/planner/preview"],
         )
         for forbidden in ("/api/planner/apply", "/api/planner/undo", "/api/planner/progress", "/api/tasks", "/api/sync", "/api/reminders"):
             self.assertNotIn(forbidden, self.js)
@@ -32,7 +32,7 @@ class TestPlannerM2WebStatic(unittest.TestCase):
         self.assertNotIn("innerHTML =", self.js)
         self.assertNotIn("eval(", self.js)
         self.assertNotIn("new Function", self.js)
-        self.assertEqual(len(fetch_calls), 3)
+        self.assertEqual(len(fetch_calls), 4)
 
     def test_m2_capability_gate_keeps_old_backend_safe(self):
         self.assertIn('context.planner_version === "m2"', self.js)

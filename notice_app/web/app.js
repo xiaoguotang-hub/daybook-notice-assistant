@@ -28,6 +28,7 @@
     waiting_for_sources: "等待选择监听的群",
     error: "同步异常",
     stopped: "同步已停止",
+    no_worker: "仅页面模式（未启用同步线程）",
   };
 
   const state = {
@@ -432,7 +433,11 @@
     if (!data) return { cls: "is-loading", text: "正在连接本地服务…" };
     const runtime = data.runtime || {};
     const enabled = data.sources.filter((source) => source.enabled);
-    if (!runtime.worker_running) return { cls: "is-muted", text: "后台同步未运行" };
+    if (!runtime.worker_running) {
+      return runtime.phase === "no_worker"
+        ? { cls: "is-muted", text: "仅页面模式 · 同步未启用" }
+        : { cls: "is-muted", text: "后台同步未运行" };
+    }
     if (runtime.syncing || runtime.phase === "syncing") {
       if (runtime.active_scope==="qq_review") return {cls:"is-working",text:"QQ 补读中…"};
       if (runtime.visual_progress?.startsWith("第二轮")) return {cls:"is-working",text:"正在补同步…"};
@@ -466,6 +471,15 @@
     els.syncPill.className = `sync-pill ${info.cls}`;
     els.syncText.textContent = info.text;
     els.syncPill.title = data?.runtime?.visual_progress || info.text;
+    if (data) {
+      const runtime = data.runtime || {};
+      els.syncNow.disabled = !runtime.worker_running;
+      els.syncNow.title = runtime.worker_running
+        ? "手动同步已启用的 QQ 群和微信群"
+        : runtime.phase === "no_worker"
+          ? "当前以 --no-worker 只开了页面，后台同步线程未启用。请双击 Start-Daybook.cmd 或运行 python -m notice_app daemon 重启。"
+          : "后台同步线程未运行，无法请求同步。请用默认 daemon 模式启动。";
+    }
   }
 
   function renderRunBanner(data) {
@@ -768,7 +782,12 @@
         (gaps.length>1?"等 "+gaps.length+" 个群":"")+"有 "+count+" 条记录无法解码，正常消息可继续同步。请在设置中查看时间并到原群核对。"});
     }
     if (!runtime.worker_running) {
-      messages.push({ level: "warn", text: "后台同步线程没有运行；当前页面只能查看已有事务，不会自动读取新消息。" });
+      messages.push({
+        level: "warn",
+        text: runtime.phase === "no_worker"
+          ? "当前以 --no-worker 只开了页面，后台同步线程未启用。请关闭窗口，双击 Start-Daybook.cmd（或运行 python -m notice_app daemon）重新启动后再同步。"
+          : "后台同步线程没有运行；当前页面只能查看已有事务，不会自动读取新消息。",
+      });
     }
     if (runtime.exporter?.available === false && enabled.some(s=>s.platform==="qq")) {
       messages.push({ level: "warn", text: "QQ 导出器未就绪，暂时无法读取 QQ 消息。" });
@@ -5231,7 +5250,7 @@
       showToast(error.message || "无法请求同步", { error: true });
     } finally {
       setTimeout(() => {
-        els.syncNow.disabled = false;
+        els.syncNow.disabled = Boolean(state.data && !state.data.runtime?.worker_running);
         $("sync-action").textContent = original;
       }, 1800);
     }

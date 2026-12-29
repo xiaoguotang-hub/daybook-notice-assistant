@@ -1872,6 +1872,54 @@
     lockSection.classList.add("planner-rules-only");
     details.append(lockSection);
 
+    const aiSection = make("section", "planner-m2-section planner-m2-ai planner-calendar-items");
+    aiSection.append(make("h4", "", "AI 智能识别课表（可用原始文件）"));
+    aiSection.append(make("p", "muted", "上传原始课表 PDF / TXT / CSV / XLSX / DOCX / ICS（≤5MB）。会提取文件文字发送给当前配置的模型，生成标准周课表规则；只有后半学期的课会按“第10–16周”之类的精确周次保留，不会擅自改成全学期。先预览核对，再点“加入本次临时课表”才写入浏览器本地草稿；不写正式库。"));
+    const aiFile = document.createElement("input");
+    aiFile.type = "file"; aiFile.id = "planner-m2-ai-file";
+    aiFile.accept = ".pdf,.txt,.md,.csv,.tsv,.json,.ics,.xlsx,.docx";
+    aiFile.setAttribute("aria-label", "选择任意课表原始文件交给 AI 识别");
+    const aiStatus = make("p", "planner-source__meta"); aiStatus.id = "planner-m2-ai-status";
+    aiFile.addEventListener("change", async () => {
+      const chosen = aiFile.files && aiFile.files[0];
+      if (!chosen) return;
+      try {
+        if (chosen.size > 5 * 1024 * 1024) {
+          setStickyBanner({ kind: "error", message: "AI 课表文件超过 5MB 上限，未导入。" });
+          aiFile.value = ""; return;
+        }
+        aiStatus.textContent = "正在提取文件文字并让 AI 识别课表…（可能需要几十秒，请勿关闭页面）";
+        aiFile.disabled = true;
+        const data = await readFileBase64(chosen);
+        const response = await fetch("/api/planner/timetable/ai", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ filename: chosen.name, data }),
+        });
+        let result = null;
+        try { result = await response.json(); } catch (_) { /* non-JSON error */ }
+        if (!response.ok || !result || !result.ok) throw new Error((result && result.error) || ("HTTP " + response.status));
+        pdfPreview = result;
+        pdfConfirmPending = false;
+        setStickyBanner(null);
+        const termInput = $("planner-m2-term");
+        if (result.term_start && termInput && !termInput.value) termInput.value = result.term_start;
+        if (termInput && termInput.value) draft.m2.term_start = termInput.value;
+        const count = result.counts && result.counts.rules ? result.counts.rules : (result.weekly_classes || []).length;
+        aiStatus.textContent = "AI 识别完成：" + count + " 条周课表规则（" + chosen.name + "）。"
+          + (result.term_start ? "第1周起始日建议 " + result.term_start + "，请核对。" : "未确认第1周起始日，请在上方填写。")
+          + "确认下方预览后点“加入本次临时课表”。";
+        renderM2PdfPanel();
+      } catch (error) {
+        aiFile.value = "";
+        aiStatus.textContent = "";
+        setStickyBanner({ kind: "error", message: "AI 课表识别失败：" + (error && error.message ? error.message : "未知错误") });
+      } finally {
+        aiFile.disabled = false;
+      }
+    });
+    aiSection.append(aiFile, aiStatus);
+    details.append(aiSection);
+
     const pdfSection = make("section", "planner-m2-section planner-m2-pdf planner-calendar-items");
     pdfSection.append(make("h4", "", "本地 PDF 课表导入（本科学生课表）"));
     pdfSection.append(make("p", "muted", "选择教务系统开放下载的课表 PDF。只在本机解析并预览；点“加入本次临时课表”后才进入当前草稿，不写正式库、不改官方时间。PDF只有节次，默认钟点按默认本科作息填入，请核对。"));
@@ -1910,7 +1958,7 @@
     const pdfButtons = make("div", "planner-m2-inline");
     const pdfAdd = makeButton("btn btn-outline btn-compact", "加入本次临时课表", () => addPdfTimetable());
     pdfAdd.id = "planner-m2-pdf-add";
-    const pdfRemove = makeButton("btn btn-quiet btn-compact", "移除全部 PDF 课表", () => removePdfTimetable());
+    const pdfRemove = makeButton("btn btn-quiet btn-compact", "移除全部导入课表", () => removePdfTimetable());
     pdfRemove.id = "planner-m2-pdf-remove";
     pdfButtons.append(pdfAdd, pdfRemove);
     pdfSection.append(pdfButtons);
@@ -2304,10 +2352,10 @@
     let addText = "加入本次临时课表";
     if (!pdfPreview) {
       if (pdfRules.length) {
-        status.append(make("strong", "", `已有 ${pdfRules.length} 条来自 PDF 的课表规则 · `));
+        status.append(make("strong", "", `已有 ${pdfRules.length} 条导入的课表规则 · `));
         status.append(make("span", "", "重新选择同一份课表可预览并按内容比对。"));
       } else {
-        status.append(make("span", "", "尚未选择本地课表 PDF。支持高校教务系统下载的本科学生课表；只在本机解析。"));
+        status.append(make("span", "", "尚未选择课表文件。可用上方 AI 智能识别，或课表 PDF / ICS 预览。"));
       }
     } else if (!pdfRules.length) {
       const counts = pdfPreview.counts || {};
@@ -2322,7 +2370,7 @@
       addText = `比对并确认更新（＋${diff.added.length} / －${diff.removed.length} / ～${diff.changed.length}）`;
     } else {
       const counts = pdfPreview.counts || {};
-      status.append(make("strong", "", `已加入本次 PDF 课表，内容一致${diff.protectedCount ? `（手改保留 ${diff.protectedCount} 条不覆盖）` : ""} · `));
+        status.append(make("strong", "", `已加入导入课表，内容一致${diff.protectedCount ? `（手改保留 ${diff.protectedCount} 条不覆盖）` : ""} · `));
       status.append(make("span", "", `${pdfPreview.filename || "课表.pdf"} · ${counts.offerings || 0} 个排课 / ${counts.rules || 0} 条规则`));
       addText = "已加入本次临时课表";
     }
@@ -2332,7 +2380,7 @@
     }
     if (remove) {
       remove.disabled = pdfRules.length === 0;
-      remove.textContent = pdfRules.length ? `移除全部 PDF 课表（${pdfRules.length}）` : "移除全部 PDF 课表";
+      remove.textContent = pdfRules.length ? `移除全部导入课表（${pdfRules.length}）` : "移除全部导入课表";
     }
     if (!result) return;
     result.replaceChildren();
@@ -2341,7 +2389,11 @@
     const termBits = [term.title, term.college, term.major, term.class_name].filter(Boolean);
     if (termBits.length) result.append(make("p", "planner-m2-pdf-meta", "识别：" + termBits.join(" · ")));
     const counts = pdfPreview.counts || {};
-    result.append(make("p", "planner-source__meta", `解析 ${counts.pages || 0} 页：${counts.offerings || 0} 个排课 → ${counts.rules || 0} 条周课表规则，待核对 ${counts.warnings || 0}。`));
+    if (pdfPreview.source === "ai-raw-file") {
+      result.append(make("p", "planner-source__meta", `AI 已提取 ${counts.offerings || 0} 个排课候选 → ${counts.rules || 0} 条周课表规则，待核对 ${counts.warnings || 0}。`));
+    } else {
+      result.append(make("p", "planner-source__meta", `解析 ${counts.pages || 0} 页：${counts.offerings || 0} 个排课 → ${counts.rules || 0} 条周课表规则，待核对 ${counts.warnings || 0}。`));
+    }
     if (diff && (diff.actionable > 0 || diff.protectedCount > 0)) {
       const diffBox = make("div", "planner-m2-pdf-diff");
       diffBox.id = "planner-m2-pdf-diff";
@@ -2354,7 +2406,7 @@
         diffList.append(make("li", "", `～ 修改：${change.incoming.title || "（未命名）"} · ${details}`));
       }
       if (diff.protectedCount) {
-        diffList.append(make("li", "", `已手改保留 ${diff.protectedCount} 条：不会自动覆盖；如需按新版 PDF 更新，请先删除该条手改规则再重新导入。`));
+        diffList.append(make("li", "", `已手改保留 ${diff.protectedCount} 条：不会自动覆盖；如需按新版导入更新，请先删除该条手改规则再重新导入。`));
       }
       diffBox.append(diffList);
       result.append(diffBox);
@@ -2380,7 +2432,7 @@
       confirmBox.style.flexWrap = "wrap";
       confirmBox.style.alignItems = "center";
       confirmBox.style.gap = "8px";
-      confirmBox.append(make("p", "", "确认后按上方差异更新本次临时课表：新增的加入、删除的移除、修改的更新为 PDF 新内容；手填课程和已手改规则保留。只改浏览器草稿，不写正式库。"));
+      confirmBox.append(make("p", "", "确认后按上方差异更新本次临时课表：新增的加入、删除的移除、修改的更新为导入的新内容；手填课程和已手改规则保留。只改浏览器草稿，不写正式库。"));
       const confirm = makeButton("btn btn-primary btn-compact", "确认更新本次临时课表", () => confirmPdfTimetableUpdate());
       confirm.id = "planner-m2-pdf-confirm";
       const cancel = makeButton("btn btn-quiet btn-compact", "取消", () => cancelPdfTimetableUpdate());
@@ -2400,7 +2452,8 @@
       for (let index = 0; index + 1 < bells.length; index += 2) {
         pairs.push(`${bells[index].period}-${bells[index + 1].period}节 ${bells[index].start}–${bells[index + 1].end}`);
       }
-      result.append(make("p", "planner-m2-pdf-bell", "默认钟点（默认本科，请核对）：" + pairs.join(" · ") + "。导入后可在每条规则的开始/结束输入框修改实际时间。"));
+      const bellLabel = pdfPreview.source === "ai-raw-file" ? "AI 换算所用默认作息（如原本只有节次，请核对）" : "默认钟点（默认本科，请核对）";
+      result.append(make("p", "planner-m2-pdf-bell", bellLabel + "：" + pairs.join(" · ") + "。导入后可在每条规则的开始/结束输入框修改实际时间。"));
     }
   }
 
@@ -2479,7 +2532,7 @@
       const end = m2Input("time", rule.end); end.setAttribute("aria-label", "结束时间"); bindM2Field(end, "weekly_classes", index, "end", "string");
       const exactWeeks = Array.isArray(rule.week_list) && rule.week_list.length > 0;
       const weeks = m2Select(exactWeeks ? [["all", "精确周次"]] : [["all", "每周"], ["odd", "单周"], ["even", "双周"]], exactWeeks ? "all" : rule.weeks); weeks.setAttribute("aria-label", "周次"); bindM2Field(weeks, "weekly_classes", index, "weeks", "string");
-      if (exactWeeks) { weeks.disabled = true; weeks.title = "PDF 导入的精确周次；需改动请删除规则后重新导入"; }
+      if (exactWeeks) { weeks.disabled = true; weeks.title = "导入的精确周次；需改动请删除规则后重新导入"; }
       const skipLabel = make("label", "planner-m2-check");
       const skip = document.createElement("input"); skip.type = "checkbox"; skip.checked = Boolean(rule.skip_exam_weeks); skip.setAttribute("aria-label", "考试周停课");
       bindM2Field(skip, "weekly_classes", index, "skip_exam_weeks", "bool");
@@ -2705,6 +2758,15 @@
     const add = makeButton("btn btn-primary btn-compact","＋ 新地点 / 路线", () => editor("",origin));
     add.title = "添加通勤地点对";
     head.append(add);
+    if (rows.length) {
+      const clearAll = makeButton("btn btn-quiet btn-compact", "清空全部路线", () => {
+        if (!window.confirm(`清空全部 ${rows.length} 条路线记录？地点名称仍会从课表和任务地点保留，但所有通勤时间将变为未连通。`)) return;
+        commit([], "", origin);
+      });
+      clearAll.id = "route-clear-all";
+      clearAll.title = "清空全部步行路线记录";
+      head.append(clearAll);
+    }
     box.append(head);
     const pickers = make("div","route-pickers");
     const fromPick = m2Select(all.map(n => [n,n]),origin);
@@ -2724,6 +2786,16 @@
       const title = !trip ? "未连通" : (inferred ? "约 " : "") + trip.minutes + " 分钟";
       detail.append(make("strong","",title),make("span","",trip ? trip.path.join(" → ") : origin + " → " + target));
       detail.append(makeButton("btn btn-outline btn-compact", trip && !inferred ? "编辑路线" : "补充直达", () => editor(origin,target)));
+      if (trip && trip.path.length === 2) {
+        const deleteDirection = makeButton("btn btn-quiet btn-compact", "删除此方向", () => {
+          const old = rows.find(t => t.from.trim() === origin && t.to.trim() === target);
+          if (!old) return;
+          if (!window.confirm("删除 " + origin + " → " + target + " 的记录？返程保留，若存在绕行路线将改用估算。")) return;
+          commit(rows.filter(t => t !== old), origin, target);
+        });
+        deleteDirection.id = "route-delete-direction";
+        detail.append(deleteDirection);
+      }
       box.append(detail);
     }
     if (trip && trip.minutes > 240 && !context?.travel_routing)
@@ -2757,6 +2829,15 @@
       label.append(both," 同时添加返程（相同分钟）");
       const msg = make("span","route-note");
       const buttons = make("div","route-buttons");
+      const deletePlace = makeButton("btn btn-quiet btn-compact","删除该地点全部路线",()=>{
+        const x = src.value.trim();
+        const involved = rows.filter(t => t.from.trim() === x || t.to.trim() === x);
+        if (!x || !involved.length) return;
+        if (!window.confirm(`删除地点「${x}」的全部 ${involved.length} 条路线？其它地点之间的路线保留。`)) return;
+        commit(rows.filter(t => t.from.trim() !== x && t.to.trim() !== x), "", origin === x ? "" : origin);
+      });
+      deletePlace.id = "route-delete-place";
+      deletePlace.hidden = true;
       const save = makeButton("btn btn-primary btn-compact","保存路线", () => {
         const x = src.value.trim(), y = dst.value.trim(), w = minutes.valueAsNumber;
         if (!x || !y || x === y) { msg.textContent = "请选择两个不同的地点。"; return; }
@@ -2776,15 +2857,18 @@
       function update() {
         const x = src.value.trim(), y = dst.value.trim();
         const old = edge(x,y), back = edge(y,x);
+        const involved = rows.filter(t => t.from.trim() === x || t.to.trim() === x);
         minutes.value = old?.minutes ?? "";
         remove.hidden = !old;
+        deletePlace.hidden = !x || !involved.length;
+        deletePlace.textContent = "删除该地点全部路线" + (involved.length ? `（${involved.length}）` : "");
         both.disabled = Boolean(back);
         both.checked = !back && !old;
         msg.textContent = back ? "返程已有 " + back.minutes + " 分钟，保持原值。" : "双向步行只填一次。单行或返程耗时不同请取消勾选。";
       }
       src.onchange = dst.onchange = update;
       update();
-      buttons.append(save,makeButton("btn btn-outline btn-compact","取消", () => {edit.hidden=true;}),remove);
+      buttons.append(save,makeButton("btn btn-outline btn-compact","取消", () => {edit.hidden=true;}),remove,deletePlace);
       edit.append(m2Field("出发地",src),m2Field("到达地",dst),m2Field("步行分钟",minutes),label,msg,buttons);
       (a && b ? minutes : src).focus();
     }

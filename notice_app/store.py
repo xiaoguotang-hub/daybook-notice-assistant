@@ -27,10 +27,10 @@ from .recurrence import (
     resolved_until_date,
     within_event_cap,
 )
+from .paths import PROJECT_ROOT
 
 
 SHANGHAI = timezone(timedelta(hours=8), name="Asia/Shanghai")
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_VERSION = 2
 
 

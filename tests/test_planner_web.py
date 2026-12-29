@@ -70,9 +70,9 @@ class TestPlannerWebStatic(unittest.TestCase):
         self.assertIn("textContent", self.js)
         self.assertIn("createElement", self.js)
         # Only read-only planner endpoints may be called by the new UI; the PDF
-        # endpoint parses an uploaded timetable in memory and writes nothing.
+        # endpoints parse an uploaded timetable in memory and write nothing.
         fetch_targets = set(re.findall(r'fetch\("([^"]+)"', self.js))
-        self.assertEqual(fetch_targets, {"/api/planner/context?days=7", "/api/planner/timetable/pdf", "/api/planner/preview"})
+        self.assertEqual(fetch_targets, {"/api/planner/context?days=7", "/api/planner/timetable/ai", "/api/planner/timetable/pdf", "/api/planner/preview"})
         for forbidden in (
             "/api/tasks",
             "/api/sync",

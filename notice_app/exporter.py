@@ -12,9 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from notice_parser.ingest import LoadedInput, load_input_text
-
-
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+from .paths import PROJECT_ROOT
 
 
 class ExporterError(RuntimeError):
@@ -75,7 +73,8 @@ def resolve_exporter_command(project_root: str | Path | None = None) -> Exporter
 
     source_hint = os.environ.get("CHATLOG_KEEPER_SRC")
     candidates: list[ExporterCommand] = []
-    if source_hint:
+    frozen = bool(getattr(sys, "frozen", False))
+    if source_hint and not frozen:
         candidates.append(
             ExporterCommand(
                 (sys.executable, "-m", "chatlog_keeper.cli"),
@@ -84,7 +83,7 @@ def resolve_exporter_command(project_root: str | Path | None = None) -> Exporter
             )
         )
     tool_dir = root / "tools" / "chatlog-keeper"
-    if (tool_dir / "chatlog_keeper" / "cli.py").exists():
+    if not frozen and (tool_dir / "chatlog_keeper" / "cli.py").exists():
         candidates.append(
             ExporterCommand(
                 (sys.executable, "-m", "chatlog_keeper.cli"), tool_dir, "python-source"

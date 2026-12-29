@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
-from notice_parser.client import DeepSeekClient
-from notice_parser.config import Settings, save_env_updates
+from notice_parser.client import DeepSeekClient, DeepSeekError
+from notice_parser.config import ConfigError, Settings, save_env_updates
 from notice_parser.output import FLAG_LABELS
 from notice_parser.profiles import ProfileError, load_profile, save_profile
 from notice_parser.providers import (
@@ -24,6 +24,7 @@ from notice_parser.providers import (
     normalize_base_url,
     provider_options,
 )
+from .paths import resource_root
 
 from . import __version__, briefing, coverage, daily_instances, event_prep, notice_changes
 from .backup import BACKUP_NAME_RE, backup_dir_for, create_backup, list_backups
@@ -46,7 +47,7 @@ from .visual import group_row, is_visual
 
 
 LOG = logging.getLogger("notice_app.server")
-WEB_DIR = Path(__file__).resolve().parent / "web"
+WEB_DIR = resource_root() / "notice_app" / "web"
 
 PLATFORM_LABELS = {"wechat": "微信", "qq": "QQ"}
 SOURCE_STATUS_LABELS = {
@@ -94,6 +95,25 @@ def _display_status(task: dict[str, Any]) -> str:
         if isinstance(event, dict) and event.get("at"):
             return "event"
     return task["ai_status"]
+
+
+def _worker_unavailable_payload(runtime: Any) -> dict[str, Any]:
+    """Explain why sync cannot run instead of telling a daemon user to use daemon."""
+    snapshot = runtime.snapshot()
+    if snapshot.get("phase") == "stopped" and snapshot.get("last_error"):
+        return {"ok": False, "code": "config_error", "error": str(snapshot["last_error"])}
+    if snapshot.get("phase") == "no_worker":
+        return {
+            "ok": False,
+            "code": "worker_disabled",
+            "error": "后台同步线程未启用：当前用 --no-worker 只开了网页（调试模式）。"
+                     "请关闭这个窗口，双击 Start-Daybook.cmd（或运行 python -m notice_app daemon）重新启动。",
+        }
+    return {
+        "ok": False,
+        "code": "worker_unavailable",
+        "error": "后台同步线程尚未就绪。请稍候重试；如持续出现，请用默认 daemon 模式重新启动。",
+    }
 
 
 def _requested_snooze_until(payload: dict[str, Any], now: datetime) -> datetime:
@@ -556,6 +576,8 @@ class Handler(BaseHTTPRequestHandler):
                     "service": "notice-assistant",
                     "version": __version__,
                     "time": now_iso(),
+                    "worker_running": bool(self.ctx.runtime.snapshot().get("worker_running")),
+                    "phase": self.ctx.runtime.snapshot().get("phase"),
                 }
             )
         if path == "/api/planner/context":
@@ -744,7 +766,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json({"ok": False, "error": "请提交 JSON"}, status=415)
         payload = self._read_json(
             limit=(
-                8 * 1024 * 1024 if path == "/api/planner/timetable/pdf"
+                8 * 1024 * 1024 if path in ("/api/planner/timetable/pdf", "/api/planner/timetable/ai")
                 else 512 * 1024 if path == "/api/profile/import"
                 else 64 * 1024
             )
@@ -883,6 +905,18 @@ class Handler(BaseHTTPRequestHandler):
                 LOG.exception("timetable pdf parse failed")
                 return self._json({"ok": False, "error": "课表 PDF 解析失败，请稍后重试"}, status=500)
             return self._json(result)
+        if path == "/api/planner/timetable/ai":
+            from .planner.timetable_ai import TimetableAiError, parse_timetable_upload_ai
+            try:
+                result = parse_timetable_upload_ai(payload, self.ctx.settings)
+            except TimetableAiError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            except (DeepSeekError, ConfigError) as exc:
+                return self._json({"ok": False, "error": "AI 课表识别失败：" + str(exc)}, status=502)
+            except Exception:
+                LOG.exception("timetable ai parse failed")
+                return self._json({"ok": False, "error": "AI 课表识别失败，请稍后重试"}, status=500)
+            return self._json(result)
         if path in ("/api/planner/apply", "/api/planner/undo", "/api/planner/preparation", "/api/planner/progress"):
             from .planner.adoption import change, Conflict
             from .planner.service import StaleRevisionError
@@ -993,7 +1027,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/visual/stop":
             worker = self.ctx.worker
             if worker is None:
-                return self._json({"ok": False, "error": "同步线程未启动"}, status=503)
+                return self._json(_worker_unavailable_payload(self.ctx.runtime), status=503)
             if not self.ctx.runtime.snapshot().get("syncing"):
                 return self._json({"ok": True, "stopping": False})
             worker.stop_visual()
@@ -1102,10 +1136,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/sync":
             worker = self.ctx.worker
             if worker is None:
-                return self._json(
-                    {"ok": False, "error": "同步线程未启动，请用 daemon 模式运行"},
-                    status=503,
-                )
+                return self._json(_worker_unavailable_payload(self.ctx.runtime), status=503)
             scope = payload.get("scope", "all")
             if scope not in ("all", "wechat", "failed", "suspect", "qq_review"):
                 return self._json({"ok": False, "error": "无效同步范围"}, status=400)

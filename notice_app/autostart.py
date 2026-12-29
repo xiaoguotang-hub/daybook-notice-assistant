@@ -8,9 +8,9 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from .paths import PROJECT_ROOT
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TASK_NAME = "NoticeAssistant"
 SCRIPTS = PROJECT_ROOT / "scripts"
 DATA_DIR = PROJECT_ROOT / "data"

@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.0.1（2026-12-28）** · 公开脱敏快照
+**当前版本：1.0.2（2026-12-29）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -17,6 +17,8 @@ DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群�
 > **开源项目与致谢**：DAYBOOK 使用了多个开源项目。完整清单、用途与许可证见 **[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)**。随仓库分发的是 **chatlog-keeper**（MIT，Copyright © 2026 labazhou2024）的本地修改版。
 
 > **1.0.1 可用性修复（2026-12-28）**：设置拆成「可修改设置 / 运行状态」；模型 API 置顶，新增 OpenAI 兼容供应商预设和自定义 `base_url`，可填 Key → 获取模型 → 选择并保存（只存本地 `.env`，不回显）。新增网页导入用户档案。顶栏新增“添加微信群”，读取时有全页进度条与停止按钮；任务视图按“时间范围 / 快捷视图”分组，并加“当前位置”条；四主题日历整格点击只选日期、右上“展开”才看详情。修了月刊周末选中看不清、轨道日历外圈越转越偏、地点栏空白误开下拉、无待办时概览红点、禁用按钮转圈光标、窄屏顶栏溢出。详见 [1.0.1 发布说明](RELEASE_NOTES_1.0.1.md)。
+
+> **1.0.2（2026-12-29）**：课表新增 **AI 智能识别原始文件**（PDF/TXT/CSV/XLSX/DOCX/ICS → 标准周课表，保留 `week_list`，后半学期只排对应周）；步行路网可**删除此方向 / 删除该地点全部路线 / 清空全部路线**；修正 `--no-worker` 调试启动的“立即同步”误报并加正确 `Start-Daybook.cmd`；`.env` 的 `NOTICE_ASSISTANT_PORT` 生效；新增可双击的 Windows **onedir exe**（`Daybook.exe` + `_internal`）。详见 [1.0.2 发布说明](RELEASE_NOTES_1.0.2.md)。
 
 ## 主要功能
 
@@ -109,6 +111,33 @@ Copy-Item config\profile.example.json config\profile.json
 - 填该供应商的 API Key 后点 **获取模型** → 从返回模型下拉选一个（也可手动填模型名）→ **保存并应用**。当前同步与手动录入立即使用新设置，不用重启。接口不提供 `/models` 或网络失败时会提示，仍可手填模型。
 - Key 只保存在本机 `.env`；页面、`/api/state`、诊断不回显。旧的手动 `.env` 配置方式仍有效。
 - **设置 → 可修改设置 → 用户档案 → 导入用户档案 JSON**：至少要有非空 `name`，`groups` 必须为对象。成功后原子写入 `config/profile.json`，旧档备份为 `config/profile.json.bak`，页面档案名立即更新。仍可手动使用 `config/profile.example.json`。
+
+## 1.0.2：课表 AI、路线删除、no-worker 与 Windows exe
+
+### 课表 AI 原始文件识别
+
+- 进入 **时间沙盘 → 课表日历**，在「AI 智能识别课表（可用原始文件）」选文件：**PDF / TXT / MD / CSV / TSV / JSON / ICS / XLSX / DOCX**，≤5MB。本机提取文字后发送给当前配置的模型（不发送 API Key），由服务端严格校验、去重成与手填/PDF 同样结构的 `weekly_classes`。
+- **精确周次**：`第10–16周` → `week_list=[10..16]`，只在第10周起排课；`1–8、10–16周`、单/双周也都保留。AI 只在文件明确时建议 `term_start`（第1周起始日）；输入框空时自动填入供核对。原后端 `expand_timetable` 按 `term_start + week_list` 精确筛周，解决“只有后半学期上课”的课。
+- 有多个时段会拆多条；教师、教室、节次可一起识别。只有源文件只有节次时才用内置默认作息（08:00–21:20）；预览会提示核对。扫描/图片型 PDF 若提不出文字，会提示改用可复制文字的版本。
+- 预览确认后点「加入本次临时课表」→ 如有差异再勾确认；**只写浏览器本地草稿，不写正式库**。原有专用 PDF 解析（不耗模型）和 ICS 导入仍在；AI 是通用兜底。预览/差异/移除现在同时覆盖 PDF 与 AI 导入课表。
+
+### 路线删除
+
+时间沙盘 → 任务与资源 → 步行路网：直达路线详情行有 **删除此方向**；编辑路线里可以 **删除该地点全部路线**（清理错地点/孤立节点）；路网标题旁 **清空全部路线**。都需确认、只改本地草稿并重算连通与估算。
+
+### `--no-worker` 诊断与启动脚本
+
+- `--no-worker` 只是“只开网页”的调试模式，不会创建同步线程。现在 `runtime.phase="no_worker"`，顶部/横幅明确说明“后台同步未启用”，**立即同步**按钮禁用并带原因；不再点完才误报“请用 daemon 模式运行”。
+- `/api/sync`、`/api/visual/stop` 的 503 带 `code`：`worker_disabled` / `config_error` / `worker_unavailable`；`/api/health` 增加 `phase`、`worker_running`。
+- 仓库新增正确的根目录 **`Start-Daybook.cmd`**：默认 `python -m notice_app daemon`（带 worker）。旧安装里未跟踪的旧 `Start-Daybook.cmd` 如果含 `--no-worker`，请直接用新文件覆盖或删除旧文件。
+- 修了 `.env` 的 `NOTICE_ASSISTANT_PORT` 不生效：`main()` 先加载 .env 再构造 argparse 默认值。
+
+### Windows 可执行文件（onedir）
+
+- 公开发布包 `daybook-1.0.2-win-x64.zip`：解压后 `Daybook.exe` 与 `_internal\` 必须放同一目录（不要只搬 exe）。双击 `Daybook.exe` 无参数默认运行完整 daemon（含 worker），打印地址，约 2.5 秒后自动打开 `http://127.0.0.1:8765/`。黑色控制台是本机服务窗口，关闭=停止服务。
+- 数据在 exe 同目录 `data/`，`.env`/`config/` 也放旁边；升级时保留它们。首次可只开网页，在「设置 → 模型 API」填 Key→获取模型→保存，不必手改 `.env`。
+- 未做代码签名，SmartScreen 可能提示未知发布者。exe 内包含网页、手动录入、课表 AI、微信视觉 OCR 等；**QQ 只读导入**需要 Python 版 + chatlog-keeper（或 `CHATLOG_KEEPER_BIN` 指向外部导出器），该 exe 不捆绑源码导出器。
+- 复现：`pip install -r requirements-build.txt`（PyInstaller 6.22.3）后运行 `powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1`，入口 `scripts/daybook_exe.py`，输出 `dist\daybook-<version>-win-x64\`。用 **onedir** 而非 onefile：onefile bootloader 在含中文的 exe 路径会报 `Could not create temporary directory!`，onedir 已验证中英文路径都能启动。
 
 ## 接入消息来源
 
@@ -209,7 +238,7 @@ Copy-Item config\profile.example.json config\profile.json
 
 公开快照当前已通过：
 
-- Python：**507 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试）。
+- Python：**513 tests OK（skipped=1）**（`unittest discover -s tests -q`；公开快照移除了 3 条依赖私人 PDF/旧交接文件的测试；1.0.1 新增 10 条档案/模型 API/供应商测试与 2 条短群名 OCR 测试；1.0.2 新增 5 条 AI 课表测试 + 1 条 worker 诊断测试）。
 - 时间沙盘 JS：**18/18**（`node --test tests\js\planner_sync.test.mjs`）。
 - 主题构建检查：`python scripts\build_themes.py --check` → 0。
 - 浏览器 E2E：`node tests\e2e\calendar_themes.cjs` → 四主题 + 动效/偏好通过。
@@ -275,3 +304,4 @@ daybook-notice-assistant/
 
 - **1.0.0** — 2026-12-28：四页导航、四主题概览/日历、动态插画、四主题概览重设计、时间沙盘与发布演示片。详见 [RELEASE_NOTES_1.0.0.md](RELEASE_NOTES_1.0.0.md)。
 - **1.0.1** — 2026-12-28：设置分区与模型 API 供应商/获取模型、用户档案导入、微信入口与全局进度条、OCR 自适应与短群名容错、任务视图分组、当前位置条、四主题日历整格选日/右上展开、月刊周末对比度、轨道外盘中心、地点栏误触、红点与禁用光标等可用性修复。详见 [RELEASE_NOTES_1.0.1.md](RELEASE_NOTES_1.0.1.md)。
+- **1.0.2** — 2026-12-29：课表 AI 原始文件识别与精确周次（后半学期）、路线删除、`--no-worker` 明确诊断与正确启动脚本、`.env` 端口生效与 Windows onedir exe。详见 [RELEASE_NOTES_1.0.2.md](RELEASE_NOTES_1.0.2.md)。

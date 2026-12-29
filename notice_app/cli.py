@@ -26,9 +26,9 @@ from .store import Store, now_iso
 from .sync import SyncService
 from .visual import group_row as visual_group_row, is_visual
 from .worker import SyncWorker
+from .paths import PROJECT_ROOT
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 LOG = logging.getLogger("notice_app")
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
@@ -223,6 +223,8 @@ def _cmd_daemon(args: argparse.Namespace) -> int:
     elif not args.no_worker:
         worker = SyncWorker(store, service, runtime)
         worker.manual_only=recovered
+    else:
+        runtime.update(phase="no_worker", worker_running=False)
     ctx = AppContext(
         store=store,
         runtime=runtime,
@@ -475,6 +477,9 @@ def _cmd_key(args: argparse.Namespace) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Load .env before build_parser: the daemon --port default reads the port
+    # from the environment while the parser is constructed.
+    _load_environment()
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")

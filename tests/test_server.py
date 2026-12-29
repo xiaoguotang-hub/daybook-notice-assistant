@@ -745,6 +745,29 @@ class TestServer(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertTrue(any(entry["name"] == payload["backup"] for entry in listing["backups"]))
 
+    def test_worker_unavailable_errors_are_distinct_and_health_reports_phase(self):
+        self.ctx.worker = None
+        self.ctx.runtime.update(phase="no_worker", worker_running=False)
+        status, payload = self.request("POST", "/api/sync", {})
+        self.assertEqual(status, 503)
+        self.assertEqual(payload["code"], "worker_disabled")
+        self.assertIn("--no-worker", payload["error"])
+        self.assertNotIn("请用 daemon 模式运行", payload["error"])
+        status, stopped = self.request("POST", "/api/visual/stop", {})
+        self.assertEqual(status, 503)
+        self.assertEqual(stopped["code"], "worker_disabled")
+        status, health = self.request("GET", "/api/health")
+        self.assertEqual((health["phase"], health["worker_running"]), ("no_worker", False))
+        self.ctx.runtime.update(phase="stopped", last_error="配置错误，暂停同步：坏配置")
+        status, payload = self.request("POST", "/api/sync", {})
+        self.assertEqual(status, 503)
+        self.assertEqual(payload["code"], "config_error")
+        self.assertIn("坏配置", payload["error"])
+        self.ctx.runtime.update(phase="starting", last_error=None)
+        status, payload = self.request("POST", "/api/sync", {})
+        self.assertEqual(status, 503)
+        self.assertEqual(payload["code"], "worker_unavailable")
+
 
 if __name__ == "__main__":
     unittest.main()
