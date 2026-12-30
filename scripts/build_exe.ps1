@@ -14,7 +14,7 @@ $build = Join-Path $root ".runtime\exe-build"
 New-Item -ItemType Directory -Force -Path $build | Out-Null
 $web = Join-Path $root "notice_app\web"
 $fixtures = Join-Path $root "notice_app\planner\fixtures"
-& $python -m PyInstaller --noconfirm --clean --onedir --windowed --name Daybook `
+& $python -m PyInstaller --noconfirm --clean --onedir --windowed --hidden-import pystray._win32 --name Daybook `
     --distpath (Join-Path $build "onedir") `
     --workpath (Join-Path $build "work-dir") `
     --specpath (Join-Path $build "spec-dir") `

@@ -28,6 +28,11 @@ def _public(profile: dict[str, Any], active: str) -> dict[str, Any]:
 
 
 def _seed(settings) -> dict[str, Any]:
+    api_key = str(getattr(settings, "api_key", "") or "")
+    if not api_key:
+        # A fresh install has no provider card until the user adds one (or a
+        # real legacy .env API key is present).
+        return {"version": VERSION, "profiles": [], "active": ""}
     provider = str(getattr(settings, "provider", "") or "deepseek")
     try:
         info = get_provider(provider)
@@ -43,7 +48,7 @@ def _seed(settings) -> dict[str, Any]:
         "preset": provider,
         "base_url": base,
         "model": settings.model,
-        "api_key": settings.api_key or "",
+        "api_key": api_key,
     }
     return {"version": VERSION, "profiles": [profile], "active": "default"}
 
@@ -59,7 +64,6 @@ def load(store, settings) -> dict[str, Any]:
             if (
                 isinstance(candidate, dict)
                 and isinstance(candidate.get("profiles"), list)
-                and candidate["profiles"]
                 and all(isinstance(p, dict) and p.get("id") for p in candidate["profiles"])
             ):
                 data = candidate
@@ -69,7 +73,7 @@ def load(store, settings) -> dict[str, Any]:
         data = _seed(settings)
         _write(store, data)
     if data.get("active") not in {p["id"] for p in data["profiles"]}:
-        data["active"] = data["profiles"][0]["id"]
+        data["active"] = data["profiles"][0]["id"] if data["profiles"] else ""
     return data
 
 
@@ -81,6 +85,11 @@ def directory(store, settings) -> tuple[list[dict[str, Any]], str]:
     data = load(store, settings)
     active = data["active"]
     return [_public(p, active) for p in data["profiles"]], active
+
+
+def same_endpoint(profile, preset, base):
+    return (profile.get("preset") == preset
+            and str(profile.get("base_url") or "").rstrip("/") == base.rstrip("/"))
 
 
 def _clean_name(value: Any) -> str:
@@ -132,6 +141,8 @@ def save(store, settings, payload: dict[str, Any]) -> dict[str, Any]:
     model = _clean_model(payload.get("model") if payload.get("model") is not None else (existing or {}).get("model") or "")
     raw_key = payload.get("api_key")
     key = _clean_key(raw_key) if raw_key is not None else str((existing or {}).get("api_key") or "")
+    if existing and not same_endpoint(existing, preset, base) and (not key or key == existing.get("api_key")):
+        raise ProviderError("切换供应商或接口地址后，请重新配置对应的 API Key")
     if not existing and not key:
         raise ProviderError("请填写 API Key")
     created = existing is None

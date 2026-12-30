@@ -405,7 +405,7 @@ NoticeTheme.register('rhine', function renderRhine(root, ctx) {
     const selectDay = () => ctx.pick(target);
     const num = button("num",selectDay,{"aria-pressed":String(selected),"aria-label":"选择 "+description,
       "aria-current":current?"date":null,title:description},pad(n),
-      (current || selected) && text(current?"今天":"已选"));
+      current && text("今天"));
     cell.append(num);
     cell.append(button("expand",()=>ctx.openDay(target),{"aria-label":"展开 "+description,
       title:"展开当天全部事项"},"展开"));
@@ -1219,8 +1219,8 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
     const counters=box("metrics",...[["today","今日安排"],["all","全部待办"],["review","待确认"]].map(([id,label],n)=>
       button("metric",label+" "+counts[id]+" 项",()=>ctx.openTab(id),
         el("i"),text(label),el("b",{},pad(counts[id])),arrow())));
-    const news=button("brief","查看个人简报与详情",ctx.openBrief,
-      box("subhead","个人简报",el("b",{},pad(counts.unread)),arrow(90)),
+    const news=button("brief","查看今日简报与详情",ctx.openBrief,
+      box("subhead","今日简报",el("b",{},pad(counts.unread)),arrow(90)),
       brief.length?brief.map(item=>box("note",el("small",{},item.kind),text(item.title))):
         box("quiet","暂无未读简报"));
     const rail=box("rail",stamp,counters,news);
@@ -1240,12 +1240,11 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
       const h=el("h1",{title},parts.length===2&&parts.every(p=>p.length<=12)?[parts[0],el("br"),parts[1]]:title);
       if(title.length>22)h.className="long";
       const meta=t?[t.time,t.category,t.location].filter(Boolean):["查看未来七天的安排"];
-      const go=button("open",t?"查看任务 "+title:"查看近七天",t?()=>ctx.openTask(t.id):()=>ctx.openTab("week"),
-        t?"查看任务":"近七天",arrow());
+      const actions=t?box("actions",button("open","查看任务 "+title,()=>ctx.openTask(t.id),"查看任务",arrow())):null;
       body.replaceChildren(
         box("tag",el("i"),"今日焦点",el("small",{},"DAILY FOCUS")),
         h,box("meta",meta.map(label=>text(label))),
-        box("actions",go,button("plan","进入时间沙盘",ctx.openPlanner,"时间沙盘",arrow())));
+        ...(actions?[actions]:[]));
     };
     move(0);
     const page=box("pages",today.length>1&&button("switch","上一项",()=>move(-1),arrow(225)),seq,
@@ -1455,8 +1454,7 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
       agenda.append(btn("task",[t.time,t.title,info].filter(Boolean).join(" · "),()=>ctx.openTask(t.id),
         el("time",{},t.time),box("subject",el("strong",{},t.title),info&&el("small",{},info)),arrow()));
     }
-    if(!today.length)agenda.append(btn("empty","打开时间沙盘",ctx.openPlanner,
-      el("span",{},"今天暂无安排"),"规划时间",arrow()));
+    if(!today.length)agenda.append(el("p",{class:"oh-empty"},"今天暂无安排"));
     if(today.length>3)agenda.append(btn("more","查看全部今日安排",()=>ctx.openTab("today"),"还有 "+(today.length-3)+" 项",arrow()));
     const sky=box("sky",planet(stars[0])), star=stars[0], spot=box("spot");
     spot.append(btn("pin","查看全部星标事项",ctx.openStars,el("span",{"aria-hidden":"true"},"✦"),
@@ -1484,9 +1482,9 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
       graph.append(btn("bar",[t.date,t.weekday,t.load,t.weather].join(" · "),()=>ctx.openCapacity(t.date),
         el("small",{},t.load.split(" · ")[0].replace(/\s+/g,"")),box("track",bar),el("span",{},i?t.weekday:"今天")));
     }
-    const forecast=box("forecast",btn("week","打开时间沙盘",ctx.openPlanner,
-      el("strong",{},days.length===7?"七日负荷":"任务负荷"),el("small",{},"时间沙盘",arrow())),
-      days.length?graph:btn("empty","查看近七天的任务",()=>ctx.openTab("week"),"近七天 "+counts.week+" 项",arrow()));
+    const forecast=box("forecast",
+      box("week",el("strong",{},days.length===7?"七日负荷":"任务负荷"),el("small",{},"未来 7 天")),
+      days.length?graph:el("p",{class:"oh-empty"},"近七天暂无负荷数据"));
     root.append(el("section",{class:"home-orbit","aria-label":"今日概览"},box("today",date,agenda),sky,metrics,forecast));
   });
 })();
@@ -1672,7 +1670,7 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
     if(!stars.length)priority.append(el("p",{},"暂无星标事项"));
     if(stars.length>3)priority.append(button("more","查看全部星标事项",ctx.openStars,"另有 "+(stars.length-3)+" 项 →"));
     const index=block("index",heading("本期索引","Index",ctx.openBrief));
-    for(const [label,key,action] of [["未读简报","unread",ctx.openBrief],["待确认","review",()=>ctx.openTab("review")],["近七天","week",()=>ctx.openTab("week")],["全部待办","all",()=>ctx.openTab("all")]]){
+    for(const [label,key,action] of [["未读简报","unread",ctx.openBrief],["待确认","review",()=>ctx.openTab("review")],["全部待办","all",()=>ctx.openTab("all")]]){
       index.append(button("link",label+" "+counts[key]+" 项",action,label,el("span"),el("b",{},String(counts[key]).padStart(2,"0"))));
     }
     root.append(el("section",{class:"home-folio","aria-label":"今日概览"},cover,block("columns",agenda,priority,index)));
@@ -1765,7 +1763,7 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
 
     const heading=(label,extra,link,action)=>div("head",
       el("h2",{},label, extra && el("small",{},extra)),
-      btn("link",link,action,link,icon()));
+      link?btn("link",link,action,link,icon()):"");
     const agenda=div("agenda",heading("今日安排",pad(counts.today),"查看全部",()=>ctx.openTab("today")));
     const list=div("list");
     for(const item of today.slice(0,3)) {
@@ -1774,12 +1772,11 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
         ()=>ctx.openTask(item.id),el("b",{},item.time),
         span(el("strong",{},item.starred && icon(true),item.title),meta && el("small",{},meta)),icon()));
     }
-    if(!today.length)list.append(div("blank","今天暂无安排",
-      btn("link","查看近七天任务",()=>ctx.openTab("week"),"查看近七天",icon())));
+    if(!today.length)list.append(div("blank","今天暂无安排"));
     agenda.append(list);
 
     const days=ctx.days.slice(0,7);
-    const graph=div("graph",heading("任务负荷",null,"时间沙盘",ctx.openPlanner));
+    const graph=div("graph",heading("任务负荷"));
     if(days.length) {
       const axisMax=Math.max(240,Math.ceil(Math.max(...days.map(d=>d.minutes))/120)*120);
       const plot=div("plot");

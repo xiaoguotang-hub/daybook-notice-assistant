@@ -17,6 +17,32 @@ class FakeScreen:
         self.scale = scale
 
 
+class FakeEvent:
+    def __init__(self):
+        self.handlers = []
+
+    def __iadd__(self, handler):
+        self.handlers.append(handler)
+        return self
+
+
+class FakeWindow:
+    def __init__(self):
+        self.events = types.SimpleNamespace(closing=FakeEvent())
+
+    def show(self):
+        pass
+
+    def restore(self):
+        pass
+
+    def hide(self):
+        pass
+
+    def destroy(self):
+        pass
+
+
 class TestDesktopWindow(unittest.TestCase):
     def test_colorref_maps_theme_colors_to_windows_bgr(self):
         self.assertEqual(desktop._colorref("#f3f2ee"), 0x00EEF2F3)
@@ -70,7 +96,8 @@ class TestDesktopWindow(unittest.TestCase):
     def test_run_desktop_uses_webview_window_with_persistent_storage(self):
         fake_webview = types.ModuleType("webview")
         fake_webview.screens = [FakeScreen()]
-        fake_webview.create_window = MagicMock(return_value=object())
+        fake_window = FakeWindow()
+        fake_webview.create_window = MagicMock(return_value=fake_window)
         fake_webview.start = MagicMock()
         with tempfile.TemporaryDirectory() as tmp:
             with patch.dict(sys.modules, {"webview": fake_webview}):
@@ -82,8 +109,14 @@ class TestDesktopWindow(unittest.TestCase):
                                     with patch.object(desktop, "_setup_logging"):
                                         with patch.object(desktop, "_apply_native_chrome_when_ready"):
                                             with patch("notice_app.cli._load_environment"):
-                                                code = desktop.run_desktop()
+                                                with patch("notice_app.tray.TrayController") as tray_cls:
+                                                    with patch.object(desktop, "_shutdown_daemon") as shutdown:
+                                                        code = desktop.run_desktop()
         self.assertEqual(code, 0)
+        self.assertEqual(len(fake_window.events.closing.handlers), 1)
+        self.assertTrue(tray_cls.return_value.start.called)
+        self.assertTrue(tray_cls.return_value.stop.called)
+        shutdown.assert_called_once_with(8765, None)
         args, kwargs = fake_webview.create_window.call_args
         self.assertEqual(args[0], desktop.WINDOW_TITLE)
         self.assertEqual(args[1], "http://127.0.0.1:8765/")

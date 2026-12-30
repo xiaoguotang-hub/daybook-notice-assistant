@@ -40,6 +40,13 @@ button,input,select,textarea {font-family:var(--font-sans)}
 .workspace [hidden],.topbar [hidden]{display:none!important}
 .op-icon {width:18px;height:18px;display:inline-block;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle;pointer-events:none}
 .topbar {z-index:21;color:var(--ink);background:var(--bg);border:0;box-shadow:none;backdrop-filter:none}
+
+/* The app owns a fixed viewport; each page scrolls inside #main instead of
+   moving the whole document (see #11 feedback). The sticky top bar above
+   remains stationary while the workspace below is scrollable. */
+html, body {height:100%}
+body {overflow:hidden}
+#main {height:calc(100svh - var(--desk-top, 72px));overflow-y:auto;overflow-x:clip}
 .topbar__inner {padding-block:0;min-height:78px;gap:18px;align-items:center;position:relative}
 .topbar__inner:after {content:"";height:1px;position:absolute;bottom:0;inset-inline:var(--ops-pad);background:var(--line-strong)}
 .ops-mark {width:48px;height:44px;display:block;color:var(--ink)}
@@ -692,3 +699,31 @@ dialog.dialog::backdrop,#month-day::backdrop,#planner-dialog::backdrop {backgrou
   .run-banner {align-items: flex-start; flex-wrap: wrap; padding: 10px 14px; gap: 8px 10px}
   .run-banner .btn {margin-left: 28px}
 }
+
+/* #10 feedback: a compact, predictable task card.  Only the four core facts
+   (title, time, place, source quote) stay visible; the rest folds away. */
+.task-list .task-card {min-height: 196px}
+.task-list .task-card .task-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.task-core-quote {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 7px 0 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.task-core-quote strong {margin-right: 4px; color: var(--ink)}
+.task-more {margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line)}
+.task-more > summary {cursor: pointer; color: var(--muted); font-size: 13.5px; font-weight: 500}
+.task-more[open] {padding-bottom: 4px}
+.task-list .task-card.is-expanded {min-height: 0}

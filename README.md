@@ -4,7 +4,7 @@
 
 DAYBOOK 是一个面向 Windows 的本地个人事务台：从启用的 QQ 群与微信群中筛选与本人相关、有明确时间的事项，保留原文证据，经用户确认后变成待办与日程；再用「时间沙盘」把截止时间、提前准备、可用时段、课程、通勤和冲突放在一起试算。
 
-**当前版本：1.1.1（2026-12-30）** · 公开脱敏快照
+**当前版本：1.1.2（2026-12-30）** · 公开脱敏快照
 
 <p align="center">
   <a href="media/daybook-promo-1080x1920-60fps.mp4"><img src="assets/cover.jpg" width="380" alt="DAYBOOK 通知助手 发布演示封面"></a>
@@ -183,7 +183,7 @@ Copy-Item config\profile.example.json config\profile.json
 ## 1.0.3：独立桌面窗口（WebView2，非浏览器）
 
 - **双击 `Daybook.exe` = 独立应用窗口**：pywebview + Windows 内置 Edge WebView2，自带标题栏（应用图标 + 「DAYBOOK 通知助手」）和最小化/最大化/关闭；没有浏览器地址栏、标签页、收藏夹，也没有控制台黑窗。系统默认浏览器不会被调用。
-- **后台服务不变**：登录计划任务 `NoticeAssistant` 仍运行 `DAYBOOK\Daybook.exe daemon`。窗口附着到已运行的服务；服务没运行时会在后台启动 `Daybook.exe daemon`。**关闭窗口只关界面，后台同步继续**；再次双击重新打开；窗口已开时只激活原窗口（单实例窗口）。
+- **后台服务不变**：登录计划任务 `NoticeAssistant` 仍运行 `DAYBOOK\Daybook.exe daemon`。窗口附着到已运行的服务；服务没运行时会在后台启动 `Daybook.exe daemon`。**关闭窗口时可选择最小化到托盘或退出应用**，可在设置中更改选择；再次双击重新打开；窗口已开时只激活原窗口（单实例窗口）。
 - **标题栏美化 + 四主题联动**：原 Windows 深色模式黑色标题栏已去掉——启动时通过 DWM 设置为与页面一致的颜色，并由 `notice_app/web/desktop-shell.js` 监听 `notice-theme`、读取 `--masthead-bg` / `--masthead-ink` / `--line`，调用 pywebview JS API 实时重设标题栏底色/文字/边框。莱茵（浅灰奶油）、轨道（深墨绿）、月刊（纸色）、蓝图（品牌蓝）各有配色；另有应用图标（多尺寸 .ico）、Windows AppUserModelID（独立任务栏身份）与按屏幕自适应初始尺寸（1320×880 上限，最小 960×620）。
 - **独立存储**：WebView2 持久存储位于 `data/webview`（`private_mode=False`），保存主题、动效、月历密度、方案核对记录与时间沙盘草稿；它与系统浏览器 localStorage 不互通、不自动迁移。
 - **边界**：原生窗口的 pythonnet/WebView2 组件在**含中文的安装路径**无法加载；已加检测并在中文路径下弹窗提示把整个目录移到英文路径（如 `C:\DAYBOOK`），不会静默崩溃。`Daybook.exe open` 仍可用浏览器备用界面。

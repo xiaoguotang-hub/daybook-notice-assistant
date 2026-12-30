@@ -355,6 +355,56 @@ class TestVisualStoreCommit(unittest.TestCase):
         self.assertIn("填写新表", pending[0].content)
         self.assertEqual(self.store.get_source(self.source_id)["state"]["status"], "error")
 
+    def test_auth_failure_reanalyzes_from_capture_without_reopening_wechat(self):
+        from notice_app import coverage, safety
+        from notice_parser.client import DeepSeekAuthError
+
+        class AuthThenSuccess:
+            def __init__(self):
+                self.calls = 0
+
+            def complete(self, system_prompt, user_prompt):
+                self.calls += 1
+                if self.calls <= 2:
+                    raise DeepSeekAuthError("模拟鉴权失败（HTTP 401）")
+                return FakeDeepSeek(_item).complete(system_prompt, user_prompt)
+
+        extractor = AuthThenSuccess()
+        svc = self.service(extractor)
+        opened = []
+
+        def first_screen():
+            opened.append("first")
+            return self.screen
+
+        first = svc.sync_all(visual_screen_factory=first_screen)[0]
+        self.assertFalse(first.ok)
+        self.assertEqual(first.error_code, "ai_auth")
+        self.assertEqual(opened, ["first"])
+        self.assertTrue(safety.has_capture(self.store, self.store.get_source(self.source_id)))
+        self.assertEqual(len(self.store.get_pending_messages(self.source_id)), 1)
+        self.assertEqual(self.store.list_tasks(), [])
+        self.assertFalse(load_anchor(self.store, self.source_id))
+        info = coverage.row(self.store, self.store.get_source(self.source_id))
+        self.assertEqual(info["error_code"], "ai_auth")
+        self.assertTrue(info["analysis_pending"])
+
+        def must_not_reopen():
+            raise AssertionError("重新分析不应重新打开微信/创建屏幕")
+
+        second = svc.sync_all(scope="reanalyze", visual_screen_factory=must_not_reopen)[0]
+        self.assertFalse(second.ok)
+        self.assertEqual(second.error_code, "ai_auth")
+        self.assertTrue(safety.has_capture(self.store, self.store.get_source(self.source_id)))
+        svc.extractor = FakeDeepSeek(_item)
+        third = svc.sync_all(scope="reanalyze", visual_screen_factory=must_not_reopen)[0]
+        self.assertTrue(third.ok, third.error_message)
+        self.assertEqual(len(self.store.list_tasks()), 1)
+        self.assertEqual(self.store.get_pending_messages(self.source_id), [])
+        self.assertFalse(safety.has_capture(self.store, self.store.get_source(self.source_id)))
+        self.assertFalse(coverage.row(self.store, self.store.get_source(self.source_id))["analysis_pending"])
+        self.assertEqual(self.store.get_source(self.source_id)["state"]["status"], "ok")
+
     def test_capture_survives_interrupt_before_analysis(self):
         from unittest.mock import patch
         svc = self.service()

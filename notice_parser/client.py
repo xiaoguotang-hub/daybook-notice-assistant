@@ -15,13 +15,23 @@ from .config import Settings
 class DeepSeekError(RuntimeError):
     """A model call failed; the message is safe to show and never contains a key."""
 
+    code = "ai_error"
+    status: int | None = None
+
+    def __init__(self, message: str, *, code: str | None = None, status: int | None = None):
+        super().__init__(message)
+        if code:
+            self.code = code
+        if status is not None:
+            self.status = status
+
 
 class DeepSeekAuthError(DeepSeekError):
-    pass
+    code = "ai_auth"
 
 
 class DeepSeekTruncatedError(DeepSeekError):
-    pass
+    code = "ai_model_output"
 
 
 @dataclass
@@ -71,6 +81,76 @@ def _retry_after_from_headers(headers: Any) -> float | None:
         return min(max(float(value), 0.0), 60.0)
     except (TypeError, ValueError):
         return None
+
+
+def _provider_label(settings: Settings) -> str:
+    try:
+        from .providers import get_provider
+        return str(get_provider(settings.provider).get("name") or "模型服务")
+    except Exception:
+        return "模型服务"
+
+
+def _safe_provider_detail(detail: str, api_key: str) -> str:
+    text = " ".join(str(detail or "").split())
+    if api_key and api_key in text:
+        text = text.replace(api_key, "***")
+    return text[:300]
+
+
+def _classify_http_error(settings: Settings, status: int, detail: str, api_key: str):
+    """Map an actual provider response to an actionable kind/message/retryable.
+
+    The provider's own error detail is included (sanitized and bounded) so
+    quotas, bad model names and permissions are not collapsed into one
+    generic "check the key" message.
+    """
+
+    provider = _provider_label(settings)
+    text = _safe_provider_detail(detail, api_key)
+    low = text.lower()
+    if status in {401, 403}:
+        kind = "auth"
+        message = (
+            f"{provider} 鉴权失败（HTTP {status}）：API Key 无效、已过期，"
+            "或没有访问该接口/模型的权限。请到「设置 → 模型 API」核对当前供应商的 API Key。"
+        )
+    elif status == 402:
+        kind = "balance"
+        message = (
+            f"{provider} 账户余额不足（HTTP 402）。请到供应商平台充值，"
+            "或切换有余额的供应商后重试。"
+        )
+    elif status == 429:
+        kind = "rate_limit"
+        message = (
+            f"{provider} 请求频率受限或配额不足（HTTP 429）。"
+            "请稍后重试，或查看供应商的速率与配额设置。"
+        )
+    elif status == 400:
+        kind = "request"
+        if any(word in low for word in ("context", "max_tokens", "too long", "too many tokens")):
+            message = f"{provider} 请求参数有误（HTTP 400）：输入可能超过上下文限制，或 max_tokens 设置不合适。"
+        elif "model" in low or "模型" in text:
+            message = f"{provider} 请求参数有误（HTTP 400）：模型名或模型配置可能不正确。"
+        else:
+            message = f"{provider} 请求参数有误（HTTP 400）：请检查模型名、Base URL、请求参数或输入长度。"
+    elif status == 404:
+        kind = "not_found"
+        if "model" in low or "模型" in text:
+            message = f"{provider} 模型不存在或当前账户不可用（HTTP 404）：请核对模型名是否在该供应商可用。"
+        else:
+            message = f"{provider} 接口地址不存在（HTTP 404）：请检查 Base URL（例如是否缺少 /v1）。"
+    elif 500 <= status <= 599:
+        kind = "upstream"
+        message = f"{provider} 模型服务暂时异常（HTTP {status}）：供应商服务端故障或过载，请稍后重试。"
+    else:
+        kind = "http_error"
+        message = f"{provider} 模型请求失败（HTTP {status}）：请检查模型和网络配置。"
+    if text:
+        message += f" 服务返回：{text}"
+    retryable = status in {408, 409, 425, 429} or 500 <= status <= 599
+    return kind, message, retryable
 
 
 class DeepSeekClient:
@@ -149,6 +229,8 @@ class DeepSeekClient:
                         detail = str(error.get("message") or error.get("type") or "")
             except (OSError, ValueError, AttributeError):
                 pass
+            if api_key:
+                detail = detail.replace(api_key, "***")
             detail = " ".join(detail.split())[:300]
             raise _APIHTTPError(
                 exc.code,
@@ -169,6 +251,11 @@ class DeepSeekClient:
             return response.read()
 
     def complete(self, system_prompt: str, user_prompt: str) -> Completion:
+        # Keep one immutable settings reference across authentication and all retries.
+        from copy import copy
+        return copy(self)._complete_snapshot(system_prompt, user_prompt)
+
+    def _complete_snapshot(self, system_prompt: str, user_prompt: str) -> Completion:
         api_key = self.settings.require_api_key()
         payload: dict[str, Any] = {
             "model": self.settings.model,
@@ -183,6 +270,8 @@ class DeepSeekClient:
         }
         max_attempts = self.settings.max_retries + 1
         last_problem = ""
+        last_code = "ai_error"
+        last_status: int | None = None
 
         for attempt in range(max_attempts):
             self.remaining()
@@ -228,22 +317,15 @@ class DeepSeekClient:
             except DeepSeekError:
                 raise
             except _APIHTTPError as exc:
-                if exc.status in {401, 403}:
-                    raise DeepSeekAuthError(
-                        "DeepSeek 鉴权失败（HTTP 401/403）。请确认 .env 中的 "
-                        "NOTICE_PARSER_DEEPSEEK_API_KEY 是有效的当前密钥。"
-                    ) from exc
-                if exc.status == 400:
-                    raise DeepSeekError(
-                        "DeepSeek 拒绝了请求（HTTP 400）。请检查模型名、请求参数或输入是否超过上下文上限。"
-                        + (f" API 信息：{exc.message}" if exc.message else "")
-                    ) from exc
-                retryable = exc.status in {408, 409, 425, 429} or 500 <= exc.status <= 599
+                kind, message, retryable = _classify_http_error(
+                    self.settings, exc.status, exc.message, api_key
+                )
+                code = "ai_auth" if kind == "auth" else "ai_" + kind
+                if kind == "auth":
+                    raise DeepSeekAuthError(message, status=exc.status) from exc
                 if not retryable:
-                    raise DeepSeekError(
-                        f"DeepSeek 请求失败（HTTP {exc.status}）：{exc.message}"
-                    ) from exc
-                last_problem = f"HTTP {exc.status}"
+                    raise DeepSeekError(message, code=code, status=exc.status) from exc
+                last_problem, last_code, last_status = message, code, exc.status
                 if attempt >= max_attempts - 1:
                     break
                 delay = exc.retry_after
@@ -252,21 +334,34 @@ class DeepSeekClient:
                 self.delay(min(60.0, max(0.0, delay)))
             except _RetryableError as exc:
                 last_problem = str(exc)
+                last_code = "ai_model_output"
                 if attempt >= max_attempts - 1:
                     break
                 self.delay(min(30.0, float(2**attempt)) + 0.15 * (attempt + 1))
             except (urllib.error.URLError, TimeoutError, socket.timeout, ConnectionError) as exc:
-                last_problem = type(exc).__name__
+                provider = _provider_label(self.settings)
+                if isinstance(exc, (TimeoutError, socket.timeout)):
+                    last_problem, last_code = f"{provider} 请求超时，请检查网络或稍后重试。", "ai_timeout"
+                else:
+                    last_problem, last_code = (
+                        f"无法连接{provider}（网络异常）。请检查网络连接、代理设置和 Base URL。",
+                        "ai_network",
+                    )
+                last_status = None
                 if attempt >= max_attempts - 1:
                     break
                 self.delay(min(30.0, float(2**attempt)) + 0.15 * (attempt + 1))
             except OSError as exc:
-                last_problem = type(exc).__name__
+                last_problem, last_code, last_status = (
+                    "无法连接模型服务（网络异常）。请检查网络连接、代理设置和 Base URL。",
+                    "ai_network", None,
+                )
                 if attempt >= max_attempts - 1:
                     break
                 self.delay(min(30.0, float(2**attempt)) + 0.15 * (attempt + 1))
 
+        suffix = f" 已重试 {self.settings.max_retries} 次。" if self.settings.max_retries else ""
         raise DeepSeekError(
-            f"DeepSeek 请求在重试 {self.settings.max_retries} 次后仍失败"
-            + (f"（{last_problem}）" if last_problem else "")
+            f"{last_problem}{suffix}" if last_problem else "模型请求失败（重试后仍无响应）",
+            code=last_code, status=last_status,
         )

@@ -19,6 +19,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from . import desktop_preferences as desktop_prefs
 from .paths import PROJECT_ROOT, resource_root
 
 LOG = logging.getLogger("notice_app.desktop")
@@ -31,6 +32,10 @@ WINDOW_CAPTION_COLOR = 0x00E6EFF4  # COLORREF (BGR) for #f4efe6
 WINDOW_CAPTION_TEXT = 0x0020282B  # COLORREF for #2b2820
 WINDOW_BORDER_COLOR = 0x00B1CBD4  # COLORREF for #d4cbb1
 APP_USER_MODEL_ID = "Daybook.NoticeAssistant.Desktop"
+
+
+def _no_window() -> int:
+    return getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
 
 
 def _setup_logging() -> None:
@@ -153,6 +158,226 @@ def _focus_existing_window() -> bool:
 
 def _icon_path() -> Path:
     return resource_root() / "notice_app" / "web" / "assets" / "daybook.ico"
+
+
+def _pid_alive(pid: int | None) -> bool:
+    """Return whether a Windows PID is still alive."""
+    try:
+        pid = int(pid or 0)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            open_process = kernel32.OpenProcess
+            open_process.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+            open_process.restype = wintypes.HANDLE
+            get_exit = kernel32.GetExitCodeProcess
+            get_exit.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+            get_exit.restype = wintypes.BOOL
+            close_handle = kernel32.CloseHandle
+            close_handle.argtypes = [wintypes.HANDLE]
+            close_handle.restype = wintypes.BOOL
+            handle = open_process(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return False
+            try:
+                code = wintypes.DWORD()
+                return bool(get_exit(handle, ctypes.byref(code)) and code.value == 259)
+            finally:
+                close_handle(handle)
+        except Exception:
+            return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def _listening_pids(port: int) -> set[int]:
+    """Best-effort fallback when an older daemon lacks the pid in /api/health."""
+    if os.name != "nt":
+        return set()
+    try:
+        output = subprocess.run(
+            ["netstat", "-ano", "-p", "tcp"],
+            capture_output=True, text=True, encoding="mbcs", errors="ignore",
+            timeout=6, creationflags=_no_window(),
+        ).stdout or ""
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    pids: set[int] = set()
+    for line in output.splitlines():
+        parts = line.split()
+        if len(parts) < 5 or parts[0].upper() != "TCP" or "LISTEN" not in line.upper():
+            continue
+        if parts[1].rsplit(":", 1)[-1] != str(port):
+            continue
+        if parts[-1].isdigit():
+            pids.add(int(parts[-1]))
+    return pids
+
+
+def _request_service_shutdown(port: int) -> bool:
+    try:
+        request = urllib.request.Request(
+            _service_url(port) + "api/shutdown",
+            data=b'{"source":"desktop-exit"}',
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(request, timeout=1.5) as response:
+            return 200 <= int(getattr(response, "status", 200)) < 300
+    except (OSError, ValueError, urllib.error.URLError):
+        return False
+
+
+def _shutdown_daemon(port: int, child: subprocess.Popen[bytes] | None = None, timeout: float = 12.0) -> None:
+    """Request a clean exit. Only the retained Popen handle establishes ownership."""
+    if child is not None and child.poll() is not None:
+        return
+    health = _health(port)
+    if health and (child is None or health.get("pid") in (None, child.pid)):
+        _request_service_shutdown(port)
+    if child is None:
+        # Never kill unrelated listeners or trust PIDs supplied by a local HTTP response.
+        return
+    try:
+        child.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        LOG.warning("DAYBOOK child did not shut down in time")
+        child.terminate()
+        child.wait(timeout=3)
+
+
+def _ask_close_choice() -> tuple[str | None, bool]:
+    """Native two-choice close prompt with a remember checkbox.
+
+    Returns (choice, remember), where choice is ``tray``, ``exit`` or None.
+    If TaskDialogIndirect is unavailable, a plain MessageBoxW is used.
+    """
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class TASKDIALOG_BUTTON(ctypes.Structure):
+                _pack_ = 1
+                _fields_ = [
+                    ("nButtonID", ctypes.c_int),
+                    ("pszButtonText", wintypes.LPCWSTR),
+                ]
+
+            class TASKDIALOGCONFIG(ctypes.Structure):
+                _pack_ = 1
+                _fields_ = [
+                    ("cbSize", wintypes.UINT),
+                    ("hwndParent", wintypes.HWND),
+                    ("hInstance", wintypes.HINSTANCE),
+                    ("dwFlags", wintypes.DWORD),
+                    ("dwCommonButtons", wintypes.UINT),
+                    ("pszWindowTitle", wintypes.LPCWSTR),
+                    ("mainIcon", ctypes.c_void_p),
+                    ("pszMainInstruction", wintypes.LPCWSTR),
+                    ("pszContent", wintypes.LPCWSTR),
+                    ("cButtons", wintypes.UINT),
+                    ("pButtons", ctypes.POINTER(TASKDIALOG_BUTTON)),
+                    ("nDefaultButton", ctypes.c_int),
+                    ("cRadioButtons", wintypes.UINT),
+                    ("pRadioButtons", ctypes.POINTER(TASKDIALOG_BUTTON)),
+                    ("nDefaultRadioButton", ctypes.c_int),
+                    ("pszVerificationText", wintypes.LPCWSTR),
+                    ("pszExpandedInformation", wintypes.LPCWSTR),
+                    ("pszExpandedControlText", wintypes.LPCWSTR),
+                    ("pszCollapsedControlText", wintypes.LPCWSTR),
+                    ("footerIcon", ctypes.c_void_p),
+                    ("pszFooter", wintypes.LPCWSTR),
+                    ("pfCallback", ctypes.c_void_p),
+                    ("lpCallbackData", ctypes.c_ssize_t),
+                    ("cxWidth", wintypes.UINT),
+                ]
+
+            buttons = (TASKDIALOG_BUTTON * 2)()
+            buttons[0].nButtonID = 100
+            buttons[0].pszButtonText = "最小化到后台运行"
+            buttons[1].nButtonID = 101
+            buttons[1].pszButtonText = "退出 DAYBOOK"
+            config = TASKDIALOGCONFIG()
+            config.cbSize = ctypes.sizeof(config)
+            config.hwndParent = ctypes.windll.user32.FindWindowW(None, WINDOW_TITLE) or None
+            config.dwFlags = 0x0008 | 0x1000  # allow cancellation + relative to parent
+            config.dwCommonButtons = 0x0008  # cancel
+            config.pszWindowTitle = WINDOW_TITLE
+            config.pszMainInstruction = "关闭 DAYBOOK 时怎么做？"
+            config.pszContent = (
+                "最小化到后台运行：隐藏窗口并保留托盘图标，同步与提醒继续。\n"
+                "退出进程：结束 DAYBOOK 的全部进程并停止本地服务。"
+            )
+            config.cButtons = 2
+            config.pButtons = ctypes.cast(buttons, ctypes.POINTER(TASKDIALOG_BUTTON))
+            config.nDefaultButton = 100
+            config.pszVerificationText = "记住我的选择，以后不再询问"
+            config.pszFooter = "之后可在 设置 → 常规配置 → 窗口与托盘 中修改。"
+            button = ctypes.c_int()
+            checked = ctypes.c_int()
+            fn = ctypes.windll.comctl32.TaskDialogIndirect
+            fn.argtypes = [
+                ctypes.POINTER(TASKDIALOGCONFIG), ctypes.POINTER(ctypes.c_int),
+                ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+            ]
+            fn.restype = ctypes.c_long
+            result = fn(ctypes.byref(config), ctypes.byref(button), None, ctypes.byref(checked))
+            if result == 0:
+                return {100: "tray", 101: "exit"}.get(button.value), bool(checked.value)
+            LOG.warning("TaskDialogIndirect failed hr=%s", result)
+        except Exception:
+            LOG.exception("close choice TaskDialog failed; using MessageBoxW")
+        try:
+            import ctypes
+
+            picked = ctypes.windll.user32.MessageBoxW(
+                0,
+                "关闭 DAYBOOK 时怎么做？\n\n是：最小化到后台运行\n否：退出进程\n取消：不关闭",
+                WINDOW_TITLE,
+                0x0003 | 0x0020 | 0x00010000,  # YESNOCANCEL | ICONQUESTION | SETFOREGROUND
+            )
+            if picked == 6:
+                return "tray", False
+            if picked == 7:
+                return "exit", False
+        except Exception:
+            LOG.exception("close choice fallback dialog failed")
+    return None, False
+
+
+def _resolve_close_action(
+    prefs: dict[str, Any],
+    *,
+    tray_available: bool,
+    ask: Any = None,
+    save: Any = None,
+) -> str | None:
+    """Translate persisted preferences into tray / exit / None (cancel)."""
+    if not tray_available or not prefs.get("show_tray", True):
+        return "exit"
+    action = prefs.get("close_action", "ask")
+    if action == "ask":
+        choice, remember = (ask or _ask_close_choice)()
+        if choice is None:
+            return None
+        if remember:
+            try:
+                (save or desktop_prefs.save_preferences)({"close_action": choice})
+            except Exception:
+                LOG.exception("could not remember close choice")
+        action = choice
+    return "tray" if action == "tray" else "exit"
 
 
 def _window_size(webview_module: Any) -> tuple[int, int, tuple[int, int]]:
@@ -317,22 +542,25 @@ def run_desktop() -> int:
         )
         return 1
     port = _port()
+    daemon_child = None
     if _health(port) is None:
-        ready, _child = ensure_service(port)
+        ready, daemon_child = ensure_service(port)
         if not ready:
+            _shutdown_daemon(port, daemon_child)
             _message_box(
                 "DAYBOOK 的本地服务没有启动成功。\n"
                 f"端口：{port}。可能被其他程序占用，或 logs\\daemon.log 有错误。\n"
                 "请确认 Daybook.exe 与 _internal 在同一目录后再试。"
             )
             return 1
+    tray = None
     try:
         storage = PROJECT_ROOT / "data" / "webview"
         storage.mkdir(parents=True, exist_ok=True)
         icon = _icon_path()
         width, height, min_size = _window_size(webview)
         _set_app_user_model_id()
-        webview.create_window(
+        window = webview.create_window(
             WINDOW_TITLE,
             _service_url(port),
             width=width,
@@ -342,6 +570,64 @@ def run_desktop() -> int:
             background_color=WINDOW_BACKGROUND,
             js_api=TitlebarApi(),
         )
+        if window is None:
+            raise RuntimeError("pywebview did not create a window")
+        exit_state = {"requested": False}
+
+        def open_window_from_tray():
+            try:
+                window.show()
+                window.restore()
+                _focus_existing_window()
+            except Exception:
+                LOG.exception("restoring window from tray failed")
+
+        def request_exit_from_tray():
+            if exit_state["requested"]:
+                return
+            exit_state["requested"] = True
+            try:
+                window.destroy()
+            except Exception:
+                LOG.exception("destroying window from tray failed")
+
+        try:
+            from .tray import TrayController
+
+            prefs = desktop_prefs.load_preferences()
+            tray = TrayController(
+                port,
+                open_window=open_window_from_tray,
+                request_exit=request_exit_from_tray,
+                icon_path=icon,
+                initial_visible=bool(prefs.get("show_tray", True)),
+            )
+            tray.start()
+        except Exception:
+            # No tray is not a crash: closing the main window then exits the
+            # whole application, as required by the no-tray fallback.
+            LOG.exception("system tray unavailable; closing window will exit")
+            tray = None
+
+        def on_closing():
+            if exit_state["requested"]:
+                return None
+            prefs = desktop_prefs.load_preferences()
+            action = _resolve_close_action(prefs, tray_available=tray is not None)
+            if action is None:
+                return False
+            if action == "tray":
+                try:
+                    window.hide()
+                    return False
+                except Exception:
+                    LOG.exception("hiding window failed; exiting instead")
+                    return None
+            exit_state["requested"] = True
+            return None
+
+        if hasattr(window, "events") and hasattr(window.events, "closing"):
+            window.events.closing += on_closing
         threading.Thread(target=_apply_native_chrome_when_ready, daemon=True).start()
         webview.start(
             icon=str(icon) if icon.exists() else None,
@@ -358,3 +644,13 @@ def run_desktop() -> int:
             "可查看 logs\\desktop.log 获取详情；也可运行 `Daybook.exe open` 用浏览器打开备用界面。"
         )
         return 1
+    finally:
+        if tray is not None:
+            try:
+                tray.stop()
+            except Exception:
+                LOG.exception("stopping tray failed")
+        try:
+            _shutdown_daemon(port, daemon_child)
+        except Exception:
+            LOG.exception("stopping the local daemon failed")

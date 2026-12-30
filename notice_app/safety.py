@@ -61,6 +61,10 @@ def save_capture(store, source, captured):
     store.set_meta(f"capture:{source['id']}", json.dumps(payload, ensure_ascii=False))
 
 
+def has_capture(store, source):
+    return bool(store.get_meta(f"capture:{source['id']}"))
+
+
 def resume(store, source, suspect):
     raw = store.get_meta(f"capture:{source['id']}")
     if not raw:

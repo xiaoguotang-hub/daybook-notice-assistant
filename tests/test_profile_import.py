@@ -6,7 +6,9 @@ from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 
+from notice_parser.client import Completion, DeepSeekAuthError, DeepSeekClient
 from notice_parser.providers import ProviderError, list_provider_models, models_url, provider_options
+from notice_app.sync import SyncService
 from tests import test_server
 
 
@@ -164,10 +166,16 @@ class ProfileImportAndModelSettingsApi(unittest.TestCase):
         status, result = self.request("POST", "/api/settings/model", {
             "provider": "custom", "base_url": "http://127.0.0.1:11434/v1/", "model": "local-model",
         })
+        self.assertEqual(status, 400)
+        self.assertEqual(self.ctx.settings.provider, "qwen")
+        status, result = self.request("POST", "/api/settings/model", {
+            "provider": "custom", "base_url": "http://127.0.0.1:11434/v1/", "model": "local-model",
+            "api_key": "local-mock-key-123456",
+        })
         self.assertEqual(status, 200)
         self.assertEqual(result["provider"], "custom")
         self.assertEqual(self.ctx.settings.base_url, "http://127.0.0.1:11434/v1")
-        self.assertEqual(self.ctx.settings.api_key, "sk-test-1234567890abcdef")
+        self.assertEqual(self.ctx.settings.api_key, "local-mock-key-123456")
 
         status, result = self.request("POST", "/api/settings/model", {
             "provider": "custom", "base_url": "ftp://bad", "model": "local-model",
@@ -211,6 +219,150 @@ class ProfileImportAndModelSettingsApi(unittest.TestCase):
         status, result = self.request("POST", "/api/settings/providers/delete", {"id": pid})
         self.assertEqual(status, 200, result)
         self.assertEqual(len(self.state()["settings"]["provider_profiles"]), 1)
+
+    def test_fresh_install_without_legacy_api_key_has_no_default_provider(self):
+        self.ctx.settings = replace(self.ctx.settings, api_key=None)
+        settings = self.state()["settings"]
+        self.assertEqual(settings["provider_profiles"], [])
+        self.assertEqual(settings["active_provider_profile"], "")
+        # The empty registry must persist as an intentional state instead of
+        # re-seeding a default provider on the next state read.
+        self.assertEqual(self.state()["settings"]["provider_profiles"], [])
+        status, result = self.request("POST", "/api/settings/providers/save", {
+            "preset": "openai", "name": "OpenAI 备用", "model": "gpt-4o-mini",
+            "api_key": "sk-test-1234567890abcdef",
+        })
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["created"])
+        self.assertEqual(len(self.state()["settings"]["provider_profiles"]), 1)
+        self.assertTrue(self.state()["settings"]["provider_profiles"][0]["api_key_configured"])
+
+    def test_saved_key_stays_local_and_bound_to_endpoint(self):
+        secret = "mock-local-key-123456"
+        status, result = self.request("POST", "/api/settings/providers/save", {
+            "preset": "openai", "model": "gpt-4o-mini", "api_key": secret})
+        self.assertEqual(status, 200)
+        pid = result["profile"]["id"]
+        status, result = self.request("POST", "/api/settings/providers/key", {"id": pid})
+        self.assertNotEqual(status, 200)
+        self.assertNotIn(secret, str(result))
+        with patch("notice_app.server.DeepSeekClient.complete") as complete, patch("notice_app.server.list_provider_models") as models:
+            for action in ["providers/test", "provider/models", "providers/save"]:
+                status, result = self.request("POST", "/api/settings/" + action, {
+                    "provider": "custom", "preset": "custom", "base_url": "https://example.org/v1",
+                    "profile_id": pid, "id": pid, "model": "mock-model"})
+                self.assertEqual(status, 400, action)
+                self.assertNotIn(secret, str(result))
+            complete.assert_not_called()
+            models.assert_not_called()
+
+    def test_provider_activate_refreshes_live_worker_extractor(self):
+        old = replace(self.ctx.settings, api_key="old-key-123456")
+        extractor = DeepSeekClient(old)
+        service = SyncService(self.store, profile_path=self.profile_path,
+                              settings=old, extractor=extractor)
+        self.worker.service = service
+        secret = "sk-test-1234567890abcdef"
+        status, result = self.request("POST", "/api/settings/providers/save", {
+            "preset": "openai", "name": "OpenAI 备用", "model": "gpt-4o-mini",
+            "api_key": secret,
+        })
+        self.assertEqual(status, 200, result)
+        pid = result["profile"]["id"]
+        status, result = self.request("POST", "/api/settings/providers/activate", {"id": pid})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(service.settings.api_key, secret)
+        self.assertEqual(service.settings.provider, "openai")
+        self.assertEqual(service.settings.model, "gpt-4o-mini")
+        self.assertEqual(service.settings.base_url, "https://api.openai.com/v1")
+        self.assertEqual(extractor.settings.api_key, secret)
+        self.assertEqual(extractor.settings.provider, "openai")
+        self.assertEqual(extractor.settings.model, "gpt-4o-mini")
+        self.assertEqual(extractor.settings.base_url, "https://api.openai.com/v1")
+
+    def test_legacy_model_settings_refreshes_live_extractor(self):
+        old = replace(self.ctx.settings, api_key="old-key-123456")
+        extractor = DeepSeekClient(old)
+        service = SyncService(self.store, profile_path=self.profile_path,
+                              settings=old, extractor=extractor)
+        self.worker.service = service
+        secret = "sk-test-1234567890abcdef"
+        status, result = self.request("POST", "/api/settings/model", {
+            "api_key": secret, "model": "deepseek-chat",
+        })
+        self.assertEqual(status, 200, result)
+        self.assertEqual(extractor.settings.api_key, secret)
+        self.assertEqual(extractor.settings.model, "deepseek-chat")
+
+    def test_connection_test_uses_form_without_saving_and_reports_new_key_source(self):
+        secret = "sk-test-1234567890abcdef"
+        before = self.ctx.settings
+        with patch("notice_app.server.DeepSeekClient.complete", autospec=True,
+                   return_value=Completion(content="OK", model="deepseek-flash")) as complete:
+            status, result = self.request("POST", "/api/settings/providers/test", {
+                "provider": "deepseek", "model": "deepseek-flash", "api_key": secret,
+            })
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["key_source"], "new")
+        self.assertEqual(result["model"], "deepseek-flash")
+        self.assertGreaterEqual(result["elapsed_ms"], 0)
+        self.assertNotIn(secret, json.dumps(result))
+        self.assertEqual(self.ctx.settings, before)
+        self.assertFalse(self.env_path.exists())
+        client = complete.call_args.args[0]
+        self.assertEqual(client.settings.api_key, secret)
+        self.assertEqual(client.settings.provider, "deepseek")
+        self.assertEqual(client.settings.max_retries, 0)
+
+    def test_connection_test_distinguishes_saved_and_new_key(self):
+        secret = "sk-test-1234567890abcdef"
+        status, result = self.request("POST", "/api/settings/providers/save", {
+            "preset": "openai", "name": "OpenAI 备用", "model": "gpt-4o-mini", "api_key": secret,
+        })
+        self.assertEqual(status, 200, result)
+        pid = result["profile"]["id"]
+        with patch("notice_app.server.DeepSeekClient.complete", autospec=True,
+                   return_value=Completion(content="OK", model="gpt-4o-mini")) as complete:
+            status, result = self.request("POST", "/api/settings/providers/test", {
+                "provider": "openai", "model": "gpt-4o-mini", "profile_id": pid,
+            })
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["key_source"], "saved")
+        self.assertEqual(complete.call_args.args[0].settings.api_key, secret)
+        with patch("notice_app.server.DeepSeekClient.complete", autospec=True,
+                   return_value=Completion(content="OK", model="gpt-4o-mini")):
+            status, result = self.request("POST", "/api/settings/providers/test", {
+                "provider": "openai", "model": "gpt-4o-mini", "profile_id": pid, "api_key": secret,
+            })
+        self.assertEqual(result["key_source"], "saved")
+        with patch("notice_app.server.DeepSeekClient.complete", autospec=True,
+                   return_value=Completion(content="OK", model="gpt-4o-mini")) as complete:
+            status, result = self.request("POST", "/api/settings/providers/test", {
+                "provider": "openai", "model": "gpt-4o-mini", "profile_id": pid,
+                "api_key": "sk-test-different-key-123456",
+            })
+        self.assertEqual(result["key_source"], "new")
+        self.assertEqual(complete.call_args.args[0].settings.api_key, "sk-test-different-key-123456")
+
+    def test_connection_test_reports_failure_without_leaking_key(self):
+        secret = "sk-test-1234567890abcdef"
+        failure = DeepSeekAuthError("OpenAI 鉴权失败（HTTP 401）：请检查 API Key")
+        with patch("notice_app.server.DeepSeekClient.complete", side_effect=failure):
+            status, result = self.request("POST", "/api/settings/providers/test", {
+                "provider": "openai", "model": "gpt-4o-mini", "api_key": secret,
+            })
+        self.assertEqual(status, 200)
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["code"], "ai_auth")
+        self.assertEqual(result["model"], "gpt-4o-mini")
+        self.assertGreaterEqual(result["elapsed_ms"], 0)
+        self.assertNotIn(secret, json.dumps(result))
+        status, result = self.request("POST", "/api/settings/providers/test", {
+            "provider": "openai", "model": "gpt-4o-mini",
+        })
+        self.assertEqual(status, 400)
+        self.assertFalse(result["ok"])
 
     def test_provider_models_uses_saved_profile_key_without_echo(self):
         status, result = self.request("POST", "/api/settings/providers/save", {

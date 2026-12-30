@@ -27,9 +27,14 @@ class ExtractionRun:
 
 
 def failure(exc):
+    code = getattr(exc, "code", "")
+    if isinstance(code, str) and code.startswith("ai_"):
+        return code[3:], str(exc)
     reason = str(exc)
-    for token, kind, message in (("HTTP 402","balance","模型账户余额不足"),("HTTP 429","rate_limit","模型请求受限，请稍后手动重试"),
-            ("HTTP 5","upstream","模型服务暂不可用"),("HTTP 400","request","请检查模型配置和输入长度"),
+    for token, kind, message in (("HTTP 401","auth","模型鉴权失败，请检查 API Key 和权限"),("HTTP 403","auth","模型鉴权失败，请检查 API Key 和权限"),
+            ("HTTP 402","balance","模型账户余额不足"),("HTTP 429","rate_limit","模型请求受限，请稍后手动重试"),
+            ("HTTP 5","upstream","模型服务暂不可用"),("HTTP 404","not_found","模型或接口地址不存在"),
+            ("HTTP 400","request","请检查模型配置和输入长度"),
             ("Timeout","timeout","模型请求超时"),("URLError","network","网络连接失败"),("Connection","network","网络连接失败")):
         if token in reason or token in type(exc).__name__:
             return kind, message
@@ -116,7 +121,7 @@ def run_extraction(
                 )
                 if progress:
                     progress(f"batch {index}/{len(batches)} {batch.id}: model call failed")
-                if kind in {"balance","rate_limit","timeout","network","upstream"}:
+                if kind in {"auth","balance","rate_limit","timeout","network","upstream","request","not_found"}:
                     break
                 continue
             content = getattr(completion, "content", None)

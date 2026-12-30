@@ -474,7 +474,7 @@
       renderCourseWeek(currentResult?.mode==="real"?currentResult:null);
     }
     if (page === "time") {byId("planner-setup").open=true;renderWindows()}
-    if (dialogOpen()) window.scrollTo({top:0,behavior:"instant"});
+    if (dialogOpen()) document.getElementById("main")?.scrollTo({top:0,behavior:"instant"});
   }
 
   function saveDraft() {

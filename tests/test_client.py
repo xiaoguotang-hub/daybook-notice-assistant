@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import socket
+import urllib.error
 import unittest
 
 from notice_parser.client import (
     DeepSeekAuthError,
     DeepSeekClient,
+    DeepSeekError,
     DeepSeekTruncatedError,
     _APIHTTPError,
 )
@@ -103,6 +106,66 @@ class TestDeepSeekClient(unittest.TestCase):
         client._post = fake_post  # type: ignore[method-assign]
         with self.assertRaises(DeepSeekTruncatedError):
             client.complete("system", "user")
+
+    def test_http_failures_are_classified_and_redact_the_api_key(self):
+        cases = [
+            (401, "ai_auth", "鉴权"),
+            (403, "ai_auth", "鉴权"),
+            (402, "ai_balance", "余额不足"),
+            (429, "ai_rate_limit", "频率受限"),
+            (400, "ai_request", "请求参数"),
+            (404, "ai_not_found", "不存在"),
+            (503, "ai_upstream", "服务暂时异常"),
+        ]
+        for status, code, wording in cases:
+            with self.subTest(status=status):
+                def fake_post(api_key, payload):
+                    raise _APIHTTPError(status, f"provider detail for {api_key}")
+                client = DeepSeekClient(_settings(max_retries=0))
+                client._post = fake_post  # type: ignore[method-assign]
+                with self.assertRaises(DeepSeekError) as caught:
+                    client.complete("system", "user")
+                error = caught.exception
+                self.assertEqual(error.code, code)
+                self.assertEqual(error.status, status)
+                self.assertIn(wording, str(error))
+                self.assertNotIn("not-a-real-key", str(error))
+
+    def test_network_and_timeout_failures_have_distinct_codes(self):
+        def offline(api_key, payload):
+            raise urllib.error.URLError("offline")
+
+        client = DeepSeekClient(_settings(max_retries=0))
+        client._post = offline  # type: ignore[method-assign]
+        with self.assertRaises(DeepSeekError) as caught:
+            client.complete("system", "user")
+        self.assertEqual(caught.exception.code, "ai_network")
+        self.assertIn("网络", str(caught.exception))
+
+        def slow(api_key, payload):
+            raise socket.timeout("timed out")
+
+        client = DeepSeekClient(_settings(max_retries=0))
+        client._post = slow  # type: ignore[method-assign]
+        with self.assertRaises(DeepSeekError) as caught:
+            client.complete("system", "user")
+        self.assertEqual(caught.exception.code, "ai_timeout")
+        self.assertIn("超时", str(caught.exception))
+
+    def test_network_error_recovers_on_retry(self):
+        calls = []
+
+        def flaky(api_key, payload):
+            calls.append(1)
+            if len(calls) == 1:
+                raise urllib.error.URLError("offline")
+            return _success()
+
+        client = DeepSeekClient(_settings(max_retries=1), sleep=lambda _: None)
+        client._post = flaky  # type: ignore[method-assign]
+        completion = client.complete("system", "user")
+        self.assertEqual(completion.content, '{"items": []}')
+        self.assertEqual(len(calls), 2)
 
     def test_missing_key_is_reported_before_any_request(self):
         client = DeepSeekClient(_settings(api_key=None))

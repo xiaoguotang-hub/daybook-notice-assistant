@@ -4,8 +4,10 @@ from __future__ import annotations
 import json
 import hashlib
 import logging
+import os
 import re
 import threading
+import time
 from dataclasses import dataclass, replace
 from datetime import datetime, time as dt_time, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -33,7 +35,7 @@ from notice_parser.providers import (
 )
 from .paths import resource_root
 
-from . import __version__, briefing, coverage, daily_instances, event_prep, notice_changes, provider_profiles
+from . import __version__, autostart, briefing, coverage, daily_instances, desktop_preferences, event_prep, notice_changes, provider_profiles
 from .backup import BACKUP_NAME_RE, backup_dir_for, create_backup, list_backups
 from .editing import EditInterpretationError, MAX_EDIT_TEXT, parse_time_instruction
 from .insights import build_capacity, find_habit_suggestions, plan_details
@@ -416,6 +418,7 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
         "wechat": wechat,
         "runtime": runtime,
         "autostart": ctx.autostart_info,
+        "desktop_preferences": desktop_preferences.load_preferences(),
         "settings": {
             "profile_name": profile_name,
             "profile_fields": profile_fields,
@@ -438,16 +441,18 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
 def _apply_live_settings(ctx: AppContext, server, new_settings: Settings) -> None:
     ctx.settings = new_settings
     worker_service = getattr(getattr(ctx, "worker", None), "service", None)
-    if getattr(worker_service, "settings", None) is not None:
-        worker_service.settings = new_settings
     supervisor = getattr(getattr(server, "service_actions", None), "__self__", None)
     supervised_service = getattr(supervisor, "service", None)
-    if (
-        supervised_service is not None
-        and supervised_service is not worker_service
-        and getattr(supervised_service, "settings", None) is not None
-    ):
-        supervised_service.settings = new_settings
+    seen = set()
+    for service in (worker_service, supervised_service):
+        if service is None or id(service) in seen:
+            continue
+        seen.add(id(service))
+        apply = getattr(service, "apply_settings", None)
+        if callable(apply):
+            apply(new_settings)
+        elif getattr(service, "settings", None) is not None:
+            service.settings = new_settings
 
 
 class NoticeHTTPServer(ThreadingHTTPServer):
@@ -613,6 +618,7 @@ class Handler(BaseHTTPRequestHandler):
                     "ok": True,
                     "service": "notice-assistant",
                     "version": __version__,
+                    "pid": os.getpid(),
                     "time": now_iso(),
                     "worker_running": bool(self.ctx.runtime.snapshot().get("worker_running")),
                     "phase": self.ctx.runtime.snapshot().get("phase"),
@@ -949,13 +955,17 @@ class Handler(BaseHTTPRequestHandler):
             api_key = payload.get("api_key")
             if api_key is not None and not isinstance(api_key, str):
                 return self._json({"ok": False, "error": "API Key 必须是文本"}, status=400)
-            key = (api_key or "").strip() or self.ctx.settings.api_key or ""
+            key = (api_key or "").strip()
             profile_id = payload.get("profile_id")
-            if not (api_key or "").strip() and isinstance(profile_id, str) and profile_id:
-                saved = provider_profiles.load(self.ctx.store, self.ctx.settings)
-                row = next((p for p in saved["profiles"] if p["id"] == profile_id), None)
-                if row is not None:
-                    key = row.get("api_key") or ""
+            if not key:
+                cfg = self.ctx.settings
+                if profile_id:
+                    profiles = provider_profiles.load(self.ctx.store, cfg)["profiles"]
+                    row = next((p for p in profiles if p["id"] == profile_id), None)
+                    if row and provider_profiles.same_endpoint(row, provider_id, base):
+                        key = row.get("api_key") or ""
+                elif cfg.provider == provider_id and cfg.base_url.rstrip("/") == base.rstrip("/"):
+                    key = cfg.api_key or ""
             if not key:
                 return self._json({"ok": False, "error": "请先填写 API Key，再获取模型列表"}, status=400)
             try:
@@ -968,6 +978,67 @@ class Handler(BaseHTTPRequestHandler):
                 "base_url": base,
                 "models": models,
                 "count": len(models),
+            })
+        if path == "/api/settings/providers/test":
+            provider_id = str(payload.get("provider") or payload.get("preset") or "deepseek").strip()
+            raw_key = payload.get("api_key")
+            if raw_key is not None and not isinstance(raw_key, str):
+                return self._json({"ok": False, "error": "API Key 必须是文本"}, status=400)
+            try:
+                preset = get_provider(provider_id)
+                if provider_id == "custom":
+                    base_raw = payload.get("base_url")
+                    if not isinstance(base_raw, str):
+                        return self._json({"ok": False, "error": "请填写自定义供应商的 base_url"}, status=400)
+                    base = normalize_base_url(base_raw)
+                else:
+                    base = preset["base_url"]
+                model = provider_profiles._clean_model(payload.get("model"))
+                entered = provider_profiles._clean_key((raw_key or "").strip())
+            except ProviderError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            profile_id = str(payload.get("profile_id") or "").strip()
+            saved_key = ""
+            if profile_id:
+                saved = provider_profiles.load(self.ctx.store, self.ctx.settings)
+                row = next((p for p in saved["profiles"] if p["id"] == profile_id), None)
+                if row is None:
+                    return self._json({"ok": False, "error": "供应商不存在，请刷新后重试"}, status=400)
+                saved_key = str(row.get("api_key") or "")
+                if not provider_profiles.same_endpoint(row, provider_id, base) and (not entered or entered == saved_key):
+                    return self._json({"ok": False, "error": "接口已更改，请填写对应的 API Key"}, status=400)
+            if entered:
+                key = entered
+                key_source = "saved" if saved_key and entered == saved_key else "new"
+            elif saved_key:
+                key = saved_key
+                key_source = "saved"
+            else:
+                return self._json({"ok": False, "error": "请先填写 API Key，或在编辑供应商时使用已保存的密钥"}, status=400)
+            probe = replace(
+                self.ctx.settings, api_key=key, base_url=base, model=model,
+                provider=provider_id, max_retries=0, timeout_s=min(20.0, self.ctx.settings.timeout_s),
+            )
+            started = time.monotonic()
+            try:
+                completion = DeepSeekClient(probe).complete(
+                    "你是连接测试助手，只回复 OK。",
+                    "连接测试：请只回复 OK。",
+                )
+            except ConfigError as exc:
+                return self._json({"ok": False, "error": str(exc), "code": "config", "key_source": key_source})
+            except DeepSeekError as exc:
+                return self._json({
+                    "ok": False, "error": str(exc),
+                    "code": getattr(exc, "code", None) or "ai_error",
+                    "model": model, "key_source": key_source,
+                    "elapsed_ms": round((time.monotonic() - started) * 1000),
+                })
+            return self._json({
+                "ok": True, "message": "连接成功",
+                "model": completion.model or model, "requested_model": model,
+                "elapsed_ms": round((time.monotonic() - started) * 1000),
+                "key_source": key_source,
             })
         if path == "/api/settings/model":
             api_key = payload.get("api_key")
@@ -995,6 +1066,9 @@ class Handler(BaseHTTPRequestHandler):
             except ProviderError as exc:
                 return self._json({"ok": False, "error": str(exc)}, status=400)
             key = (api_key or "").strip()
+            if (old.api_key and (not key or key == old.api_key)
+                    and (provider_id != old.provider or base.rstrip("/") != old.base_url.rstrip("/"))):
+                return self._json({"ok": False, "error": "接口已更改，请填写对应的 API Key"}, status=400)
             model_name = (model or "").strip()
             if key and not re.fullmatch(r"[A-Za-z0-9._-]{10,300}", key):
                 return self._json({"ok": False, "error": "API Key 格式看起来不对（请只粘贴 Key 本身，不要含空格或说明）"}, status=400)
@@ -1026,18 +1100,7 @@ class Handler(BaseHTTPRequestHandler):
                 provider=provider_id,
                 base_url=base,
             )
-            self.ctx.settings = new_settings
-            worker_service = getattr(getattr(self.ctx, "worker", None), "service", None)
-            if getattr(worker_service, "settings", None) is not None:
-                worker_service.settings = new_settings
-            supervisor = getattr(getattr(self.server, "service_actions", None), "__self__", None)
-            supervised_service = getattr(supervisor, "service", None)
-            if (
-                supervised_service is not None
-                and supervised_service is not worker_service
-                and getattr(supervised_service, "settings", None) is not None
-            ):
-                supervised_service.settings = new_settings
+            _apply_live_settings(self.ctx, self.server, new_settings)
             return self._json({
                 "ok": True,
                 "api_key_configured": bool(new_settings.api_key),
@@ -1045,6 +1108,53 @@ class Handler(BaseHTTPRequestHandler):
                 "provider": new_settings.provider,
                 "base_url": new_settings.base_url,
             })
+        if path == "/api/autostart":
+            action = str(payload.get("action") or "").strip()
+            if action not in ("enable", "disable"):
+                return self._json({"ok": False, "error": "无效的开机自启操作"}, status=400)
+            if action == "enable":
+                ok, message = autostart.enable_autostart()
+            else:
+                ok, message = autostart.disable_autostart()
+            info = autostart.autostart_info()
+            self.ctx.autostart_info = info
+            if not ok:
+                reason = (message or "未知错误").strip()
+                return self._json({
+                    "ok": False,
+                    "error": "开机自启设置失败：" + reason,
+                    "autostart": info,
+                }, status=409)
+            return self._json({
+                "ok": True,
+                "message": message.strip() or ("已开启开机自启" if action == "enable" else "已关闭开机自启"),
+                "autostart": info,
+            })
+        if path == "/api/desktop/preferences":
+            updates: dict[str, Any] = {}
+            if "close_action" in payload:
+                action = payload.get("close_action")
+                if action not in desktop_preferences.CLOSE_ACTIONS:
+                    return self._json({"ok": False, "error": "无效的关闭主窗口行为"}, status=400)
+                updates["close_action"] = action
+            if "show_tray" in payload:
+                show_tray = payload.get("show_tray")
+                if not isinstance(show_tray, bool):
+                    return self._json({"ok": False, "error": "显示托盘图标必须是布尔值"}, status=400)
+                updates["show_tray"] = show_tray
+            if not updates:
+                return self._json({"ok": False, "error": "没有要保存的窗口与托盘设置"}, status=400)
+            try:
+                saved = desktop_preferences.save_preferences(updates)
+            except (OSError, ValueError):
+                LOG.exception("desktop preferences write failed")
+                return self._json({"ok": False, "error": "窗口与托盘设置写入失败"}, status=500)
+            return self._json({"ok": True, "preferences": saved})
+        if path == "/api/shutdown":
+            threading.Thread(
+                target=self.server.shutdown, name="daybook-shutdown", daemon=True
+            ).start()
+            return self._json({"ok": True, "message": "正在关闭本地服务"})
         if path == "/api/planner/timetable/pdf":
             from .planner.timetable_pdf import TimetablePdfError, parse_timetable_upload
             try:
@@ -1320,12 +1430,17 @@ class Handler(BaseHTTPRequestHandler):
             if worker is None:
                 return self._json(_worker_unavailable_payload(self.ctx.runtime), status=503)
             scope = payload.get("scope", "all")
-            if scope not in ("all", "wechat", "failed", "suspect", "qq_review"):
+            if scope not in ("all", "wechat", "failed", "suspect", "qq_review", "reanalyze"):
                 return self._json({"ok": False, "error": "无效同步范围"}, status=400)
             if scope == "qq_review":
                 from .sync import qq_needs_review
                 if not any(qq_needs_review(self.ctx.store, s) for s in self.ctx.store.list_sources(enabled_only=True)):
                     return self._json({"ok":False,"error":"没有需要补读的 QQ 群"}, status=409)
+            elif scope == "reanalyze":
+                from . import safety
+                if not any(is_visual(s) and safety.has_capture(self.ctx.store, s)
+                           for s in self.ctx.store.list_sources(enabled_only=True)):
+                    return self._json({"ok": False, "error": "没有可用于重新分析的已缓存微信读取结果；请先正常同步一次"}, status=409)
             elif scope != "all" and not any(is_visual(s) and coverage.selected(self.ctx.store, s, scope)
                                            for s in self.ctx.store.list_sources(enabled_only=True)):
                 return self._json({"ok": False, "error": "当前没有符合条件的微信群"}, status=409)

@@ -91,7 +91,11 @@ def _load_environment() -> None:
         return
     env_path = PROJECT_ROOT / ".env"
     if env_path.exists():
-        load_dotenv(dotenv_path=env_path, override=False)
+        # The UI writes this local .env as the live configuration source.
+        # A parent desktop process can still carry values loaded before the
+        # edit; without override the child daemon would resurrect the old key
+        # after a restart. Let the local file win over inherited values.
+        load_dotenv(dotenv_path=env_path, override=True)
 
 
 def _port_from_env(default: int = DEFAULT_PORT) -> int:

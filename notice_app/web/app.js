@@ -5,22 +5,14 @@
   const WEEKDAYS_LONG = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
   const WEEKDAYS_SHORT = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
   const PLATFORMS = { wechat: "微信", qq: "QQ", manual: "手动" };
-  const TAB_TITLES = {
-    today: "今天要处理的事",
-    review: "待你核对的通知",
-    week: "近 7 天的事务",
-    events: "日程与活动",
-    all: "全部待办",
-    done: "已完成、已忽略与过往日程",
+  const TIME_LABELS = { all: "全部日期", today: "今天", week: "近 7 天" };
+  const STATUS_LABELS = {
+    all: "全部日程", review: "待确认", events: "仅日程", open: "未完成",
+    overdue: "已逾期", recurring: "重复中", done: "已完成", dismissed: "已忽略",
   };
-  const TAB_HEADS = {
-    today: "今天要处理的事",
-    review: "待你核对的通知",
-    week: "近 7 天的事务",
-    events: "日程与活动",
-    all: "全部待办",
-    done: "已完成、已忽略与过往日程",
-  };
+  function taskViewLabel() {
+    return `${TIME_LABELS[state.timeRange] || TIME_LABELS.all} · ${STATUS_LABELS[state.statusView] || STATUS_LABELS.all}`;
+  }
   const RUNTIME_LABELS = {
     starting: "正在启动",
     syncing: "正在同步",
@@ -33,7 +25,8 @@
 
   const state = {
     data: null,
-    activeTab: "today",
+    timeRange: "all",
+    statusView: "all",
     connectionError: null,
     loading: true,
     fetching: false,
@@ -42,7 +35,7 @@
     openProofs: new Set(),
     deadlineTaskId: null,
     editTaskId: null,
-    filters: { query: "", source: "", status: "", time: "" },
+    filters: { query: "", source: "" },
     selectedTasks: new Set(),
     snoozeTaskIds: [],
     snoozeBulk: false,
@@ -77,8 +70,6 @@
     tabs: $("tabs"),
     taskSearch: $("task-search"),
     filterSource: $("filter-source"),
-    filterStatus: $("filter-status"),
-    filterTime: $("filter-time"),
     clearFilters: $("clear-filters"),
     filterSummary: $("filter-summary"),
     taskFilters: $("task-filters"),
@@ -410,9 +401,9 @@
     const enabled = data.sources.filter(s=>s.enabled).map(s=>{
       const row=coverage.get(s.id);
       if (row && (row.lag || ["failed","unread"].includes(row.status))) {
-        return {...s,status:"error",error_message:row.reason||"本轮尚未读取"};
+        return {...s,status:"error",error_code:row.error_code||s.error_code,error_message:row.reason||"本轮尚未读取"};
       }
-      return s;
+      return {...s,...(row?.error_code ? {error_code:row.error_code} : {})};
     });
     const failed = enabled.filter(s=>s.status==="error");
     const gaps = enabled.filter(s=>s.gap_count>0);
@@ -428,6 +419,11 @@
     return {enabled,failed,gaps,done,breakdown};
   }
 
+  function isLocationError(code) {
+    return ["visual_search_unavailable","visual_title_mismatch","visual_anchor_missing",
+      "visual_page_gap","visual_bottom","visual_group_not_found","visual_empty","visual_timeout"].includes(code||"");
+  }
+
   function overallStatus(data) {
     if (state.connectionError) return { cls: "is-danger", text: "无法连接本地服务" };
     if (!data) return { cls: "is-loading", text: "正在连接本地服务…" };
@@ -440,13 +436,22 @@
     }
     if (runtime.syncing || runtime.phase === "syncing") {
       if (runtime.active_scope==="qq_review") return {cls:"is-working",text:"QQ 补读中…"};
+      if (runtime.active_scope==="reanalyze") return {cls:"is-working",text:"等待 AI 分析…"};
       if (runtime.visual_progress?.startsWith("第二轮")) return {cls:"is-working",text:"正在补同步…"};
+      if (runtime.visual_progress && /读取结束/.test(runtime.visual_progress)) {
+        return { cls:"is-working", text:"微信读取成功 · 等待 AI 分析" };
+      }
       return { cls: "is-working", text: runtime.visual_progress ? "正在读取微信…" : "正在同步…" };
     }
     if (!enabled.length) return { cls: "is-muted", text: "尚未选择监听的群" };
     if (runtime.exporter?.available === false && enabled.some(s=>s.platform==="qq")) return { cls: "is-warn", text: "QQ 导出器未就绪" };
     const {failed,gaps,done}=sourceTotals(data);
     if (failed.length) {
+      const aiFailed = failed.filter(s => (s.error_code||"").startsWith("ai_"));
+      if (aiFailed.length) {
+        if (!done.length) return {cls:"is-danger",text:"AI 分析失败 · 查看模型设置"};
+        return {cls:"is-warn",text:"AI 分析失败 · 其他 "+done.length+"/"+enabled.length+" 群完成"};
+      }
       if (!done.length) return {cls:"is-danger",text:"同步失败"};
       return {cls:"is-warn",text:"部分成功 · "+done.length+"/"+enabled.length+" 群"};
     }
@@ -459,9 +464,10 @@
       return { cls:"is-warn", text:"微信有待核对内容" };
     }
     if (data.briefing?.last?.interrupted) return {cls:"is-warn",text:"上轮同步中断"};
+    if (data.wechat?.coverage?.some(r => r.analysis_pending)) return {cls:"is-warn",text:"等待 AI 分析"};
     const finishedAt = runtime.last_cycle_finished_at || data.briefing?.last?.finished_at;
     if (finishedAt) {
-      return { cls: "is-ok", text: "全部成功 · " + relativePast(finishedAt) };
+      return { cls: "is-ok", text: "同步完成 · " + relativePast(finishedAt) };
     }
     return { cls: "is-warn", text: "等待首次同步" };
   }
@@ -546,7 +552,7 @@
     const labels = { ok: "正常", unread: busy ? "等待完成" : "本轮未读完", failed: "失败", partial: "部分识别", unknown: "暂无记录" };
     const anchorGrades = { full: "完整锚点", short_tail: "唯一前缀", suffix: "后缀候选", single: "单行候选", first: "首次读取", none: "未确认" };
     for (const r of rows) {
-      const tips = [r.failures ? "连续失败 " + r.failures + " 次" + (r.failures >= 2 ? "，请检查群名或重置定位" : "") : "", r.reason, r.missing ? r.missing + " 行缺少时间" : "",
+      const tips = [r.failures ? "连续失败 " + r.failures + " 次" : "", r.reason, r.analysis_pending ? "微信读取成功，已缓存，等待 AI 分析" : "", r.missing ? r.missing + " 行缺少时间" : "",
         r.clues.length ? r.clues.length + " 条线索" : "",
         r.rechecked_segments != null ? "复查匹配 " + r.rechecked_segments + " 段" : ""].filter(Boolean);
       if (r.receipt) {
@@ -557,9 +563,9 @@
       }
       const item = el("div", { class: "coverage-row" },
         el("div", {}, el("strong", {}, r.name), el("div", {class:"muted"}, [r.attempt && "尝试 " + fmtDateTime(r.attempt), r.captured_at && "采集 " + fmtDateTime(r.captured_at), r.last_success_at && "分析 " + fmtDateTime(r.last_success_at), r.message_at && "最新识别 " + fmtDateTime(r.message_at)].filter(Boolean).join(" · "))),
-        el("strong", {class: "coverage-" + r.status}, labels[r.status]),
+        el("strong", {class: "coverage-" + r.status}, (r.error_code||"").startsWith("ai_") ? "AI 分析失败" : labels[r.status]),
         el("span", {}, tips.join(" · ") || (r.status === "ok" ? "未发现明显缺口" : "下一轮读取后更新")));
-      if (["failed","partial","unread"].includes(r.status)) item.append(el("button", {type:"button",class:"btn btn-outline btn-compact", disabled:busy,dataset:{resetGroup:r.id}}, "重置定位"));
+      if (isLocationError(r.error_code)) item.append(el("button", {type:"button",class:"btn btn-outline btn-compact", disabled:busy,dataset:{resetGroup:r.id}}, "重置定位"));
       if (r.gap_token) item.append(el("div", {class:"coverage-clue"},
         el("span", {}, "已回群检查缺失的时间或翻页范围？单条线索仍会保留。"),
         el("button", {type:"button",class:"btn btn-outline btn-compact",disabled:busy,
@@ -840,6 +846,14 @@
         level: "warn",
         text: `最近 7 天有 ${data.unresolved_media.recent_7d} 条图片/语音等媒体消息无法识别，其中可能包含通知，请回原群查看。`,
       });
+    }
+    if (!runtime.syncing && failed.some(s => (s.error_code||"").startsWith("ai_"))) {
+      els.banner.append(" ", makeSettingsActionButton("前往模型设置"));
+      els.banner.append(" ", localButton("重新分析", async()=>{
+        await postJson("/api/sync",{scope:"reanalyze"});
+        showToast("已请求重新分析已缓存的微信消息，不会重新读取微信");
+        await refreshState();
+      }));
     }
     if (!messages.length) {
       els.banner.hidden = true;
@@ -1210,15 +1224,23 @@
     if(monthView.listDirty)drawList();
     else if(changed)updateCountdowns();
     if(changed)arrive($("desk-tasks"));
-    window.scrollTo({top:0,behavior:"instant"});
+    $("main").scrollTo({top:0,behavior:"instant"});
   }
 
   function jumpToTab(key) {
     setDesk(false);
-    state.activeTab=key;
+    if (TIME_LABELS[key]) {
+      state.timeRange = key;
+      state.statusView = "all";
+    } else if (STATUS_LABELS[key]) {
+      state.statusView = key;
+      state.timeRange = "all";
+    }
     state.archivePage=0;
     monthView.target=null;
-    clearFilters();
+    state.filters = {query:"",source:""};
+    syncFilterInputs();
+    renderAll();
     const nav=$("tabs");
     if(nav.getBoundingClientRect().top < (document.querySelector(".topbar")?.offsetHeight||0) || nav.getBoundingClientRect().bottom>innerHeight*.55)
       nav.scrollIntoView({block:"start",behavior:"instant"});
@@ -1342,7 +1364,7 @@
       : read.length ? "今天的简报已读" : "暂时没有新的重点事项";
     const title = el("div", {class:"brief-top"},
       el("div", {class:"brief-kicker"}, el("span",{class:"brief-sun","aria-hidden":"true"},"☀"),
-        "个人简报", el("span",{},fmtDay(now) + " " + WEEKDAYS_LONG[now.getDay()])),
+      "今日简报", el("span",{},fmtDay(now) + " " + WEEKDAYS_LONG[now.getDay()])),
       el("span", {class:"brief-meta"}, busy ? "正在同步，完成后更新" :
         unread.length ? "预计阅读 " + unread.length * 5 + " 秒" : "本地整理"));
     root.replaceChildren(title,el("h1",{},heading));
@@ -1443,7 +1465,8 @@
       const task = findTask(b.dataset.briefTask);
       if (!task) return;
       setDesk(false);
-      state.activeTab = task.display_status === "needs_review" ? "review" : "all";
+      state.timeRange = "all";
+      state.statusView = task.display_status === "needs_review" ? "review" : "all";
       clearFilters();
       const card = [...els.taskList.querySelectorAll("[data-task-id]")].find(c => c.dataset.taskId === task.id);
       const proof = card?.querySelector("details.proof:not(.plan-box):not(.history)");
@@ -1455,10 +1478,10 @@
   function renderHeader(data, buckets) {
     const now = new Date();
     for(const button of document.querySelectorAll(".lookout-links [data-jump]")){
-      button.querySelector("b").textContent=data ? pad2(tabTaskCount(buckets,button.dataset.jump)) : "–";
+      button.querySelector("b").textContent=data ? pad2(jumpCount(button.dataset.jump)) : "–";
     }
     els.dateLine.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 · ${WEEKDAYS_LONG[now.getDay()]}`;
-    els.headline.textContent = TAB_HEADS[state.activeTab] || TAB_TITLES.today;
+    els.headline.textContent = taskViewLabel();
     if (!data) {
       els.headlineSub.textContent = "";
       return;
@@ -1472,40 +1495,53 @@
     els.headlineSub.textContent = parts.join("，");
   }
 
-  function renderTabs(buckets) {
-    const counts = {
-      today: buckets.mustToday.length + buckets.plannedToday.length + buckets.todayEvents.length,
-      review: buckets.review.length,
-      week: buckets.week.length,
-      all: buckets.all.length,
-      events: buckets.events.length,
-      done: buckets.done.length,
-    };
-    for (const tab of els.tabs.querySelectorAll(".tab")) {
-      const key = tab.dataset.tab;
-      tab.setAttribute("aria-selected", key === state.activeTab ? "true" : "false");
-      const count = tab.querySelector(".tab-count");
-      if (count) count.textContent = counts[key] ? String(counts[key]) : "";
+  function taskMatchesView(task, timeRange = state.timeRange, statusView = state.statusView,
+      now = new Date(), includeSearch = true) {
+    if (seriesHidden(task)) return false;
+    const base = includeSearch ? state.filters : { query: "", source: "", category: "" };
+    const plain = { ...base, status: "", time: "" };
+    if (!taskMatchesFilters(task, plain, now)) return false;
+    if (statusView === "events") {
+      const start = Date.parse(task.event_start?.at || "");
+      if (!(task.user_status === "open" && task.display_status === "event"
+          && Number.isFinite(start) && start >= startOfDay(now).getTime())) return false;
+    } else if (statusView !== "all" && !taskMatchesFilters(task, { ...plain, status: statusView }, now)) {
+      return false;
     }
-    updateLocationIndicator();
+    if (timeRange !== "all" && !taskMatchesFilters(task, { ...plain, time: timeRange }, now)) return false;
+    return true;
   }
 
-  function updateLocationIndicator() {
-    const labels = { overview: "概览", calendar: "日历", tasks: "任务清单", planner: "时间沙盘" };
-    const page = activePage || "overview";
-    $("location-name").textContent = labels[page] || "概览";
-    let detail = "";
-    if (page === "tasks") {
-      detail = { today: "今天", week: "近 7 天", all: "全部日期", review: "待确认", events: "仅日程", done: "已完成 / 历史" }[state.activeTab] || "";
-    } else if (page === "calendar") {
-      detail = detailedMonth ? "明细月历" : "主题月历";
-    } else if (page === "planner") {
-      detail = "个人计划试算";
-    } else {
-      detail = "今日焦点与简报";
+  function viewCount(timeRange, statusView) {
+    const now = new Date();
+    return (state.data?.tasks || []).filter(
+      (task) => taskMatchesView(task, timeRange, statusView, now, false)).length;
+  }
+
+  function jumpCount(key) {
+    if (key === "review") return viewCount(state.timeRange, "review");
+    return viewCount(TIME_LABELS[key] ? key : state.timeRange, state.statusView);
+  }
+
+  function renderTabs() {
+    for (const tab of els.tabs.querySelectorAll(".tab[data-time]")) {
+      const key = tab.dataset.time;
+      tab.setAttribute("aria-selected", key === state.timeRange ? "true" : "false");
+      const count = tab.querySelector(".tab-count");
+      if (count) {
+        const value = viewCount(key, state.statusView);
+        count.textContent = value ? String(value) : "";
+      }
     }
-    $("location-detail").textContent = detail;
-    $("location-overview").hidden = page === "overview";
+    for (const tab of els.tabs.querySelectorAll(".tab[data-status]")) {
+      const key = tab.dataset.status;
+      tab.setAttribute("aria-selected", key === state.statusView ? "true" : "false");
+      const count = tab.querySelector(".tab-count");
+      if (count) {
+        const value = viewCount(state.timeRange, key);
+        count.textContent = value ? String(value) : "";
+      }
+    }
   }
 
   // ── task card ─────────────────────────────────────────────────────────────
@@ -2034,8 +2070,9 @@
   }
 
   function renderCategories(buckets) {
-    const area=$("category-filters"),items=state.activeTab==="today"?
-      [...buckets.mustToday,...buckets.plannedToday,...buckets.todayEvents]:buckets[state.activeTab]||[];
+    const area=$("category-filters"),now=new Date();
+    const items=(state.data?.tasks||[]).filter(
+      (task)=>taskMatchesView(task,state.timeRange,state.statusView,now,false));
     const counts=new Map();
     for(const t of items)counts.set(t.category,(counts.get(t.category)||0)+1);
     const selected=state.filters.category||"";
@@ -2202,6 +2239,7 @@
       const control = window.PlannerLocations.select(task.id,task.title,null,showToast);
       article.append(el("div",{class:"task-place"},el("span",{},"地点"),control));
     }
+    article.append(buildCoreQuote(task));
     if (task.action) article.append(el("p", { class: "task-action" }, task.action));
     const steps = Array.isArray(task.steps) ? task.steps.filter(Boolean) : [];
     if (steps.length) {
@@ -2287,14 +2325,14 @@
       article.append(info);
     }
     article.append(buildProof(task));
-    const feedback=el("details",{class:"proof"},el("summary",{},"判断反馈"));
-    feedback.append(el("div",{class:"backup-actions"},feedbackOptions(task.id,"")));
-    article.append(feedback);
     const history = buildHistory(task);
     if (history) article.append(history);
 
     if (pastEvent) {
-      if (task.user_status !== "open" || !task.recurrence) return article;
+      if (task.user_status !== "open" || !task.recurrence) {
+        compactTaskCard(article);
+        return article;
+      }
       article.append(el("p", { class: "task-note" },
         "这条重复日程的日期已过，尚未记完成。补完成或跳过本次都会顺延到下一个未来日期。"));
       const missedActions = el("div", { class: "task-actions" });
@@ -2318,6 +2356,7 @@
       }, "编辑"));
       appendSeriesButtons(missedActions, task);
       article.append(missedActions);
+      compactTaskCard(article);
       return article;
     }
     if (task.user_status !== "open") {
@@ -2332,6 +2371,7 @@
         "aria-label": `恢复为待办：${task.title}`,
       }, "恢复为待办"));
       article.append(meta, actions);
+      compactTaskCard(article);
       return article;
     }
 
@@ -2372,7 +2412,33 @@
     }, "忽略"));
     appendSeriesButtons(actions, task);
     article.append(actions);
+    compactTaskCard(article);
     return article;
+  }
+
+  function buildCoreQuote(task) {
+    const quote = (task.evidence || []).map((entry) => entry.quote || "").find(Boolean) || "";
+    const line = el("p", { class: "task-core-quote", title: quote || "暂无原文证据" });
+    line.append(el("strong", {}, "原文"), " ", quote || "（暂无原文证据）");
+    return line;
+  }
+
+  function compactTaskCard(article) {
+    const keep = new Set();
+    for (const child of [...article.children]) {
+      if (child.classList.contains("month-back") || child.classList.contains("task-card__top")
+          || child.classList.contains("task-title") || child.classList.contains("task-place")
+          || child.classList.contains("task-core-quote")) {
+        keep.add(child);
+      }
+    }
+    const extras = [...article.children].filter((child) => !keep.has(child));
+    if (!extras.length) return;
+    const more = el("details", { class: "task-more" });
+    more.append(el("summary", {}, "详情 / 更多"));
+    for (const node of extras) more.append(node);
+    more.addEventListener("toggle", () => article.classList.toggle("is-expanded", more.open));
+    article.append(more);
   }
 
   function appendSeriesButtons(actions, task) {
@@ -2415,7 +2481,7 @@
 
   function hasActiveFilters() {
     const f = state.filters;
-    return Boolean(f.query.trim() || f.source || f.status || f.time || f.category);
+    return Boolean(f.query.trim() || f.source || f.category);
   }
 
   function taskMatchesFilters(task, filters, now = new Date()) {
@@ -2469,13 +2535,11 @@
   function syncFilterInputs() {
     els.taskSearch.value = state.filters.query;
     els.filterSource.value = state.filters.source;
-    els.filterStatus.value = state.filters.status;
-    els.filterTime.value = state.filters.time;
     els.clearFilters.disabled = !hasActiveFilters();
   }
 
   function clearFilters() {
-    state.filters = { query: "", source: "", status: "", time: "" };
+    state.filters = { query: "", source: "" };
     syncFilterInputs();
     state.signature = "";
     renderAll();
@@ -2491,100 +2555,60 @@
     const list = els.taskList;
     collectOpenProofs();
     list.replaceChildren();
-    const tab = state.activeTab;
     if (!data) {
       list.append(el("div", { class: "loading" }, state.connectionError ? "无法读取本地事务，正在等待后台恢复…" : "正在读取事务…"));
       return;
     }
     const addCards = (items) => items.forEach((task) => list.append(buildTaskCard(task)));
+    const now = buckets.now || new Date();
+    const base = data.tasks.filter((task) => taskMatchesView(task, state.timeRange, state.statusView, now, false));
+    const shown = filteredTasks(base);
+    const viewLabel = taskViewLabel();
     if (hasActiveFilters()) {
-      const beforeCount = tabTaskCount(buckets, tab);
-      const filteredBuckets = { ...buckets };
-      for (const key of ["mustToday", "plannedToday", "todayEvents", "review", "week", "all", "events", "done"]) {
-        filteredBuckets[key] = filteredTasks(buckets[key]);
-      }
-      buckets = filteredBuckets;
-      const afterCount = tabTaskCount(buckets, tab);
       els.filterSummary.hidden = false;
-      els.filterSummary.textContent = `当前视图「${TAB_TITLES[tab]}」· 筛选后 ${afterCount} / ${beforeCount} 条`;
-      if (!afterCount) {
-        list.append(emptyState("⌕", `「${TAB_TITLES[tab]}」里没有符合筛选条件的事项`, "筛选只在当前视图内生效；可以放宽条件或切换到其他视图。"));
+      els.filterSummary.textContent = `当前视图「${viewLabel}」· 筛选后 ${shown.length} / ${base.length} 条`;
+      if (!shown.length) {
+        list.append(emptyState("⌕", `「${viewLabel}」里没有符合筛选条件的事项`, "筛选只在当前视图内生效；可以放宽条件或切换到其他视图。"));
         return;
       }
     } else {
       els.filterSummary.hidden = true;
     }
-    if (tab === "today") {
-      if (buckets.mustToday.length) addCards(buckets.mustToday);
-      if (buckets.todayEvents.length) {
-        list.append(groupHeading("今日日程"));
-        addCards(buckets.todayEvents);
-      }
-      if (buckets.plannedToday.length) {
-        list.append(groupHeading("今天计划提前准备"));
-        addCards(buckets.plannedToday);
-      }
-      if (!buckets.mustToday.length && !buckets.todayEvents.length && !buckets.plannedToday.length) {
-        let detail = "接下来有安排时，会自动出现在这里。";
-        const later = buckets.all.find((task) => !task.snooze_active && task.display_status !== "needs_review" && primaryTimepoint(task)?.at && primaryTimestamp(task) > buckets.now.getTime());
-        if (later) detail = `接下来：${fmtDateTime(primaryTimepoint(later).at)} · ${later.title}`;
-        if (buckets.review.length) detail += ` 另有 ${buckets.review.length} 件待确认，可在“待确认”里核对。`;
-        list.append(emptyState("○", "今天暂无已同步的待办", detail));
-      }
+    if (!shown.length) {
+      list.append(emptyState("○", `「${viewLabel}」暂无事项`, "可以调整上方时间范围或日程状态，或清除搜索筛选。"));
       return;
     }
-    if (tab === "review") {
-      if (buckets.review.length) addCards(buckets.review);
-      else list.append(emptyState("✓", "没有待确认的事项", "模型拿不准的通知会放在这里，核对后才进入必须处理。"));
-      return;
-    }
-    if (tab === "week") {
-      if (buckets.week.length) addCards(buckets.week);
-      else list.append(emptyState("✓", "近 7 天没有要赶的事", "如果有新的截止时间或活动，会自动出现在这里。"));
-      return;
-    }
-    if (tab === "all") {
-      if (buckets.all.length) addCards(buckets.all);
-      else list.append(emptyState("○", "暂无待办", "将来的事项和暂时隐藏的提醒都可以在这里找到。"));
-      return;
-    }
-    if (tab === "events") {
-      if (!buckets.events.length) {
-        list.append(emptyState("○", "暂时没有日程", "会议、考试和活动开始时间会显示在这里。"));
-        return;
-      }
+    if (state.statusView === "events") {
       const groups = new Map();
-      for (const task of buckets.events) {
+      for (const task of shown) {
         const start = new Date(task.event_start.at);
         const key = `${start.getFullYear()}-${start.getMonth()}-${start.getDate()}`;
         if (!groups.has(key)) groups.set(key, { date: start, items: [] });
         groups.get(key).items.push(task);
       }
       for (const group of groups.values()) {
-        const isToday = sameDay(group.date, buckets.now);
+        const isToday = sameDay(group.date, now);
         const label = `${isToday ? "今天 · " : ""}${fmtDayWithWeek(group.date)}`;
         list.append(groupHeading(label));
         group.items.forEach((task) => list.append(buildTaskCard(task)));
       }
       return;
     }
-    if (tab === "done") {
-      if (buckets.done.length) {
-        const page = Math.max(0, Math.min(state.archivePage || 0, Math.ceil(buckets.done.length / 50)-1));
-        addCards(buckets.done.slice(page*50,page*50+50));
-        if (buckets.done.length > 50) {
-          const nav=el("div",{class:"brief-foot"});
-          for (const step of [-1,1]) {
-            const btn=el("button",{type:"button",class:"btn btn-outline",disabled:page+step<0 || (page+step)*50>=buckets.done.length},step<0?"上一页":"下一页");
-            btn.onclick=()=>{state.archivePage=page+step;renderAll();els.taskList.scrollIntoView();};
-            nav.append(btn);
-            if (step<0) nav.append(el("span",{},`第 ${page+1} / ${Math.ceil(buckets.done.length/50)} 页`));
-          }
-          list.append(nav);
-        }
+    if (state.statusView === "done" && shown.length > 50) {
+      const page = Math.max(0, Math.min(state.archivePage || 0, Math.ceil(shown.length / 50) - 1));
+      addCards(shown.slice(page * 50, page * 50 + 50));
+      const nav = el("div", { class: "brief-foot" });
+      for (const step of [-1, 1]) {
+        const btn = el("button", { type: "button", class: "btn btn-outline",
+          disabled: page + step < 0 || (page + step) * 50 >= shown.length }, step < 0 ? "上一页" : "下一页");
+        btn.onclick = () => { state.archivePage = page + step; renderAll(); els.taskList.scrollIntoView(); };
+        nav.append(btn);
+        if (step < 0) nav.append(el("span", {}, `第 ${page + 1} / ${Math.ceil(shown.length / 50)} 页`));
       }
-      else list.append(emptyState("○", "暂无历史记录", "已完成和忽略的事项可以恢复。过去日期的日程也会保存在这里。"));
+      list.append(nav);
+      return;
     }
+    addCards(shown);
   }
 
   function collectOpenProofs() {
@@ -2920,6 +2944,40 @@
     }
   }
 
+  async function toggleAutostart(checkbox) {
+    const enable = checkbox.checked;
+    checkbox.disabled = true;
+    const status = $("autostart-message");
+    if (status) status.textContent = enable ? "正在开启开机自启…" : "正在关闭开机自启…";
+    try {
+      await postJson("/api/autostart", { action: enable ? "enable" : "disable" });
+      state.etag = null;
+      state.signature = "";
+      await refreshState();
+      showToast(enable ? "已开启开机自启" : "已关闭开机自启");
+    } catch (error) {
+      checkbox.checked = !enable;
+      checkbox.disabled = false;
+      const message = $("autostart-message");
+      if (message) message.textContent = error.message || "开机自启设置失败";
+      showToast(error.message || "开机自启设置失败", { error: true });
+    }
+  }
+
+  async function saveDesktopPreference(patch) {
+    const status = $("desktop-prefs-message");
+    try {
+      const result = await postJson("/api/desktop/preferences", patch);
+      if (state.data) state.data.desktop_preferences = result.preferences;
+      if (status) status.textContent = "已保存窗口与托盘设置。";
+      showToast("已保存窗口与托盘设置");
+    } catch (error) {
+      if (status) status.textContent = error.message || "保存窗口与托盘设置失败";
+      showToast(error.message || "保存窗口与托盘设置失败", { error: true });
+      await refreshState();
+    }
+  }
+
   function sourceStatusClass(status) {
     return status === "ok" ? "status-chip--ok" : status === "error" ? "status-chip--error" : "";
   }
@@ -3174,8 +3232,9 @@
     activeBox.disabled = Boolean(profile?.active);
     $("llm-provider-delete").hidden = !profile || Boolean(profile.active);
     $("llm-provider-message").textContent = profile
-      ? (profile.api_key_configured ? "API Key 已配置（只保存在本机，不会回显）。" : "尚未配置 API Key。")
+      ? (profile.api_key_configured ? "API Key 已配置（只保存在本机）；留空沿用，换接口需重新填写。" : "尚未配置 API Key。")
       : "";
+    $("llm-provider-test-result").textContent = "只发送固定测试短句，不发送聊天记录；可能产生少量费用。";
     if (!dialog.open) dialog.showModal();
     ($("llm-provider-key").value ? $("llm-provider-key") : $("llm-provider-name")).focus();
   }
@@ -3199,6 +3258,7 @@
     $("llm-provider-message").textContent = "";
     state.llmModels = [];
     state.llmModelsFor = "";
+    $("llm-provider-test-result").textContent = "只发送固定测试短句，不发送聊天记录；可能产生少量费用。";
   }
   async function fetchProviderEditorModels() {
     const preset = $("llm-provider-preset").value;
@@ -3221,10 +3281,11 @@
       const result = await postJson("/api/settings/provider/models", body);
       state.llmModels = Array.isArray(result.models) ? result.models : [];
       state.llmModelsFor = preset + "|" + base;
-      const current = $("llm-provider-model").value.trim();
       datalist.replaceChildren(...state.llmModels.map((id) => el("option", {value: id})));
-      if (!current && state.llmModels.length) $("llm-provider-model").value = state.llmModels[0];
-      message.textContent = `获取到 ${result.count ?? state.llmModels.length} 个模型；可在「模型」中选择或手动填写。`;
+      // The native datalist filters by the input's current value. Keep it
+      // empty after fetching so every returned model stays visible.
+      if (state.llmModels.length) $("llm-provider-model").value = "";
+      message.textContent = `获取到 ${result.count ?? state.llmModels.length} 个模型；请在「模型」下拉列表中选择，或手动填写。`;
     } catch (error) {
       message.textContent = error.message || "获取模型列表失败";
       showToast(error.message || "获取模型列表失败", {error: true});
@@ -3278,6 +3339,43 @@
       button.disabled = false;
     }
   }
+
+  async function testProviderConnection() {
+    const message = $("llm-provider-test-result");
+    const button = $("llm-provider-test");
+    const preset = $("llm-provider-preset").value;
+    const base = $("llm-provider-base").value.trim();
+    const model = $("llm-provider-model").value.trim();
+    const key = $("llm-provider-key").value.trim();
+    if (preset === "custom" && !base) {
+      message.textContent = "请先填写自定义供应商的 Base URL";
+      return;
+    }
+    if (!model) {
+      message.textContent = "请先填写或选择模型，再测试连接";
+      return;
+    }
+    const body = {provider: preset, base_url: base, model};
+    if (key) body.api_key = key;
+    const editing = $("llm-provider-id").value.trim();
+    if (editing) body.profile_id = editing;
+    if (button) button.disabled = true;
+    message.textContent = "正在测试连接…（只发送固定测试短句）";
+    try {
+      const result = await postJson("/api/settings/providers/test", body);
+      const source = result.key_source === "saved" ? "使用已保存密钥" : "使用本次输入的密钥（未保存）";
+      message.textContent = `连接成功 · 耗时 ${result.elapsed_ms} ms · 模型 ${result.model} · ${source}`;
+    } catch (error) {
+      const detail = error.payload || {};
+      const bits = [];
+      if (detail.elapsed_ms != null) bits.push(`耗时 ${detail.elapsed_ms} ms`);
+      if (detail.model) bits.push(`模型 ${detail.model}`);
+      if (detail.key_source) bits.push(detail.key_source === "saved" ? "使用已保存密钥" : "使用本次输入的密钥（未保存）");
+      message.textContent = "连接失败" + (bits.length ? " · " + bits.join(" · ") : "") + "：" + (error.message || "未知错误");
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
   async function deleteProviderEditor() {
     const id = $("llm-provider-id").value.trim();
     if (!id || !confirm("确定删除这个供应商？这不会撤销已保存的 .env 当前设置。")) return;
@@ -3329,7 +3427,7 @@
     refresh.onclick = () => { state.providerBalances = {}; renderSettings(); };
     const wrap = el("div", {class: "provider-manager"},
       el("div", {class: "provider-manager__head"},
-        el("p", {class: "muted"}, "用于同步消息与手动录入的 AI 解析。这里只展示已添加的供应商；API Key 只保存在本机，不会在页面回显。"),
+        el("p", {class: "muted"}, "用于同步消息与手动录入的 AI 解析。这里只展示已添加的供应商；API Key 只保存在本机，保存后不再显示。"),
         el("div", {class: "provider-manager__actions"}, refresh, add)),
       cards);
     queueMicrotask(() => ensureProviderBalances(profiles));
@@ -3556,18 +3654,51 @@
     }
 
     const auto = data.autostart;
-    let autoText = "尚未检测到开机自启状态。";
+    const autoOn = Boolean(auto?.installed);
+    const autoToggle = el("input", {
+      type: "checkbox", id: "autostart-toggle", "data-autostart-toggle": "1",
+      "aria-label": "登录 Windows 后自动启动 DAYBOOK",
+    });
+    autoToggle.checked = autoOn;
+    autoToggle.addEventListener("change", () => toggleAutostart(autoToggle));
+    let autoNote = "尚未检测到开机自启状态。";
     if (auto) {
-      if (auto.installed) autoText = `已注册登录后自动启动${auto.task_name ? `（任务 ${auto.task_name}）` : ""}。登录 Windows 后在后台运行，网页关闭不影响采集。`;
-      else autoText = "尚未注册登录后自动启动。";
-      if (auto.detail) autoText += ` ${auto.detail}`;
+      autoNote = auto.installed
+        ? `已注册登录后自动启动${auto.task_name ? `（任务 ${auto.task_name}）` : ""}。登录 Windows 后在后台运行，网页关闭不影响采集。`
+        : "未注册登录后自动启动。";
+      if (auto.detail) autoNote += ` ${auto.detail}`;
     }
     els.settingsContent.append(settingsSection(
       "开机自启",
-      el("p", {}, autoText),
+      el("label", { class: "autostart-switch" },
+        autoToggle, el("span", {}, autoOn ? "已开启" : "已关闭")),
+      el("p", { id: "autostart-message", class: "muted", role: "status" }, autoNote),
       el("ul", { class: "settings-list" },
         el("li", {}, "触发方式：只保留「登录 Windows 后自动一轮」与「立即同步 / sync-once」。没有定时轮询、空闲检查或失败自动重试。"),
         el("li", {}, "前台读取：同步微信时会把微信窗口切到前台，请暂勿操作鼠标键盘。"))
+    ));
+
+    const desktopPrefs = data.desktop_preferences || { close_action: "ask", show_tray: true };
+    const closeChoices = el("div", { class: "desktop-pref-options", role: "radiogroup", "aria-label": "关闭主窗口时" });
+    for (const [value, label] of [["ask", "每次询问"], ["tray", "最小化到后台运行"], ["exit", "直接退出进程"]]) {
+      const choice = el("input", {
+        type: "radio", name: "desktop-close-action", value,
+      });
+      choice.checked = desktopPrefs.close_action === value;
+      choice.addEventListener("change", () => saveDesktopPreference({ close_action: value }));
+      closeChoices.append(el("label", { class: "desktop-pref-option" }, choice, " " + label));
+    }
+    const showTrayBox = el("input", {
+      type: "checkbox", id: "desktop-show-tray", "aria-label": "在系统托盘显示图标",
+    });
+    showTrayBox.checked = desktopPrefs.show_tray !== false;
+    showTrayBox.addEventListener("change", () => saveDesktopPreference({ show_tray: showTrayBox.checked }));
+    els.settingsContent.append(settingsSection(
+      "窗口与托盘",
+      el("p", { class: "muted" }, "关闭主窗口时"),
+      closeChoices,
+      el("label", { class: "autostart-switch" }, showTrayBox, "在系统托盘显示图标（下次启动生效）"),
+      el("p", { id: "desktop-prefs-message", class: "muted", role: "status" }, "关闭托盘图标或无托盘环境时，关闭主窗口将直接退出进程。"),
     ));
 
     const usage = data.usage_today || {};
@@ -3666,14 +3797,13 @@
       kvList([
         ["档案", data.settings.profile_name || "尚未导入（在“用户档案”中导入）"],
         ["模型", data.settings.model || "—"],
-        ["页面地址", data.settings.web_url || location.origin],
         ["版本", data.settings.assistant_version || "—"],
       ]),
       el("p", {}, "AI 抽取只用于筛选；重要事项请展开“原文与来源”核对。解析失败时对应群会显示异常并暂停推进进度。")
     ));
 
     const statusHeadings = new Set([
-      "同步状态", "监听的群", "无法识别的媒体消息", "开机自启", "今日模型用量", "诊断", "关于",
+      "同步状态", "监听的群", "无法识别的媒体消息", "今日模型用量", "诊断", "关于",
     ]);
     const configNodes = [];
     const statusNodes = [];
@@ -3682,7 +3812,7 @@
       const isStatus = node.classList.contains("settings-quicklinks") || statusHeadings.has(heading);
       (isStatus ? statusNodes : configNodes).push(node);
     }
-    const configOrder = ["模型 API", "用户档案", "界面主题", "到期提醒", "数据与备份"];
+    const configOrder = ["模型 API", "用户档案", "界面主题", "窗口与托盘", "开机自启", "到期提醒", "数据与备份"];
     const configRank = node => {
       const heading = node.querySelector(":scope > h3")?.textContent?.trim() || "";
       const rank = configOrder.indexOf(heading);
@@ -3692,15 +3822,11 @@
     const pane = state.settingsPane === "status" ? "status" : "settings";
     const tabs = el("nav", { class: "settings-tabs", role: "tablist", "aria-label": "设置分区" },
       el("button", { type: "button", role: "tab", class: "settings-tab", dataset: { settingsPane: "settings" },
-        "aria-selected": String(pane === "settings") }, "可修改设置"),
+        "aria-selected": String(pane === "settings") }, "常规配置"),
       el("button", { type: "button", role: "tab", class: "settings-tab", dataset: { settingsPane: "status" },
         "aria-selected": String(pane === "status") }, "运行状态")
     );
     const paneWrap = el("div", { class: "settings-pane", role: "tabpanel", "data-pane": pane });
-    paneWrap.append(el("p", { class: "settings-lead muted" },
-      pane === "status"
-        ? "这里只读显示同步、群名单、用量、备份与诊断。要修改模型密钥、档案、主题和提醒，请切到「可修改设置」。"
-        : "在这里修改常用设置。同步、群名单和诊断信息已移到「运行状态」。"));
     paneWrap.append(...(pane === "status" ? statusNodes : configNodes));
     els.settingsContent.replaceChildren(tabs, paneWrap);
   }
@@ -3913,7 +4039,8 @@
 
   function buildSignature(data) {
     return JSON.stringify({
-      tab: state.activeTab,
+      timeRange: state.timeRange,
+      statusView: state.statusView,
       connection: state.connectionError,
       tasks: data.tasks,
       event_prep_templates: data.event_prep_templates,
@@ -3939,6 +4066,7 @@
         exporter: data.runtime.exporter,
       },
       autostart: data.autostart,
+      desktop_preferences: data.desktop_preferences,
       settings: data.settings,
     });
   }
@@ -4091,25 +4219,23 @@
       else button.removeAttribute("aria-current");
     }
     document.title=({overview:"概览",calendar:"日历",tasks:"任务清单",planner:"时间沙盘"})[page]+" · 通知助手";
-    updateLocationIndicator();
     if (previous==="planner" && page!=="planner") window.dispatchEvent(new Event("notice-leave-planner"));
-    if (previous!==page) window.scrollTo({top:0,behavior:"instant"});
+    if (previous!==page) $("main").scrollTo({top:0,behavior:"instant"});
   }
   window.addEventListener("notice-open-planner",()=>showPage("planner"));
   function showWork() {
     showPage("overview");
     renderOverview();
-    window.scrollTo({top:0,behavior:"instant"});
+    $("main").scrollTo({top:0,behavior:"instant"});
   }
   function returnToCalendar() {
     detailedMonth=false;
     openMonth();
-    window.scrollTo({top:0,behavior:"instant"});
+    $("main").scrollTo({top:0,behavior:"instant"});
   }
   $("db-overview").onclick=showWork;
   $("db-to-home").onclick=()=>{showWork();$("db-overview").focus({preventScroll:true})};
   $("db-return").onclick=returnToCalendar;
-  $("location-overview").onclick=()=>showWork();
   $("db-details").onclick=()=>{
     detailedMonth=true;
     setDesk(true);
@@ -4193,10 +4319,19 @@
     prepareTaskReveal();
     const archive = buckets.done.indexOf(task);
     if (archive >= 0) {
-      state.activeTab = "done";
-      state.archivePage = Math.floor(archive / 50);
-    } else if (buckets.events.includes(task)) state.activeTab = "events";
-    else if (buckets.review.includes(task)) state.activeTab = "review";
+      state.timeRange = "all";
+      state.statusView = "done";
+      const doneNow = filteredTasks(state.data.tasks.filter(
+        (t) => taskMatchesView(t, "all", "done", new Date(), false)));
+      const index = doneNow.findIndex((t) => t.id === id);
+      state.archivePage = index >= 0 ? Math.floor(index / 50) : 0;
+    } else if (buckets.events.includes(task)) {
+      state.timeRange = "all";
+      state.statusView = "events";
+    } else if (buckets.review.includes(task)) {
+      state.timeRange = "all";
+      state.statusView = "review";
+    }
     monthView.target = id;
     renderAll();
     const card = Array.from(els.taskList.querySelectorAll("[data-task-id]")).find(c => c.dataset.taskId === id);
@@ -4324,7 +4459,7 @@
     setDesk(true);
     if(!calendarRoot.hidden) {
       monthView.returnDay=null;
-      window.scrollTo({top:0,behavior:"instant"});
+      $("main").scrollTo({top:0,behavior:"instant"});
       $("desk-month").focus({preventScroll:true});
       return;
     }
@@ -4392,7 +4527,7 @@
     const alertHost=els.banner.classList.contains("banner--danger") ? $("db-work") : $("db-info").querySelector(".workspace__side");
     if(els.banner.parentElement!==alertHost)alertHost.prepend(els.banner);
     $("db-overview").querySelector("i").hidden=!unread.length && !data?.briefing?.items?.some(i=>!i.read);
-    $("db-overview").title=unread.length ? "提醒收件箱 · "+unread.length+" 条未查看" : "个人简报、任务负荷与同步状态";
+    $("db-overview").title=unread.length ? "提醒收件箱 · "+unread.length+" 条未查看" : "今日简报、任务负荷与同步状态";
     renderHabitSuggestions(data?.habit_suggestions);
     const {undated}=monthEntries(data?.tasks||[],monthView.date.getFullYear(),monthView.date.getMonth());
     const pending=$("db-undated");
@@ -4923,9 +5058,10 @@
 
   function prepareTaskReveal() {
     setDesk(false);
-    state.activeTab = "all";
+    state.timeRange = "all";
+    state.statusView = "all";
     if (hasActiveFilters()) {
-      state.filters = { query: "", source: "", status: "", time: "" };
+      state.filters = { query: "", source: "" };
       syncFilterInputs();
     }
     state.selectedTasks.clear();
@@ -5385,8 +5521,6 @@
       category: state.filters.category || "",
       query: els.taskSearch.value,
       source: els.filterSource.value,
-      status: els.filterStatus.value,
-      time: els.filterTime.value,
     };
     els.clearFilters.disabled = !hasActiveFilters();
     state.archivePage=0;
@@ -5397,9 +5531,7 @@
   }
   els.taskSearch.addEventListener("input",filterAfterComposition);
   els.taskSearch.addEventListener("compositionend",filterAfterComposition);
-  for (const select of [els.filterSource, els.filterStatus, els.filterTime]) {
-    select.addEventListener("change", applyFilterInputs);
-  }
+  els.filterSource.addEventListener("change", applyFilterInputs);
   els.clearFilters.addEventListener("click", clearFilters);
   els.taskSearch.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && hasActiveFilters()) {
@@ -5452,14 +5584,17 @@
   });
 
   els.tabs.addEventListener("click", (event) => {
-    const tab = event.target.closest(".tab[data-tab]");
-    if (!tab || tab.dataset.tab === state.activeTab) return;
-    if (hasActiveFilters()) {
-      state.filters = { query: "", source: "", status: "", time: "" };
-      syncFilterInputs();
+    const tab = event.target.closest(".tab[data-time], .tab[data-status]");
+    if (!tab) return;
+    if (tab.dataset.time) {
+      if (tab.dataset.time === state.timeRange) return;
+      state.timeRange = tab.dataset.time;
+    } else {
+      if (tab.dataset.status === state.statusView) return;
+      state.statusView = tab.dataset.status;
     }
     monthView.target = null;
-    state.activeTab = tab.dataset.tab;
+    state.archivePage = 0;
     state.openProofs = new Set();
     state.signature = "";
     renderAll();
@@ -5582,14 +5717,24 @@
     $("llm-provider-cancel").addEventListener("click", closeProviderEditor);
     $("llm-provider-form").addEventListener("submit", submitProviderEditor);
     $("llm-provider-fetch").addEventListener("click", fetchProviderEditorModels);
+    $("llm-provider-test").addEventListener("click", testProviderConnection);
     $("llm-provider-delete").addEventListener("click", deleteProviderEditor);
-    $("llm-provider-preset").addEventListener("change", syncProviderEditorPreset);
-    $("llm-provider-key-toggle").addEventListener("click", () => {
+    $("llm-provider-preset").addEventListener("change", () => {
+      $("llm-provider-key").value = "";
+      $("llm-provider-test-result").textContent = "";
+      syncProviderEditorPreset();
+    });
+    $("llm-provider-base").addEventListener("input", () => {
+      $("llm-provider-key").value = "";
+      $("llm-provider-test-result").textContent = "";
+    });
+    $("llm-provider-key-toggle").addEventListener("click", async () => {
       const input = $("llm-provider-key");
+      const button = $("llm-provider-key-toggle");
       const reveal = input.type === "password";
       input.type = reveal ? "text" : "password";
-      $("llm-provider-key-toggle").textContent = reveal ? "隐藏" : "显示";
-      $("llm-provider-key-toggle").setAttribute("aria-label", reveal ? "隐藏 API Key" : "显示 API Key");
+      button.textContent = reveal ? "隐藏" : "显示";
+      button.setAttribute("aria-label", reveal ? "隐藏 API Key" : "显示 API Key");
       input.focus();
     });
     $("llm-provider-dialog").addEventListener("click", (event) => {

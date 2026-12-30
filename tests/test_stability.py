@@ -183,6 +183,10 @@ os._exit(17)
                 Settings.from_env()
         self.assertEqual(failure(Exception("HTTP 429 PRIVATE"))[0],"rate_limit")
         self.assertNotIn("PRIVATE",failure(Exception("HTTP 402 PRIVATE"))[1])
+        from notice_parser.client import DeepSeekError
+        for code, kind in (("ai_balance", "balance"), ("ai_not_found", "not_found"),
+                           ("ai_request", "request"), ("ai_upstream", "upstream")):
+            self.assertEqual(failure(DeepSeekError("safe detail", code=code))[0], kind)
 
     def test_snooze_undo_and_concurrent_changes(self):
         self.commit([_task()])

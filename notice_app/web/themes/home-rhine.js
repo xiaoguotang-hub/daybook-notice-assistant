@@ -159,8 +159,8 @@
     const counters=box("metrics",...[["today","今日安排"],["all","全部待办"],["review","待确认"]].map(([id,label],n)=>
       button("metric",label+" "+counts[id]+" 项",()=>ctx.openTab(id),
         el("i"),text(label),el("b",{},pad(counts[id])),arrow())));
-    const news=button("brief","查看个人简报与详情",ctx.openBrief,
-      box("subhead","个人简报",el("b",{},pad(counts.unread)),arrow(90)),
+    const news=button("brief","查看今日简报与详情",ctx.openBrief,
+      box("subhead","今日简报",el("b",{},pad(counts.unread)),arrow(90)),
       brief.length?brief.map(item=>box("note",el("small",{},item.kind),text(item.title))):
         box("quiet","暂无未读简报"));
     const rail=box("rail",stamp,counters,news);
@@ -180,12 +180,11 @@
       const h=el("h1",{title},parts.length===2&&parts.every(p=>p.length<=12)?[parts[0],el("br"),parts[1]]:title);
       if(title.length>22)h.className="long";
       const meta=t?[t.time,t.category,t.location].filter(Boolean):["查看未来七天的安排"];
-      const go=button("open",t?"查看任务 "+title:"查看近七天",t?()=>ctx.openTask(t.id):()=>ctx.openTab("week"),
-        t?"查看任务":"近七天",arrow());
+      const actions=t?box("actions",button("open","查看任务 "+title,()=>ctx.openTask(t.id),"查看任务",arrow())):null;
       body.replaceChildren(
         box("tag",el("i"),"今日焦点",el("small",{},"DAILY FOCUS")),
         h,box("meta",meta.map(label=>text(label))),
-        box("actions",go,button("plan","进入时间沙盘",ctx.openPlanner,"时间沙盘",arrow())));
+        ...(actions?[actions]:[]));
     };
     move(0);
     const page=box("pages",today.length>1&&button("switch","上一项",()=>move(-1),arrow(225)),seq,

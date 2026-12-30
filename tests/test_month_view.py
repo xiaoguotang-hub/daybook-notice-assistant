@@ -8,11 +8,15 @@ WEB = Path(__file__).resolve().parents[1] / "notice_app" / "web"
 
 
 class MonthViewTests(unittest.TestCase):
-    def test_list_still_has_six_views(self):
+    def test_list_has_time_and_status_views(self):
         page = (WEB / "index.html").read_text(encoding="utf8")
         panel = page.split('id="desk-tasks"', 1)[1].split('id="planner-dialog"', 1)[0]
-        for tab in ("today", "week", "all", "review", "events", "done"):
-            self.assertIn(f'data-tab="{tab}"', panel)
+        for tab in ("today", "week", "all"):
+            self.assertIn(f'data-time="{tab}"', panel)
+        for tab in ("all", "review", "events", "open", "overdue", "recurring", "done", "dismissed"):
+            self.assertIn(f'data-status="{tab}"', panel)
+        self.assertNotIn("filter-status", panel)
+        self.assertNotIn("filter-time", panel)
         for control in ("task-list", "bulk-bar", "task-search"):
             self.assertIn(f'id="{control}"', panel)
 
@@ -45,4 +49,3 @@ assert.equal(monthEntries(tasks,2033,0).count,0);
 """
         result = subprocess.run(["node", "-"], input=code, text=True, capture_output=True, timeout=10)
         self.assertEqual(result.returncode, 0, result.stderr)
-

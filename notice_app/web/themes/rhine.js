@@ -118,7 +118,7 @@ NoticeTheme.register('rhine', function renderRhine(root, ctx) {
     const selectDay = () => ctx.pick(target);
     const num = button("num",selectDay,{"aria-pressed":String(selected),"aria-label":"选择 "+description,
       "aria-current":current?"date":null,title:description},pad(n),
-      (current || selected) && text(current?"今天":"已选"));
+      current && text("今天"));
     cell.append(num);
     cell.append(button("expand",()=>ctx.openDay(target),{"aria-label":"展开 "+description,
       title:"展开当天全部事项"},"展开"));

@@ -83,7 +83,7 @@
 
     const heading=(label,extra,link,action)=>div("head",
       el("h2",{},label, extra && el("small",{},extra)),
-      btn("link",link,action,link,icon()));
+      link?btn("link",link,action,link,icon()):"");
     const agenda=div("agenda",heading("今日安排",pad(counts.today),"查看全部",()=>ctx.openTab("today")));
     const list=div("list");
     for(const item of today.slice(0,3)) {
@@ -92,12 +92,11 @@
         ()=>ctx.openTask(item.id),el("b",{},item.time),
         span(el("strong",{},item.starred && icon(true),item.title),meta && el("small",{},meta)),icon()));
     }
-    if(!today.length)list.append(div("blank","今天暂无安排",
-      btn("link","查看近七天任务",()=>ctx.openTab("week"),"查看近七天",icon())));
+    if(!today.length)list.append(div("blank","今天暂无安排"));
     agenda.append(list);
 
     const days=ctx.days.slice(0,7);
-    const graph=div("graph",heading("任务负荷",null,"时间沙盘",ctx.openPlanner));
+    const graph=div("graph",heading("任务负荷"));
     if(days.length) {
       const axisMax=Math.max(240,Math.ceil(Math.max(...days.map(d=>d.minutes))/120)*120);
       const plot=div("plot");

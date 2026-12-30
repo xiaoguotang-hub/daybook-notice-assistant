@@ -1,0 +1,149 @@
+from __future__ import annotations
+
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from notice_app import desktop, desktop_preferences
+from notice_app.tray import TrayController
+from tests import test_server
+
+
+class DesktopProcessHelpers(unittest.TestCase):
+    def test_exit_does_not_terminate_unrelated_port_owner(self):
+        with patch.object(desktop, "_health", return_value=None), patch.object(
+            desktop, "_request_service_shutdown"
+        ) as request, patch.object(desktop, "_listening_pids", return_value={123}) as lookup:
+            desktop._shutdown_daemon(8765)
+            request.assert_not_called()
+            lookup.assert_not_called()
+
+    def test_pid_alive_and_listening_pids_helpers_work(self):
+        from notice_app import desktop
+
+        self.assertTrue(desktop._pid_alive(os.getpid()))
+        self.assertFalse(desktop._pid_alive(0))
+        self.assertIsInstance(desktop._listening_pids(1), set)
+
+    def test_close_action_resolution_and_remember(self):
+        from notice_app import desktop
+
+        self.assertEqual(desktop._resolve_close_action(
+            {"close_action": "tray", "show_tray": True}, tray_available=False), "exit")
+        self.assertEqual(desktop._resolve_close_action(
+            {"close_action": "tray", "show_tray": False}, tray_available=True), "exit")
+        self.assertEqual(desktop._resolve_close_action(
+            {"close_action": "tray", "show_tray": True}, tray_available=True), "tray")
+        self.assertEqual(desktop._resolve_close_action(
+            {"close_action": "exit", "show_tray": True}, tray_available=True), "exit")
+        saved = []
+        self.assertEqual(desktop._resolve_close_action(
+            {"close_action": "ask", "show_tray": True}, tray_available=True,
+            ask=lambda: ("tray", True), save=lambda value: saved.append(value)), "tray")
+        self.assertEqual(saved, [{"close_action": "tray"}])
+        self.assertIsNone(desktop._resolve_close_action(
+            {"close_action": "ask", "show_tray": True}, tray_available=True,
+            ask=lambda: (None, False), save=lambda value: saved.append(value)))
+        self.assertEqual(saved, [{"close_action": "tray"}])
+
+
+class DesktopPreferencesTests(unittest.TestCase):
+    def test_defaults_and_round_trip(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "config" / "desktop-preferences.json"
+            self.assertEqual(desktop_preferences.load_preferences(path),
+                             {"close_action": "ask", "show_tray": True})
+            saved = desktop_preferences.save_preferences(
+                {"close_action": "tray", "show_tray": False}, path)
+            self.assertEqual(saved, {"close_action": "tray", "show_tray": False})
+            self.assertEqual(desktop_preferences.load_preferences(path), saved)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
+
+    def test_invalid_values_are_rejected_and_corrupt_file_falls_back(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "desktop-preferences.json"
+            for updates in ({"close_action": "bad"}, {"show_tray": "yes"}, {"surprise": 1}):
+                with self.assertRaises(ValueError):
+                    desktop_preferences.save_preferences(updates, path)
+            path.write_text("{broken", encoding="utf-8")
+            self.assertEqual(desktop_preferences.load_preferences(path),
+                             {"close_action": "ask", "show_tray": True})
+
+
+class DesktopPreferencesApi(unittest.TestCase):
+    def setUp(self):
+        test_server.TestServer.setUp(self)
+        self.prefs_path = Path(self._tmp.name) / "config" / "desktop-preferences.json"
+        patcher = patch.object(desktop_preferences, "PREFS_PATH", self.prefs_path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(test_server.TestServer.tearDown, self)
+
+    def test_preferences_persist_and_validate_through_http(self):
+        status, result = self.request("POST", "/api/desktop/preferences",
+                                      {"close_action": "tray", "show_tray": False})
+        self.assertEqual(status, 200, result)
+        self.assertEqual(result["preferences"], {"close_action": "tray", "show_tray": False})
+        self.assertEqual(self.state()["desktop_preferences"],
+                         {"close_action": "tray", "show_tray": False})
+        self.assertEqual(desktop_preferences.load_preferences(self.prefs_path)["close_action"], "tray")
+        status, result = self.request("POST", "/api/desktop/preferences", {"close_action": "bad"})
+        self.assertEqual(status, 400)
+        self.assertFalse(result["ok"])
+        status, result = self.request("POST", "/api/desktop/preferences", {"show_tray": "yes"})
+        self.assertEqual(status, 400)
+        self.assertEqual(desktop_preferences.load_preferences(self.prefs_path)["close_action"], "tray")
+
+    def request(self, *args, **kwargs):
+        return test_server.TestServer.request(self, *args, **kwargs)
+
+    def state(self):
+        return test_server.TestServer.state(self)
+
+
+class HealthAndShutdownApi(unittest.TestCase):
+    def setUp(self):
+        test_server.TestServer.setUp(self)
+        self.addCleanup(test_server.TestServer.tearDown, self)
+
+    def request(self, *args, **kwargs):
+        return test_server.TestServer.request(self, *args, **kwargs)
+
+    def test_health_exposes_pid_for_full_exit(self):
+        status, result = self.request("GET", "/api/health")
+        self.assertEqual(status, 200)
+        self.assertEqual(result["pid"], os.getpid())
+        self.assertTrue(result["ok"])
+
+    def test_shutdown_stops_the_local_server(self):
+        status, result = self.request("POST", "/api/shutdown", {"source": "test"})
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["ok"])
+        self.thread.join(timeout=5)
+        self.assertFalse(self.thread.is_alive())
+
+
+class TrayTooltipTests(unittest.TestCase):
+    def controller(self):
+        return TrayController(8765, open_window=lambda: None, request_exit=lambda: None)
+
+    def test_tooltip_reflects_syncing_error_pending_and_idle(self):
+        tray = self.controller()
+        self.assertEqual(tray._apply_state({"runtime": {"syncing": True}}), "DAYBOOK · 正在同步…")
+        self.assertIn("同步异常", tray._apply_state({"runtime": {"last_error": "boom"}}))
+        self.assertEqual(tray._apply_state({"runtime": {}, "tasks": [
+            {"user_status": "open", "display_status": "needs_review"},
+            {"user_status": "done", "display_status": "needs_review"},
+        ]}), "DAYBOOK · 待确认 1 条")
+        self.assertTrue(tray._want_visible)
+        self.assertEqual(tray._apply_state({"runtime": {}, "tasks": [],
+                                            "desktop_preferences": {"show_tray": False}}),
+                         "DAYBOOK · 正常待命")
+        self.assertFalse(tray._want_visible)
+
+
+if __name__ == "__main__":
+    unittest.main()

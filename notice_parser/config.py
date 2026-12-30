@@ -70,8 +70,11 @@ class Settings:
         api_key = (
             os.environ.get("NOTICE_PARSER_DEEPSEEK_API_KEY")
             or os.environ.get("DEEPSEEK_API_KEY")
-            or None
-        )
+            or ""
+        ).strip()
+        if len(api_key) >= 2 and api_key[0] == api_key[-1] and api_key[0] in "\"'":
+            api_key = api_key[1:-1].strip()
+        api_key = api_key or None
 
         return cls(
             api_key=api_key,

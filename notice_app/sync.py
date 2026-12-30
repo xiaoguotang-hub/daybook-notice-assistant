@@ -238,6 +238,15 @@ class SyncService:
         self._in_cycle = False
         self._force_qq_gap_retry = False
 
+    def apply_settings(self, settings: Settings) -> None:
+        """Use freshly saved model settings for the next call/cycle."""
+
+        self.settings = settings
+        if isinstance(self.extractor, DeepSeekClient):
+            # DeepSeekClient captured the Settings object at construction.
+            # Updating only self.settings left the worker on the old key/model.
+            self.extractor.settings = settings
+
     def _error(
         self,
         source: dict[str, Any],
@@ -258,7 +267,7 @@ class SyncService:
         if getattr(self,"log",None):
             self.log.emit(source,code,fetched=fetched,batches=batch_count,trace=self.log.trace.get(source["id"],{}).get("diagnostic",{}))
         logging.warning("sync_failed source_id=%d code=%s fetched=%d batches=%d", int(source["id"]), code, fetched, batch_count)
-        if self._in_cycle and code in {"ai_balance","ai_auth","ai_rate_limit","ai_timeout","ai_network","ai_upstream"}:
+        if self._in_cycle and code in {"ai_balance","ai_auth","ai_rate_limit","ai_timeout","ai_network","ai_upstream","ai_request","ai_not_found"}:
             self._cycle_error = (code, message)
         self.store.record_source_error(int(source["id"]), code, message)
         if is_visual(source):
@@ -559,7 +568,8 @@ class SyncService:
             )
         except DeepSeekError as exc:
             return self._error(
-                source, "ai_error", str(exc), fetched=fetched, new_messages=new_count
+                source, getattr(exc, "code", None) or "ai_error", str(exc),
+                fetched=fetched, new_messages=new_count
             )
         except Exception as exc:
             return self._error(
@@ -799,6 +809,10 @@ class SyncService:
         enabled = self.store.list_sources(enabled_only=True)
         if scope == "qq_review":
             enabled = [s for s in enabled if include_qq and qq_needs_review(self.store, s)]
+        elif scope == "reanalyze":
+            # Only re-run pending analysis from saved captures; never open
+            # WeChat again for groups that were already read successfully.
+            enabled = [s for s in enabled if is_visual(s) and safety.has_capture(self.store, s)]
         elif scope != "all" or not include_qq:
             enabled = [s for s in enabled if is_visual(s) and
                        coverage.selected(self.store, s, scope if scope != "all" else "wechat")]
@@ -902,6 +916,8 @@ class SyncService:
                 saved = safety.resume(self.store, current, scope == "suspect")
                 if saved:
                     captures.append((current, saved))
+                elif scope == "reanalyze":
+                    summaries.append(self._error(current, "capture_recovery", "缓存已失效，请手动同步微信"))
                 else:
                     fresh.append(current)
             except Exception as exc:
@@ -978,7 +994,7 @@ class SyncService:
 
         # ---- Analysis phase: no screen or input is used beyond this point ----
         if captures and progress is not None:
-            progress("微信窗口读取结束，正在用模型整理；现在可以操作鼠标键盘。")
+            progress("微信窗口读取结束：微信读取成功，等待 AI 分析；现在可以操作鼠标键盘。")
         for current, captured in captures:
             try:
                 summaries.append(self._commit_captured_visual(current, captured))

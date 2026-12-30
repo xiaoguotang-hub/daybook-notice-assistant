@@ -20,7 +20,9 @@ REASONS = dict(
     unreadable_record="QQ 导出返回无法读取的记录",storage_error="本地存储失败",sync_internal="同步内部异常",
     visual_input_blocked="微信窗口未接受输入",visual_ocr_unavailable="系统 OCR 不可用",cycle_timeout="整轮超时",
     ai_auth="模型鉴权失败",ai_timeout="模型超时",ai_network="网络异常",ai_balance="模型余额不足",
-    ai_rate_limit="模型限流",ai_model_output="模型响应格式异常",ai_item_schema="事项结构校验失败",
+    ai_rate_limit="模型限流",ai_request="模型请求参数或配置有误",
+    ai_not_found="模型或接口地址不存在",ai_error="模型处理异常",
+    ai_model_output="模型响应格式异常",ai_item_schema="事项结构校验失败",
     capture_recovery="上次采集记录未能恢复",retry="第二轮仅补同步失败来源",ok="完成",start="开始",partial="部分完成")
 
 

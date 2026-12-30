@@ -187,8 +187,7 @@
       agenda.append(btn("task",[t.time,t.title,info].filter(Boolean).join(" · "),()=>ctx.openTask(t.id),
         el("time",{},t.time),box("subject",el("strong",{},t.title),info&&el("small",{},info)),arrow()));
     }
-    if(!today.length)agenda.append(btn("empty","打开时间沙盘",ctx.openPlanner,
-      el("span",{},"今天暂无安排"),"规划时间",arrow()));
+    if(!today.length)agenda.append(el("p",{class:"oh-empty"},"今天暂无安排"));
     if(today.length>3)agenda.append(btn("more","查看全部今日安排",()=>ctx.openTab("today"),"还有 "+(today.length-3)+" 项",arrow()));
     const sky=box("sky",planet(stars[0])), star=stars[0], spot=box("spot");
     spot.append(btn("pin","查看全部星标事项",ctx.openStars,el("span",{"aria-hidden":"true"},"✦"),
@@ -216,10 +215,9 @@
       graph.append(btn("bar",[t.date,t.weekday,t.load,t.weather].join(" · "),()=>ctx.openCapacity(t.date),
         el("small",{},t.load.split(" · ")[0].replace(/\s+/g,"")),box("track",bar),el("span",{},i?t.weekday:"今天")));
     }
-    const forecast=box("forecast",btn("week","打开时间沙盘",ctx.openPlanner,
-      el("strong",{},days.length===7?"七日负荷":"任务负荷"),el("small",{},"时间沙盘",arrow())),
-      days.length?graph:btn("empty","查看近七天的任务",()=>ctx.openTab("week"),"近七天 "+counts.week+" 项",arrow()));
+    const forecast=box("forecast",
+      box("week",el("strong",{},days.length===7?"七日负荷":"任务负荷"),el("small",{},"未来 7 天")),
+      days.length?graph:el("p",{class:"oh-empty"},"近七天暂无负荷数据"));
     root.append(el("section",{class:"home-orbit","aria-label":"今日概览"},box("today",date,agenda),sky,metrics,forecast));
   });
 })();
-

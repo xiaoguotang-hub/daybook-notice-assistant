@@ -2948,7 +2948,14 @@ button.month-date:hover span,.month-today .month-date span {background:var(--tea
 #llm-provider-dialog .field{gap:6px}
 #llm-provider-dialog .llm-model-row{display:flex;align-items:flex-end;gap:8px}
 #llm-provider-dialog .llm-model-row .field{flex:1;min-width:0}
+.llm-provider-test-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#llm-provider-test-result{font-size:12.5px;line-height:1.45}
 .llm-provider-check{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink-soft)}
+.autostart-switch{display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600;margin:8px 0}
+.autostart-switch input[type=checkbox]{width:18px;height:18px;min-height:0;accent-color:var(--teal)}
+.desktop-pref-options{display:flex;flex-wrap:wrap;gap:8px 18px;margin:6px 0 10px}
+.desktop-pref-option{display:flex;align-items:center;gap:6px;font-size:14px;cursor:pointer}
+.desktop-pref-option input{width:16px;height:16px;min-height:0;accent-color:var(--teal);margin:0}
 .llm-provider-check input[type=checkbox]{margin:0;accent-color:var(--teal);width:1.1em;height:1.1em;min-height:0}
 #llm-provider-delete{margin-right:auto}
 @media(max-width:560px){.provider-card__top{align-items:flex-start;flex-direction:column}.provider-card__actions{justify-content:flex-start}}

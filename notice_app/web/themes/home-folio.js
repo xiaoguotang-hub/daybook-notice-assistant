@@ -178,7 +178,7 @@
     if(!stars.length)priority.append(el("p",{},"暂无星标事项"));
     if(stars.length>3)priority.append(button("more","查看全部星标事项",ctx.openStars,"另有 "+(stars.length-3)+" 项 →"));
     const index=block("index",heading("本期索引","Index",ctx.openBrief));
-    for(const [label,key,action] of [["未读简报","unread",ctx.openBrief],["待确认","review",()=>ctx.openTab("review")],["近七天","week",()=>ctx.openTab("week")],["全部待办","all",()=>ctx.openTab("all")]]){
+    for(const [label,key,action] of [["未读简报","unread",ctx.openBrief],["待确认","review",()=>ctx.openTab("review")],["全部待办","all",()=>ctx.openTab("all")]]){
       index.append(button("link",label+" "+counts[key]+" 项",action,label,el("span"),el("b",{},String(counts[key]).padStart(2,"0"))));
     }
     root.append(el("section",{class:"home-folio","aria-label":"今日概览"},cover,block("columns",agenda,priority,index)));

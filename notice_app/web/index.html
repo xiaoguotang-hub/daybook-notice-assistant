@@ -72,13 +72,6 @@
     </div>
   </header>
 
-  <div id="location-strip" class="location-strip" aria-label="当前位置">
-    <span class="location-strip__label">当前位置</span>
-    <strong id="location-name">概览</strong>
-    <span id="location-detail"></span>
-    <button type="button" id="location-overview" class="btn btn-quiet btn-compact" hidden>← 回到概览</button>
-  </div>
-
   <section id="run-banner" class="run-banner" hidden aria-live="polite" aria-label="同步进行中">
     <span class="run-banner__spinner" aria-hidden="true"></span>
     <div class="run-banner__copy">
@@ -106,7 +99,7 @@
       </div>
     <div class="workspace">
       <div class="workspace__side">
-    <section id="briefing" aria-label="个人简报" hidden></section>
+    <section id="briefing" aria-label="今日简报" hidden></section>
     <section id="priority-panel" aria-labelledby="priority-heading">
       <h2 id="priority-heading"><svg class="priority-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#priority-shape"/></svg> 重大事项 <small id="priority-count">0</small></h2>
       <div id="priority-list"></div>
@@ -217,28 +210,43 @@
       <div class="tabs-group" role="group" aria-label="按时间范围看">
         <span class="tabs-group__label">时间范围</span>
         <div class="tabs-group__items" role="tablist" aria-label="时间范围">
-          <button class="tab" type="button" role="tab" data-tab="today" aria-selected="true">
+          <button class="tab" type="button" role="tab" data-time="all" aria-selected="true">
+            全部日期<span class="tab-count" data-count="all"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-time="today" aria-selected="false">
             今天<span class="tab-count" data-count="today"></span>
           </button>
-          <button class="tab" type="button" role="tab" data-tab="week" aria-selected="false">
+          <button class="tab" type="button" role="tab" data-time="week" aria-selected="false">
             近 7 天<span class="tab-count" data-count="week"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-tab="all" aria-selected="false">
-            全部日期<span class="tab-count" data-count="all"></span>
           </button>
         </div>
       </div>
-      <div class="tabs-group" role="group" aria-label="快捷视图">
-        <span class="tabs-group__label">快捷视图</span>
-        <div class="tabs-group__items" role="tablist" aria-label="快捷视图">
-          <button class="tab" type="button" role="tab" data-tab="review" aria-selected="false">
+      <div class="tabs-group" role="group" aria-label="日程状态">
+        <span class="tabs-group__label">日程状态</span>
+        <div class="tabs-group__items" role="tablist" aria-label="按日程状态筛选">
+          <button class="tab" type="button" role="tab" data-status="all" aria-selected="true">
+            全部日程<span class="tab-count" data-count="all"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-status="review" aria-selected="false">
             待确认<span class="tab-count" data-count="review"></span>
           </button>
-          <button class="tab" type="button" role="tab" data-tab="events" aria-selected="false">
+          <button class="tab" type="button" role="tab" data-status="events" aria-selected="false">
             仅日程<span class="tab-count" data-count="events"></span>
           </button>
-          <button class="tab" type="button" role="tab" data-tab="done" aria-selected="false">
-            已完成 / 历史<span class="tab-count" data-count="done"></span>
+          <button class="tab" type="button" role="tab" data-status="open" aria-selected="false">
+            未完成<span class="tab-count" data-count="open"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-status="overdue" aria-selected="false">
+            已逾期<span class="tab-count" data-count="overdue"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-status="recurring" aria-selected="false">
+            重复中<span class="tab-count" data-count="recurring"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-status="done" aria-selected="false">
+            已完成<span class="tab-count" data-count="done"></span>
+          </button>
+          <button class="tab" type="button" role="tab" data-status="dismissed" aria-selected="false">
+            已忽略<span class="tab-count" data-count="dismissed"></span>
           </button>
         </div>
       </div>
@@ -253,21 +261,6 @@
           <option value="manual">手动</option>
           <option value="wechat">微信群</option>
           <option value="qq">QQ 群</option>
-        </select>
-        <select id="filter-status" aria-label="按状态筛选">
-          <option value="">全部状态</option>
-          <option value="open">未完成</option>
-          <option value="review">待确认</option>
-          <option value="overdue">已逾期</option>
-          <option value="recurring">重复中</option>
-          <option value="done">已完成</option>
-          <option value="dismissed">已忽略</option>
-        </select>
-        <select id="filter-time" aria-label="按时间范围筛选">
-          <option value="">全部时间</option>
-          <option value="today">今天</option>
-          <option value="week">未来 7 天</option>
-          <option value="past">今天之前</option>
         </select>
         <button id="clear-filters" class="btn btn-quiet btn-compact" type="button" disabled>清除筛选</button>
       </div>
@@ -498,6 +491,10 @@
           <datalist id="llm-provider-model-options"></datalist>
         </label>
         <button id="llm-provider-fetch" class="btn btn-outline btn-compact" type="button">获取模型</button>
+      </div>
+      <div class="llm-provider-test-row">
+        <button id="llm-provider-test" class="btn btn-outline btn-compact" type="button">测试连接</button>
+        <span id="llm-provider-test-result" class="muted" role="status" aria-live="polite">只发送固定测试短句，不发送聊天记录；可能产生少量费用。</span>
       </div>
       <label class="llm-provider-check"><input id="llm-provider-make-active" type="checkbox"> 保存后设为当前供应商</label>
       <p id="llm-provider-message" class="muted" role="status"></p>

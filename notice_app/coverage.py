@@ -86,7 +86,9 @@ def row(store, source):
     gap_token = gap_key(info) if not info.get("lag") and status == "partial" and (info.get("missing") or info.get("warning")) else None
     public = {k:info[k] for k in ("missing","pages","rechecked_segments","failures","lag","captured_at","message_at","receipt") if k in info}
     return {**public, "attempt":state.get("last_attempt_at"), "gap_token": gap_token, "id": source["id"], "name": source["conversation_name"],
-            "status": status, "reason": reason, "last_success_at": state.get("last_success_at"),
+            "status": status, "reason": reason, "error_code": state.get("error_code"),
+            "analysis_pending": bool(store.get_meta(f"capture:{source['id']}")),
+            "last_success_at": state.get("last_success_at"),
             "clues": info.get("clues", [])}
 
 
