@@ -583,6 +583,8 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
         if path in {"/", "/index.html"}:
             return self._serve_static("index.html", "text/html; charset=utf-8")
+        if path == "/favicon.ico":
+            return self._serve_static("assets/daybook.ico", "image/x-icon")
         if path == "/assets/ops.css":
             return self._serve_static("ops.css", "text/css; charset=utf-8")
         if path == "/assets/app.css":
@@ -780,7 +782,7 @@ class Handler(BaseHTTPRequestHandler):
         allowed = {
             "index.html", "app.css", "app.js", "theme.css", "theme.js", "ops.css",
             "planner.css", "planner.js", "planner-actions.js", "planner-tools.js",
-            "desktop-shell.js",
+            "desktop-shell.js", "assets/daybook.ico",
         }
         if name not in allowed:
             return self._json({"ok": False, "error": "not found"}, status=404)

@@ -1196,6 +1196,42 @@ class WeChatScreen:
                 return True
         return False
 
+    def _wide_display_title(self, image, name):
+        # At desktop widths the sidebar stays in UI units. Use a verified
+        # light-theme divider, never a guessed fraction of a 4K display.
+        left, top, width, height = geometry = self._client_geometry()
+        if width <= 2560 or height < 350:
+            return False
+        import numpy as np
+        band = image.crop((left + 145, top + 100, left + 860, top + height - 60))
+        gray = np.asarray(band.convert("L"))
+        edges = ((gray[:, :-1] == 238) & (gray[:, 1:] == 250)).mean(axis=0)
+        candidates = np.flatnonzero(edges > .65)
+        if len(candidates) != 1:
+            return False
+        start = left + 146 + int(candidates[0])
+        try:
+            dpi = ctypes.windll.user32.GetDpiForWindow(self._main) or 96
+        except (AttributeError, TypeError, ctypes.ArgumentError):
+            dpi = 96
+        unit = dpi / 96
+        roi = (start, top + round(27*unit), min(left+width, start+round(980*unit)),
+               top + round(76*unit))
+        for scale in (2., 1.5, 2.75):
+            if self._probe_title(image, name, geometry, roi, scale/unit):
+                return True
+        from .line_ocr import recognize
+        for l in self._ocr_region(image,roi,scale=2./unit)[:2]:
+            if not (start+3 <= l.left <= start+50*unit and l.right < roi[2]-2):
+                continue
+            pad = round(6*unit)
+            txt, score = recognize(image,(l.left-pad,l.top-pad,l.right+pad,l.bottom+pad))
+            if score >= .93 and re.fullmatch(re.escape(group_key(name))+r"\([1-9][0-9]{0,4}\)",group_key(txt)):
+                self._last_header_lines = [txt]
+                self._last_header_ocr_lines = [OcrLine(txt,l.left,l.top,l.right,l.bottom)]
+                return True
+        return False
+
     def _header_matches(self, image: Image.Image, name: str) -> bool:
         cached = getattr(self, "_header_probe", None)
         if cached:
@@ -1205,6 +1241,7 @@ class WeChatScreen:
         return (
             self._header_ok(image, name)
             or self._header_ok_enhanced(image, name)
+            or self._wide_display_title(image, name)
             or self._header_ok_wide(image, name)
         )
 
@@ -1226,10 +1263,10 @@ class WeChatScreen:
             ry0 = (hy0 - top) / max(1, height)
             rx1 = (hx1 - left) / max(1, width)
             ry1 = (hy1 - top) / max(1, height)
-            if not (0.05 <= rx0 <= 0.75 and 0.0 <= ry0 <= 0.20 and rx1 <= 0.99):
+            if not (min(.05, 190/width) <= rx0 <= 0.75 and 0.0 <= ry0 <= 0.20 and rx1 <= 0.99):
                 return False
             line_h = max(0.012, ry1 - ry0)
-            content_left = max(0.08, min(0.75, rx0 - 0.004))
+            content_left = max(.08 if width <= 2560 else 160/width, min(.75, rx0 - min(.004, 10/width)))
             content_top = max(0.03, min(0.25, ry1 + line_h * 0.9))
             content_bottom = detect_message_bottom_ratio(
                 image, (left, top, width, height), self._layout.content_bottom
@@ -1311,14 +1348,34 @@ class WeChatScreen:
         box = (x,y+round(26*unit),x+min(width,round(620*unit)),y+min(height,round(390*unit)))
         return self._ocr_region(image,box,scale=max(1.,scale/unit))
 
+    def _pin_search_window(self, hwnd):
+        """Bind input to the exact window that supplied the OCR evidence."""
+        if (not hwnd or win32gui.GetForegroundWindow() != hwnd
+                or (hwnd != self._main and not self._owned_search(hwnd))):
+            self._aborted = True
+            raise Interrupted("搜索识别期间窗口已切换，未输入群名", cause="窗口切换")
+        if hwnd == self._main:
+            self._search_active = False
+        else:
+            self._query_hwnd = hwnd
+            self._narrow_sidebar = True
+        self._check_foreground()
+
     def _wait_for_search_popup(self, timeout: float = 4.0) -> bool:
         deadline = time.monotonic() + timeout
         while True:
             self._check_foreground()
+            before = win32gui.GetForegroundWindow()
             image = self._screen()
-            lines = self._search_lines(image)
-            if has_search_popup(lines) or has_search_popup(self._panel_lines(image,1.5)) or (deadline - time.monotonic() < 1.5 and has_search_popup(self._search_lines_enhanced(image))):
-                return True
+            if before == win32gui.GetForegroundWindow():
+                found = (has_search_popup(self._search_lines(image))
+                         or has_search_popup(self._panel_lines(image, 1.5))
+                         or (deadline - time.monotonic() < 1.5
+                             and has_search_popup(self._search_lines_enhanced(image))))
+                if found:
+                    if getattr(self, "_search_active", False):
+                        self._pin_search_window(before)
+                    return True
             if time.monotonic() >= deadline:
                 return False
             self._sleep(0.2)
@@ -1362,7 +1419,11 @@ class WeChatScreen:
                 self._check_foreground()
             pad = max(3,round((row.bottom-row.top)*.3))
             txt, score = recognize(image, (row.left-pad,row.top-pad,row.right+pad,row.bottom+pad))
-            if score >= .93 and group_key(txt) == group_key(name):
+            recognized = group_key(txt)
+            visible = recognized.rstrip(".")
+            if score >= .93 and (recognized == group_key(name) or
+                    (recognized.endswith("...") and len(visible)>=12
+                     and group_key(name).startswith(visible))):
                 extra.append(OcrLine(txt,*key))
                 continue
             # Wide OCR boxes sometimes include the avatar. Locate the first
@@ -1389,11 +1450,13 @@ class WeChatScreen:
                     (keytext.endswith("...") and len(prefix)>=12 and group_key(name).startswith(prefix))):
                 extra.append(OcrLine(txt,cut,row.top,row.right,row.bottom))
         if extra:
-            if not group_result_from_ocr(extra+rows, name, require_unique=True):
-                return None
-            return group_result_from_ocr(extra+captions+[l for l in rows if
-                normalize(l.text) in ("搜索网络结果","搜索网络果","聊天记录")],
-                name, require_unique=True)
+            # Preserve all section boundaries, including chat history counts.
+            hit = group_result_from_ocr(extra + rows, name, require_unique=True)
+            if hit:
+                for line in extra:
+                    if (min(hit.bottom,line.bottom) > max(hit.top,line.top)
+                            and min(hit.right,line.right) > max(hit.left,line.left)):
+                        return line
         return None
 
     def _recover_section(self, image, rows):
@@ -1448,10 +1511,21 @@ class WeChatScreen:
         started = time.monotonic()
         deadline = started + timeout
         tried_large = False
+        previous_crop = None
         while True:
             self._check_foreground()
             image = self._screen()
             self._last_search_image = image
+            # Compare actual pixels, not OCR text. Always process the last
+            # frame and the scheduled multi-scale pass even when identical.
+            region = self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM)
+            pixels = image.crop(region).tobytes()
+            now = time.monotonic()
+            if (pixels == previous_crop and now < deadline
+                    and (tried_large or now - started < .5)):
+                self._sleep(.20)
+                continue
+            previous_crop = pixels
             lines = self._search_lines(image)
             result = group_result_from_ocr(lines, name, require_unique=True)
             if result is not None:
@@ -1569,12 +1643,6 @@ class WeChatScreen:
             # run. The search popup is already OCR-proven, so select-all and
             # delete the old query before typing.
             self._check_foreground()
-            fg = win32gui.GetForegroundWindow()
-            if self._owned_search(fg):
-                self._query_hwnd = fg
-                self._narrow_sidebar = True
-            else:
-                self._search_active = False
             self._ctrl_combo(VK_A)
             self._tap(VK_BACK)
             # A punctuation-heavy full name can return only web suggestions.
@@ -1694,17 +1762,68 @@ class WeChatScreen:
         result = list(lines)
         for row in times:
             h = max(5,row.bottom-row.top)
-            if not any(centered(l) and abs(row.center[1]-l.center[1])<h/2
-                       and day_time(l.text,now)==day_time(row.text,now) for l in other):
+            same_line = [l for l in other if centered(l)
+                         and abs(row.center[1]-l.center[1]) < h/2
+                         and min(row.right,l.right)>max(row.left,l.left)]
+            primary = day_time(row.text,now)
+            if not any(day_time(l.text,now)==primary for l in same_line):
                 from .line_ocr import recognize
                 txt, score = recognize(image,(row.left-6,row.top-5,row.right+6,row.bottom+5))
-                if score < .95 or day_time(txt,now) != day_time(row.text,now):
+                confirmed = day_time(txt,now) if score >= .95 else None
+                if confirmed is None:
                     continue
+                if confirmed != primary:
+                    secondary = [l for l in same_line if day_time(l.text,now)==confirmed]
+                    if len(secondary) != 1:
+                        continue
+                    row = secondary[0]
             overlaps = [l for l in result if abs(row.center[1]-l.center[1]) < h]
             if any(not centered(l) or len(normalize(l.text))>20 or day_time(l.text,now) for l in overlaps):
                 continue
             result = [l for l in result if l not in overlaps]+[row]
         return sorted(result,key=lambda l:(l.top,l.left))
+
+    def _wrapped_tails(self, image, box, lines):
+        """Recover short final lines omitted by whole-pane OCR in light bubbles."""
+        import numpy as np
+        from .line_ocr import recognize
+        x,y,r,b = box
+        extra = []
+        ordered = sorted(lines,key=lambda l:(l.top,l.left))
+        for prev,row in zip(ordered,ordered[1:]):
+            h = row.bottom-row.top
+            pitch = row.top-prev.top
+            if not (8 <= h <= 40 and 1.15*h <= pitch <= 2*h and
+                    abs(prev.left-row.left)<=3 and min(prev.right-prev.left,row.right-row.left)>10*h):
+                continue
+            top = row.top+pitch
+            if top+h+6>=b or row.left-6<x or any(
+                    l.top<top+h and l.bottom>top-2 for l in ordered if l is not row):
+                continue
+            # Require continuous bubble background and a distinct short ink
+            # band following a blank gap, aligned with the preceding text.
+            left=row.left-5
+            end=min(r,row.left+10*h)
+            if end-left<4*h:
+                continue
+            zone = np.asarray(image.crop((left,top-4,end,top+h+5)).convert("L"))
+            if not (np.all(zone[:2]==238) and np.all(zone[-2:]==238)
+                    and np.all(zone[:,0]==238)):
+                continue
+            yy,xx=np.where(zone<170)
+            if len(xx)<10 or not 2<=xx.min()<=8 or xx.max()>8*h or np.ptp(yy) < h*.55:
+                continue
+            lft,rt=left+int(xx.min()),left+int(xx.max())+1
+            up,dn=top-4+int(yy.min()),top-3+int(yy.max())
+            def read(pad):
+                return recognize(image,(lft-pad,up-pad,rt+pad,dn+pad))
+            text,score=read(3)
+            if score < .97 or not 2<=len(normalize(text))<=10:
+                continue
+            check,score=read(5)
+            if score>=.97 and normalize(text)==normalize(check):
+                extra.append(OcrLine(text,lft,up,rt,dn))
+        return sorted(ordered+extra,key=lambda l:(l.top,l.left)) if extra else lines
 
     def _read_body(self, image):
         enhanced = getattr(self, "enhanced_read", False)
@@ -1716,7 +1835,7 @@ class WeChatScreen:
             scale=1.25 if enhanced else 1.0,
         )
         from .visual import screen_lines
-        texts = screen_lines(self._time_rows(image, box, lines))
+        texts = screen_lines(self._wrapped_tails(image, box, self._time_rows(image, box, lines)))
         if texts or enhanced:
             return texts
         # Poor contrast / dark theme / odd fonts can make the first OCR pass
@@ -1724,7 +1843,7 @@ class WeChatScreen:
         retry = self._ocr_region(
             ImageOps.autocontrast(ImageOps.grayscale(image)), box, scale=1.25
         )
-        return screen_lines(self._time_rows(image, box, retry))
+        return screen_lines(self._wrapped_tails(image, box, self._time_rows(image, box, retry)))
 
     def dump_page_debug(self) -> list[str]:
         """Save the last two full screenshots after a page-gap for diagnosis."""
