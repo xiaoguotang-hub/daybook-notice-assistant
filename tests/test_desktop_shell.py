@@ -127,6 +127,44 @@ class HealthAndShutdownApi(unittest.TestCase):
 
 
 class TrayTooltipTests(unittest.TestCase):
+    def test_visibility_only_set_after_native_tray_ready(self):
+        import sys
+        from unittest.mock import MagicMock
+
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                backend = MagicMock()
+                writes = []
+
+                class Icon:
+                    ready = False
+
+                    def run_detached(self, setup):
+                        self.ready = True
+                        setup(self)
+
+                    @property
+                    def visible(self):
+                        return bool(writes and writes[-1][1])
+
+                    @visible.setter
+                    def visible(self, value):
+                        writes.append((self.ready, value))
+
+                    def stop(self):
+                        pass
+
+                backend.Icon.return_value = Icon()
+                tray = self.controller()
+                tray._want_visible = enabled
+                with patch.dict(sys.modules, {"pystray": backend}), patch.object(
+                    tray, "_poll_loop"
+                ), patch("PIL.Image.open"):
+                    tray.start()
+                    tray.stop()
+                self.assertEqual(writes, [(True, enabled)])
+
+
     def controller(self):
         return TrayController(8765, open_window=lambda: None, request_exit=lambda: None)
 

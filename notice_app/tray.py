@@ -112,17 +112,26 @@ class TrayController:
         self._icon = pystray.Icon(
             "daybook", image, "DAYBOOK 通知助手", self._make_menu()
         )
-        try:
-            self._icon.visible = self._want_visible
-        except Exception:
-            pass
-        self._icon.run_detached()
-        # pystray's win32 run() shows the icon unconditionally; re-apply the
-        # persisted preference so show_tray=false does not flash on startup.
-        try:
-            self._icon.visible = self._want_visible
-        except Exception:
-            pass
+        # On Windows setting visible before pystray creates its HWND silently
+        # drops NIM_ADD but caches visible=True. Gate the poller on setup too.
+        ready = threading.Event()
+        errors = []
+
+        def on_ready(icon):
+            try:
+                if not self._stop.is_set():
+                    icon.visible = self._want_visible
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                ready.set()
+
+        self._icon.run_detached(setup=on_ready)
+        if not ready.wait(5) or errors:
+            self.stop()
+            if errors:
+                raise RuntimeError("Tray initialization failed") from errors[0]
+            raise TimeoutError("Tray setup timed out")
         self._poller = threading.Thread(target=self._poll_loop, name="daybook-tray-status", daemon=True)
         self._poller.start()
 
