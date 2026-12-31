@@ -66,6 +66,26 @@ class ReadingGuard(unittest.TestCase):
         self.assertEqual(select([frequent, first, group, second]), second)
         self.assertIsNone(select([group, OcrLine("聊天记录", 15, 135, 85, 148), second]))
 
+    def test_distant_group_can_block_but_not_authorize_a_click(self):
+        heading = OcrLine("群聊", 95, 20, 127, 36)
+        first = OcrLine("示例群", 147, 51, 195, 67)
+        distant = OcrLine(first.text, 147, 175, 195, 191)
+        history = OcrLine("聊天记录", 95, 206, 159, 222)
+        rows = [heading, distant, history]
+        self.assertIsNone(group_result_from_ocr(rows, first.text, require_unique=True))
+        with self.assertRaises(VisualError) as error:
+            group_result_from_ocr([first, *rows], first.text, require_unique=True)
+        self.assertEqual(error.exception.code, "visual_group_not_found")
+
+    def test_same_name_in_another_section_does_not_block_a_group(self):
+        heading = OcrLine("群聊", 95, 20, 127, 36)
+        first = OcrLine("示例群", 147, 51, 195, 67)
+        other = OcrLine(first.text, 147, 175, 195, 191)
+        for label in ("联系人", "聊天记录(2)", "搜索网络结果", "最常使用"):
+            with self.subTest(label=label):
+                rows = [heading, first, OcrLine(label, 95, 140, 191, 156), other]
+                self.assertEqual(group_result_from_ocr(rows, first.text, require_unique=True), first)
+
     def test_manual_never_searches_even_when_second_frame_changes(self):
         for title in ("示例群(29)", "示例群(37)", "示例群2(29)", "示例群", "示例群(0)", "示例群(2男)"):
             with self.subTest(title=title):
