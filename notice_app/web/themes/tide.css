@@ -122,3 +122,13 @@
 @keyframes td-resolve{from{transform:scaleY(.03)}to{transform:scaleY(1)}}
 @keyframes td-tune{from{transform:translateX(-100%)}to{transform:translateX(0)}}
 @keyframes td-sweep{0%,12%{left:4%}88%,100%{left:94%}}
+
+/* Tide runs on a dark palette: keep shared chrome's active states and
+   outlined buttons readable instead of inheriting the light-theme surfaces. */
+html[data-theme=tide] .tabs .tab[aria-selected=true]{background:var(--accent);color:var(--bg);box-shadow:none}
+html[data-theme=tide] .tabs .tab[aria-selected=true] .tab-count{background:transparent;color:var(--bg)}
+html[data-theme=tide] .category-tab[aria-pressed=true]{background:var(--accent);color:var(--bg);border-color:transparent}
+html[data-theme=tide] #planner-dialog #planner-pages button[aria-current=page]{background:var(--accent);color:var(--bg);box-shadow:none}
+html[data-theme=tide] .btn-outline{background:var(--paper);color:var(--ink)}
+html[data-theme=tide] .btn-outline:hover:not(:disabled){background:var(--paper-2);border-color:var(--line-strong);color:var(--ink)}
+html[data-theme=tide] .btn-quiet:hover:not(:disabled){background:var(--paper-2);color:var(--ink)}

@@ -2344,7 +2344,8 @@ html[data-theme=tide]{--db-selected:#d5ff00}
 .ed-petals{position:absolute;inset:8px;overflow:hidden;pointer-events:none}
 .ed-petals i{position:absolute;top:-20px;width:var(--size);height:calc(1.7 * var(--size));border-radius:88% 10%;background:linear-gradient(145deg,#fffbf3 15%,#ff93a3 70%,#ce5368);box-shadow:0 1px 1px #ae394546}
 .ed-petals i:nth-child(3n){background:linear-gradient(160deg,#fff8d8,#f5bd70)}
-.ed-rotor,.ed-dial,.ed-sunset{transform-origin:center;transform-box:fill-box}
+.ed-rotor,.ed-dial{transform-origin:center;transform-box:view-box}
+.ed-sunset{transform-origin:center;transform-box:fill-box}
 @media(prefers-reduced-motion:no-preference){
   /* Handscroll, opening from the right. Keep type and controls stationary. */
   .ed-landscape[data-motion=full][data-intro]{animation:ed-unroll 1.25s cubic-bezier(.19,.85,.2,1) both}
@@ -2664,6 +2665,16 @@ html[data-theme=tide]{--db-selected:#d5ff00}
 @keyframes td-resolve{from{transform:scaleY(.03)}to{transform:scaleY(1)}}
 @keyframes td-tune{from{transform:translateX(-100%)}to{transform:translateX(0)}}
 @keyframes td-sweep{0%,12%{left:4%}88%,100%{left:94%}}
+
+/* Tide runs on a dark palette: keep shared chrome's active states and
+   outlined buttons readable instead of inheriting the light-theme surfaces. */
+html[data-theme=tide] .tabs .tab[aria-selected=true]{background:var(--accent);color:var(--bg);box-shadow:none}
+html[data-theme=tide] .tabs .tab[aria-selected=true] .tab-count{background:transparent;color:var(--bg)}
+html[data-theme=tide] .category-tab[aria-pressed=true]{background:var(--accent);color:var(--bg);border-color:transparent}
+html[data-theme=tide] #planner-dialog #planner-pages button[aria-current=page]{background:var(--accent);color:var(--bg);box-shadow:none}
+html[data-theme=tide] .btn-outline{background:var(--paper);color:var(--ink)}
+html[data-theme=tide] .btn-outline:hover:not(:disabled){background:var(--paper-2);border-color:var(--line-strong);color:var(--ink)}
+html[data-theme=tide] .btn-quiet:hover:not(:disabled){background:var(--paper-2);color:var(--ink)}
 
 /* themes/farwave.css */
 /* 远岸 · analog radio dial */

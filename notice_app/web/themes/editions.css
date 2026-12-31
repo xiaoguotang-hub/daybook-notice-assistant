@@ -100,7 +100,8 @@ html[data-theme=tide]{--db-selected:#d5ff00}
 .ed-petals{position:absolute;inset:8px;overflow:hidden;pointer-events:none}
 .ed-petals i{position:absolute;top:-20px;width:var(--size);height:calc(1.7 * var(--size));border-radius:88% 10%;background:linear-gradient(145deg,#fffbf3 15%,#ff93a3 70%,#ce5368);box-shadow:0 1px 1px #ae394546}
 .ed-petals i:nth-child(3n){background:linear-gradient(160deg,#fff8d8,#f5bd70)}
-.ed-rotor,.ed-dial,.ed-sunset{transform-origin:center;transform-box:fill-box}
+.ed-rotor,.ed-dial{transform-origin:center;transform-box:view-box}
+.ed-sunset{transform-origin:center;transform-box:fill-box}
 @media(prefers-reduced-motion:no-preference){
   /* Handscroll, opening from the right. Keep type and controls stationary. */
   .ed-landscape[data-motion=full][data-intro]{animation:ed-unroll 1.25s cubic-bezier(.19,.85,.2,1) both}

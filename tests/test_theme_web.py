@@ -153,3 +153,25 @@ assert.equal(api.current(),"rhine");
         self.assertIn("#main #planner-dialog :is([id],details){scroll-margin-top:105px}", self.theme_css)
         self.assertNotIn("#main #planner-dialog .planner-head{top:var(--desk-top", self.theme_css)
         self.assertNotIn("calc(var(--desk-top,0px) + 85px)", self.theme_css)
+
+    def test_tide_signal_rotates_around_viewbox_center(self):
+        editions_css = (WEB / "themes" / "editions.css").read_text(encoding="utf-8")
+        self.assertIn(".ed-rotor,.ed-dial{transform-origin:center;transform-box:view-box}", editions_css)
+        self.assertIn(".ed-sunset{transform-origin:center;transform-box:fill-box}", editions_css)
+
+    def test_tide_active_controls_use_dark_text_on_accent(self):
+        tide_css = (WEB / "themes" / "tide.css").read_text(encoding="utf-8")
+        for selector in (
+            "html[data-theme=tide] .tabs .tab[aria-selected=true]",
+            "html[data-theme=tide] .tabs .tab[aria-selected=true] .tab-count",
+            "html[data-theme=tide] .category-tab[aria-pressed=true]",
+            "html[data-theme=tide] #planner-dialog #planner-pages button[aria-current=page]",
+        ):
+            self.assertIn(selector, tide_css)
+        self.assertIn("background:var(--accent);color:var(--bg)", tide_css)
+
+    def test_tide_outline_and_quiet_hover_surfaces_are_dark(self):
+        tide_css = (WEB / "themes" / "tide.css").read_text(encoding="utf-8")
+        self.assertIn("html[data-theme=tide] .btn-outline{background:var(--paper);color:var(--ink)}", tide_css)
+        self.assertIn("html[data-theme=tide] .btn-outline:hover:not(:disabled){background:var(--paper-2);border-color:var(--line-strong);color:var(--ink)}", tide_css)
+        self.assertIn("html[data-theme=tide] .btn-quiet:hover:not(:disabled){background:var(--paper-2);color:var(--ink)}", tide_css)
