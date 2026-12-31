@@ -6,7 +6,7 @@
 
 DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条提取的事项都能回看原文。比如群里通知了下周的考试，你可以核对时间和教室，单独创建复习待办，再用「时间沙盘」看看这周哪几晚排得下。
 
-**[下载 Windows x64 正式版 v1.1.7](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.1.7/daybook-1.1.7-win-x64.zip)** · [v1.1.7 发布说明与校验文件](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.7) · [上一版 v1.1.6](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.6) · [全部版本](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)
+**[下载 Windows x64 正式版 v1.1.8](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.1.8/daybook-1.1.8-win-x64.zip)** · [v1.1.8 发布说明与校验文件](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.8) · [上一版 v1.1.7](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.7) · [全部版本](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)
 
 [安装与升级](#安装与升级) · [首次同步](#首次同步) · [常见问题](#常见问题) · [界面预览](#界面预览) · [使用指南](#使用指南) · [源码运行](#源码运行)
 
@@ -20,7 +20,7 @@ DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条�
 
 ## 安装与升级
 
-1. 在 Windows 10 / 11 x64 上下载上方的 **daybook-1.1.7-win-x64.zip**。桌面版无需另装 Python。请保留系统的 Microsoft Edge WebView2 运行时。
+1. 在 Windows 10 / 11 x64 上下载上方的 **daybook-1.1.8-win-x64.zip**。桌面版无需另装 Python。请保留系统的 Microsoft Edge WebView2 运行时。
 2. 完整解压到有写入权限的英文路径，例如 `C:\DAYBOOK`。确保 `Daybook.exe` 和 `_internal` 在同一目录，双击 **Daybook.exe**。
 3. 在任务栏右侧的通知区域或隐藏图标菜单里找到蓝底白色三斜杠。右键可以打开主界面、同步或退出。在「设置 → 常规配置 → 窗口与托盘」里选择关闭窗口后的行为。
 
@@ -62,7 +62,7 @@ DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条�
 | 微信已读到消息，但 AI 报 401 / 403 | 到「模型 API」核对当前服务商、地址、密钥和权限，测试并保存。已有缓存时点「重新分析」，无需重新打开微信或重置群定位。 |
 | 模型报 402、429 或连接超时 | 402 检查余额，429 稍后重试。超时先检查网络和接口地址，再测试连接。 |
 
-v1.1.7 会在点选前核对两次群名与位置。在只有「最常使用」且下方可见「聊天记录」时，会尝试用本地模型复核单行绿色全名。自动打开可能改变同名联系人或群的已读状态。遇到重名或自动识别失败，请手动打开并核对群聊，再到「微信同步完整度」点击对应群的「读取当前群」。OCR 可能漏行或误读，重要通知请回群核对原文和附件。
+v1.1.8 会在点选前核对两次群名与位置。在只有「最常使用」且下方可见「聊天记录」时，会尝试用本地模型复核单行绿色全名。自动打开可能改变同名联系人或群的已读状态。遇到重名或自动识别失败，请手动打开并核对群聊，再到「微信同步完整度」点击对应群的「读取当前群」。OCR 可能漏行或误读，重要通知请回群核对原文和附件。
 
 仍有问题时，请在「设置 → 运行状态」查看错误信息。[提交问题](https://github.com/xiaoguotang-hub/daybook-notice-assistant/issues/new) 时请注明 DAYBOOK 和微信版本、分辨率、显示缩放、失败步骤和脱敏错误码。请勿上传 API Key、群名、原始聊天截图、数据库或完整日志。
 
@@ -258,6 +258,7 @@ daybook-notice-assistant/
 
 ## 版本记录
 
+- [v1.1.8](RELEASE_NOTES_1.1.8.md) 修复微信「最常使用」绿色群名漏识别，并在完整群聊分区查重同名群。
 - [v1.1.7](RELEASE_NOTES_1.1.7.md) 修复微信「最常使用」分区绿色群名漏识别的问题。
 - [v1.1.6](RELEASE_NOTES_1.1.6.md) 修复潮汐主题表盘偏移及暗色主题按钮/选中标签的对比度。
 - [v1.1.5](RELEASE_NOTES_1.1.5.md) 修复时间沙盘滚动时「未来七天 / 时间沙盘」导航栏悬在屏幕中间的问题。
