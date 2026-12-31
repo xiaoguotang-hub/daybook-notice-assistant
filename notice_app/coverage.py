@@ -122,6 +122,8 @@ def acknowledge(store, sid, clue_id):
 
 
 def selected(store, source, mode):
+    if mode.startswith("current:"):
+        return mode == f"current:{source['id']}"
     if mode == "wechat":
         return True
     status = row(store, source)["status"]

@@ -1430,7 +1430,18 @@ class Handler(BaseHTTPRequestHandler):
             if worker is None:
                 return self._json(_worker_unavailable_payload(self.ctx.runtime), status=503)
             scope = payload.get("scope", "all")
-            if scope not in ("all", "wechat", "failed", "suspect", "qq_review", "reanalyze"):
+            if scope == "current":
+                sid = payload.get("source_id")
+                if type(sid) is not int or not 0 < sid < 2**63:
+                    return self._json({"ok": False, "error": "请选择一个微信群"}, status=400)
+                from . import safety
+                source = self.ctx.store.get_source(sid)
+                if not source or not source["enabled"] or not is_visual(source):
+                    return self._json({"ok": False, "error": "请选择已启用的微信群"}, status=409)
+                if safety.has_capture(self.ctx.store, source):
+                    return self._json({"ok": False, "error": "此群有尚未分析的缓存，请先完成分析"}, status=409)
+                scope = f"current:{sid}"
+            elif scope not in ("all", "wechat", "failed", "suspect", "qq_review", "reanalyze"):
                 return self._json({"ok": False, "error": "无效同步范围"}, status=400)
             if scope == "qq_review":
                 from .sync import qq_needs_review

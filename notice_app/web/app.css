@@ -15,6 +15,7 @@
 .review-panel summary { font-weight: 650; cursor: pointer; color: var(--ink-soft); }
 .review-actions, .coverage-clue { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:10px; }
 .coverage-row { display:grid; grid-template-columns:minmax(150px,1fr) 110px 1.6fr; gap:10px; align-items:center; padding:12px 0; border-top:1px solid var(--line); overflow-wrap:anywhere; }
+.coverage-group-actions { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:8px; }
 .coverage-clue { grid-column:1 / -1; margin:0; padding:8px 12px; background:var(--paper-2); border-radius:8px; justify-content:space-between; }
 .coverage-ok { color:var(--teal); }
 .coverage-partial { color:var(--amber); }

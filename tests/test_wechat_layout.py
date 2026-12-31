@@ -76,6 +76,30 @@ class TestWechatLayoutAdaptive(unittest.TestCase):
         with patch.object(wechat_screen, "win32gui", FakeWin):
             self.assertEqual(wechat_screen.find_main_window(), 2)
 
+    def test_tray_hidden_window_is_not_forced_visible(self):
+        screen = wechat_screen.WeChatScreen()
+        screen._main = 12
+        with patch.object(wechat_screen, "win32gui") as gui:
+            gui.IsWindowVisible.return_value = False
+            with self.assertRaisesRegex(wechat_screen.VisualError, "系统托盘"):
+                screen._show_main()
+            gui.ShowWindow.assert_not_called()
+
+    def test_minimized_window_uses_normal_bounds_and_restores(self):
+        screen = wechat_screen.WeChatScreen()
+        with patch.object(wechat_screen, "win32gui") as gui, patch.object(screen, "_sleep"):
+            gui.EnumWindows.side_effect = lambda visit, arg: visit(12, arg)
+            gui.GetWindowText.return_value = "微信"
+            gui.GetClassName.return_value = "Qt51514QWindowIcon"
+            gui.IsWindowVisible.return_value = True
+            gui.IsIconic.return_value = True
+            gui.GetWindowRect.return_value = (-32000, -32000, -31840, -31972)
+            gui.GetWindowPlacement.return_value = (0, 2, (), (), (0, 0, 1200, 800))
+            screen._main = wechat_screen.find_main_window()
+            self.assertEqual(screen._main, 12)
+            screen._show_main()
+            gui.ShowWindow.assert_called_once_with(12, wechat_screen.win32con.SW_RESTORE)
+
     def test_header_anchor_prefers_verified_line(self):
         lines = [
             OcrLine("群聊", 100, 20, 130, 40),
@@ -121,6 +145,7 @@ class TestWechatLayoutAdaptive(unittest.TestCase):
         screen._client_geometry = lambda: (0, 0, 1000, 800)
         screen._screen = lambda: Image.new("RGB", (10, 10), (0, 0, 0))
         screen._header_matches = lambda image, name: True
+        screen._last_header_ocr_lines = [OcrLine("测试群(23)", 400, 60, 540, 84)]
         calls = []
         def fake_ocr(image, box, scale=1.0):
             calls.append(scale)

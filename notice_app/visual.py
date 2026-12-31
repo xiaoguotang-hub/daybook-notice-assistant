@@ -869,9 +869,10 @@ def read_group(
             warnings.append("未找到上次的位置，已按最近 7 天重新读取")
     finally:
         screen.bottom_if_safe()
+    from .coverage import inspect_lines
+    coverage = inspect_lines(lines, start or 0, now)
     if report is not None:
-        from .coverage import inspect_lines
-        report.update(inspect_lines(lines, start or 0, now))
+        report.update(coverage)
         report["pages"] = page + 1
     if anchor and start and resume_index(lines[start:], anchor, now) is not None:
         warnings.append("定位文字重复，已从较早位置补读，保留原进度")
@@ -881,7 +882,13 @@ def read_group(
     if not new_anchor:
         warnings.append("缺少可靠定位文字，下次将重新读取")
     loaded = to_input(source, lines, start or 0, now)
-    if new_anchor == anchor and anchor:
+    # A trailing time marker cannot date the text before it. Do this before
+    # building the receipt so it includes the warning and the original context.
+    if not loaded.envelopes and coverage["missing"]:
+        new_anchor = anchor or []
+        new_context = anchor_context
+        warnings.append("已识别文字但缺少发送时间，本轮保留原定位，请核对后补读")
+    elif new_anchor == anchor and anchor:
         new_context = anchor_context
     else:
         new_context = anchor_context_for(lines, new_anchor, now, end=len(lines))

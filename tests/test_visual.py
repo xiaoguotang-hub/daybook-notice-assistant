@@ -98,6 +98,29 @@ class TestVisualParsing(unittest.TestCase):
         self.assertEqual(loaded.envelopes[0].record["content"], "有时间的消息")
         self.assertEqual(loaded.envelopes[0].record["ts"], datetime(2026, 12, 24, 14, 0, tzinfo=CN).timestamp())
 
+    def test_zero_untimed_capture_does_not_advance(self):
+        report = {}
+        page = ["明天请务必提交电子版材料", "请在截止日期以前完成"]
+        loaded, anchor, warning = read_group(FakePageScreen([page]), source(), [], NOW, report=report)
+        self.assertFalse(loaded.envelopes)
+        self.assertFalse(anchor)
+        self.assertIn("缺少发送时间", warning)
+        self.assertEqual(report["receipt"]["confidence"], "review")
+        self.assertEqual(report["missing"], 2)
+
+    def test_trailing_time_does_not_consume_untimed_messages(self):
+        for old in ([], ["上次读到这里"]):
+            page = old + ["请提交申请表", "10:00"]
+            report = {}
+            loaded, anchor, warning = read_group(FakePageScreen([page]), source(), old, NOW, report=report)
+            self.assertFalse(loaded.envelopes)
+            self.assertEqual(anchor, old)
+            self.assertIn("缺少发送时间", warning)
+            self.assertGreater(report["receipt"]["warnings"], 0)
+            fresh = FakePageScreen([["09:30"] + page])
+            recovered, _, _ = read_group(fresh, source(), anchor, NOW)
+            self.assertEqual([e.record["content"] for e in recovered.envelopes], ["请提交申请表"])
+
     def test_merge_requires_real_overlap(self):
         self.assertEqual(merge_page(["A", "B"], ["B", "C"]), (["A", "B", "C"], True))
         self.assertEqual(merge_page(["A", "B"], ["C", "D"]), (["A", "B", "C", "D"], False))
@@ -444,6 +467,25 @@ class TestVisualStoreCommit(unittest.TestCase):
         self.assertTrue(result.ok,result.error_message)
         self.assertEqual(self.store.list_tasks()[0]["review_flags"], ["local_risk"])
 
+    def test_current_group_cannot_consume_an_existing_capture(self):
+        key = f"capture:{self.source_id}"
+        self.store.set_meta(key, "already saved")
+        result = self.service().sync_all(scope=f"current:{self.source_id}",
+                                         visual_screen_factory=lambda: self.fail("opened WeChat"))
+        self.assertEqual(result[0].error_code, "capture_recovery")
+        self.assertEqual(self.store.get_meta(key), "already saved")
+
+    def test_current_scope_excludes_other_groups(self):
+        from notice_app.visual import group_row
+        account, room, label = group_row("另一个群")
+        self.store.add_source(source="wechat", account_id=account,
+                              conversation_id=room, conversation_name=label)
+        result = self.service().sync_all(scope=f"current:{self.source_id}",
+                                         visual_screen_factory=lambda: self.screen)
+        self.assertEqual([r.source_id for r in result], [self.source_id])
+        self.assertTrue(self.screen.current_only)
+        self.assertEqual(self.screen.opened, ["示例群"])
+
     def test_sync_all_routes_visual_sources_through_the_screen_factory(self):
         svc = self.service()
         results = svc.sync_all(include_qq=True, visual_screen_factory=lambda: self.screen)
@@ -461,7 +503,7 @@ class TestVisualStoreCommit(unittest.TestCase):
         self.assertTrue(result[0].ok)
         self.assertFalse(self.store.list_tasks())
         old = load_anchor(self.store, sid)
-        self.assertTrue(old)
+        self.assertFalse(old)  # Untimed text remains local and must not move the cursor.
         info = row(self.store, self.store.get_source(sid))
         self.assertEqual(info["missing"], 3)
         self.assertEqual(info["status"], "partial")

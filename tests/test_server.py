@@ -159,6 +159,24 @@ class TestServer(unittest.TestCase):
         self.assertEqual(status, 200)
         return payload
 
+    def test_current_scope_requires_one_enabled_visual_group(self):
+        from notice_app.visual import group_row
+        from unittest.mock import Mock
+        account, room, label = group_row("测试群")
+        sid = self.store.add_source(source="wechat", account_id=account,
+                                    conversation_id=room, conversation_name=label)
+        self.ctx.worker = Mock()
+        for candidate in (None, True, self.source_id, sid + 100, str(sid)):
+            status, _ = self.request("POST", "/api/sync", {"scope":"current", "source_id":candidate})
+            self.assertIn(status, (400, 409))
+        self.store.set_meta(f"capture:{sid}", "test")
+        self.assertEqual(self.request("POST", "/api/sync", {"scope":"current", "source_id":sid})[0], 409)
+        self.store.set_meta(f"capture:{sid}", "")
+        self.ctx.worker.trigger.assert_not_called()
+        status, _ = self.request("POST", "/api/sync", {"scope":"current", "source_id":sid})
+        self.assertEqual(status, 202)
+        self.ctx.worker.trigger.assert_called_once_with(f"current:{sid}")
+
     def test_reset_group_preserves_tasks_and_archives_anchor(self):
         from notice_app.visual import group_row
         account,room,label=group_row("测试群")

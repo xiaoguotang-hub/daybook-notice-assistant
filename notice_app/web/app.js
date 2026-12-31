@@ -565,7 +565,13 @@
         el("div", {}, el("strong", {}, r.name), el("div", {class:"muted"}, [r.attempt && "尝试 " + fmtDateTime(r.attempt), r.captured_at && "采集 " + fmtDateTime(r.captured_at), r.last_success_at && "分析 " + fmtDateTime(r.last_success_at), r.message_at && "最新识别 " + fmtDateTime(r.message_at)].filter(Boolean).join(" · "))),
         el("strong", {class: "coverage-" + r.status}, (r.error_code||"").startsWith("ai_") ? "AI 分析失败" : labels[r.status]),
         el("span", {}, tips.join(" · ") || (r.status === "ok" ? "未发现明显缺口" : "下一轮读取后更新")));
-      if (isLocationError(r.error_code)) item.append(el("button", {type:"button",class:"btn btn-outline btn-compact", disabled:busy,dataset:{resetGroup:r.id}}, "重置定位"));
+      const actions = el("div", {class:"coverage-group-actions"});
+      if (!r.analysis_pending) {
+        actions.append(el("button", {type:"button", class:"btn btn-outline btn-compact", disabled:busy,
+          dataset:{currentGroup:r.id, groupName:r.name}}, "读取当前群"));
+      }
+      if (isLocationError(r.error_code)) actions.append(el("button", {type:"button",class:"btn btn-outline btn-compact", disabled:busy,dataset:{resetGroup:r.id}}, "重置定位"));
+      if (actions.childElementCount) item.append(actions);
       if (r.gap_token) item.append(el("div", {class:"coverage-clue"},
         el("span", {}, "已回群检查缺失的时间或翻页范围？单条线索仍会保留。"),
         el("button", {type:"button",class:"btn btn-outline btn-compact",disabled:busy,
@@ -584,7 +590,11 @@
     if (!button || button.disabled) return;
     button.disabled = true;
     try {
-      if (button.dataset.resetGroup) {
+      if (button.dataset.currentGroup) {
+        if (!window.confirm(`请先在微信主窗口手动打开「${button.dataset.groupName}」，关闭搜索框，确认群成员和群名正确。仅核验并读取当前群，可能改变已读状态。继续吗？`)) return;
+        await postJson("/api/sync", {scope:"current", source_id:Number(button.dataset.currentGroup)});
+        showToast("已请求核验当前群，请暂勿操作键鼠");
+      } else if (button.dataset.resetGroup) {
         if (!window.confirm("将隔离该群的旧定位和未提交检查点，保留已入库消息、任务和线索。下次同步从近期历史重新读取，可能无法覆盖更早记录。继续吗？")) return;
         await postJson("/api/wechat/group/reset",{id:Number(button.dataset.resetGroup)});
         showToast("已重置。可点击仅补读失败的群重新读取");
@@ -618,7 +628,7 @@
       const gaps = (w.coverage || []).filter(r => r.status !== "ok").length;
       ready = w.enabled > 0 && !w.errors && !gaps;
       if (w.syncing) detail = data.runtime?.visual_progress || "正在读取微信，请暂勿操作鼠标键盘；可在「群聊管理」停止当前读取。";
-      else if (w.errors) detail = `${w.errors} 个群需要处理，详情见「群聊管理」或设置。`;
+      else if (w.errors) detail = `${w.errors} 个群需要处理，请展开「微信同步完整度」查看原因。`;
       else if (gaps) detail = gaps + " 个群有未读或待核对内容，请展开完整度查看。";
       else if (w.last_success_at) detail = `上次成功 ${fmtDateTime(w.last_success_at)} · 只读窗口 OCR`;
       else detail = w.enabled ? "尚未读取；点「立即同步」开始，或等下次登录自动一轮。" : "已全部暂停；恢复后才能读取。";

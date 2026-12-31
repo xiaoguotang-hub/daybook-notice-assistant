@@ -913,6 +913,9 @@ class SyncService:
         fresh = []
         for current in visual_sources:
             try:
+                if scope.startswith("current:") and safety.has_capture(self.store, current):
+                    summaries.append(self._error(current, "capture_recovery", "此群有尚未分析的缓存，请先完成分析"))
+                    continue
                 saved = safety.resume(self.store, current, scope == "suspect")
                 if saved:
                     captures.append((current, saved))
@@ -946,13 +949,15 @@ class SyncService:
                         ))
                         visual_aborted = True
                 if visual_screen is not None:
+                    if scope.startswith("current:"):
+                        visual_screen.current_only = True
                     if scope == "suspect":
                         visual_screen.enhanced_read = True
                     queue = visual_sources
                     for second in (False, True):
                         label = "第二轮 · 微信补读" if second else "微信"
                         if second:
-                            if visual_aborted or not self._retry_enabled:
+                            if visual_aborted or not self._retry_enabled or scope.startswith("current:"):
                                 break
                             failed = {r.source_id: r for r in summaries if r.error_code in RETRY_CAPTURE}
                             queue = [s for s in visual_sources if s["id"] in failed]

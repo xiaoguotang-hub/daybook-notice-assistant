@@ -276,9 +276,10 @@ class EventPrepTests(unittest.TestCase):
 
     def test_daily_prep_materializes_independent_days_and_completion_does_not_chain(self):
         from notice_app.store import SHANGHAI
+        exam_day = datetime.now(SHANGHAI).date() + timedelta(days=7)
         self.seed([manual_task(
             "exam", "示例课程期末考试", status="event",
-            event_start=point("2027-01-06T23:59:59+08:00", precision="date"),
+            event_start=point(f"{exam_day}T23:59:59+08:00", precision="date"),
         )])
         code, made = self.request("POST", "/api/tasks/exam/prepare", {})
         self.assertEqual(code, 200, made)
@@ -327,9 +328,10 @@ class EventPrepTests(unittest.TestCase):
         from unittest.mock import patch
         from notice_app.store import SHANGHAI
         from tests.helpers import FakeJSONModel
+        exam_day = datetime.now(SHANGHAI).date() + timedelta(days=7)
         self.seed([manual_task(
             "exam", "示例课程期末考试", status="event",
-            event_start=point("2027-01-06T23:59:59+08:00", precision="date"),
+            event_start=point(f"{exam_day}T23:59:59+08:00", precision="date"),
         )])
         code, made = self.request("POST", "/api/tasks/exam/prepare", {})
         self.assertEqual(code, 200, made)
