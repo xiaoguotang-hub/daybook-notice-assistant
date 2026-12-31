@@ -13,6 +13,7 @@
 .motion-out.motion-card small,.motion-out.motion-card span {display:none}
 .motion-out.hr-model {mask-image:linear-gradient(to right, transparent,#000 8% 92%,transparent)}
 .motion-out.fo-print {background:var(--paper)}
+[data-motion]:not([data-playing])::before,[data-motion]:not([data-playing])::after,
 svg[data-motion] *,[data-motion]:not([data-playing]) *,[data-motion]:not([data-playing]) *::after,
 [data-motion]:not([data-playing]) *::before {animation-play-state:paused!important}
 

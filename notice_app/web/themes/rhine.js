@@ -149,12 +149,9 @@ function renderLedger(root, ctx) {
   const {total,done} = ctx.taskStats(days.flat().filter(visible));
   const stats = box("stats",text(filter?"筛选结果 ":"本月 ",el("b",{},total)," 项　/　已完成 ",el("b",{},done)," 项"),el("i"));
   const board = box("board",heading,week,grid,box("bottom",legend,stats));
-  root.append(el("div",{class:"db-rhine db-"+NoticeTheme.current()},side,board));
+  root.append(el("div",{class:"db-rhine"},side,board));
 }
 NoticeTheme.register("rhine", renderLedger);
-NoticeTheme.register("garden", renderLedger);
-NoticeTheme.register("tide", renderLedger);
-NoticeTheme.register("farwave", renderLedger);
 })();
 
 window.NoticeMotion?.register(".rh-visual");

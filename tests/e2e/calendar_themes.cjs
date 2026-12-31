@@ -65,11 +65,38 @@ async function run() {
     assert.deepEqual(await page.locator(".db-nav button").evaluateAll(nodes=>nodes.map(n=>n.id)),
       ["db-overview","desk-month","desk-list","open-planner"]);
     await visible("#db-undated:not([hidden])");
-    for(const theme of ["garden","tide","farwave"]) {
+    const editions=[
+      ["garden",".gd-date",".gd-selected .gd-expand",".gd-month",".gd-today",".ed-landscape",".gd-scroll"],
+      ["tide",".td-day",".td-expand",".td-month",".td-today",".ed-beacon",".td-wave"],
+      ["farwave",".fw-day",".fw-expand",".fw-date",".fw-today",".ed-radio",".fw-art"]
+    ];
+    for(const [theme,day,expand,month,now,home,art] of editions) {
       await choose(theme);
       await visible(".home-"+theme+" .ed-date");
       await click(".ed-date");
-      await visible(".db-"+theme+" .rh-selected");
+      await visible(".db-"+theme+" "+day+'[aria-pressed="true"]');
+      await visible(art+'[data-motion="static"]');
+      assert.equal(await page.locator(".db-rhine").count(),0);
+      assert.equal(await page.locator(day).count(),theme==="farwave"?7:29);
+      for(const width of [1440,1024,820,768,390,345]){
+        await page.setViewportSize({width,height:800});
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)<=1,theme+" overflow "+width);
+      }
+      await page.setViewportSize({width:1366,height:768});
+      await click(day+'[aria-pressed="false"]');
+      assert.equal(await page.locator("#month-agenda:visible").count(),0);
+      await click(now);
+      await click(expand);
+      assert.equal(await page.locator("#month-agenda .month-strip").count(),13);
+      await esc();
+      await click(month);
+      await page.selectOption("#db-year","2038");
+      await click("#db-pick-month button:nth-child(6)");
+      await click(month);
+      assert.equal(await page.inputValue("#db-year"),"2038");
+      await esc();
+      await click(now);
+      console.log(theme+" calendar passed");
       await click("#db-overview");
       await visible(".home-"+theme);
     }
@@ -159,7 +186,7 @@ async function run() {
     await visible("#desk-tasks");await click("#desk-month");await visible(".db-folio");
     state.tasks=[];state.capacity=[];
     await page.reload();
-    for(const theme of ["folio","rhine","blue","orbit"]){
+    for(const theme of ["garden","farwave","tide","folio","rhine","blue","orbit"]){
       await choose(theme);
       assert.match(await page.locator("#db-home").innerText(),/暂无安排|暂无今日安排/);
     }
@@ -167,6 +194,36 @@ async function run() {
     await page.setViewportSize({width:1440,height:840});
     assert.equal(await page.locator("[data-motion=static]").count(),1);
     await page.emulateMedia({reducedMotion:"no-preference"});
+    for(const [theme,day,expand,month,now,home,art] of editions){
+      await click("#open-settings");
+      await visible(".ed-preview-"+theme);
+      await click('[data-theme-choice="'+theme+'"]');
+      await page.waitForTimeout(150);
+      assert.equal(await page.locator(home+"[data-playing]").count(),0);
+      await esc();
+      await visible(home+"[data-intro][data-playing]");
+      for(const scene of [home,art]){
+        if(scene===art) await click("#desk-month");
+        await visible(scene+"[data-intro][data-playing]");
+        const animations=await page.locator(scene).evaluate(n=>n.getAnimations({subtree:true}).map(a=>a.animationName));
+        assert(animations.length,theme+" entrance missing");
+        if(theme==="farwave"){
+          const stripes=page.locator(scene+" :is(.ed-stripe,.fw-ribbon)");
+          assert.equal(await stripes.count(),4);
+          await page.waitForTimeout(420);
+          const offsets=()=>stripes.evaluateAll(ns=>ns.map(n=>parseFloat(getComputedStyle(n).strokeDashoffset)));
+          const start=await offsets();
+          assert(start[0]<start[3],theme+" bands not staggered");
+          await page.waitForTimeout(1700);
+          assert((await offsets()).every(x=>x===0));
+        }
+      }
+      await click(day+'[aria-pressed="false"]');
+      assert.equal(await page.locator(art+"[data-intro]").count(),0);
+      await click(now);
+      await click("#db-overview");
+      console.log(theme+" motion passed");
+    }
     async function animated(selector) {
       const art=page.locator(selector+"[data-playing]");
       await art.waitFor({state:"visible"});
@@ -248,7 +305,7 @@ async function run() {
     await click("#db-overview");
     await page.emulateMedia({reducedMotion:"reduce"});
     await visible(".fh-print[data-motion=static]");
-    console.log("Eight motion scenes and preferences passed");
+    console.log("Fourteen motion scenes and preferences passed");
     state.runtime.last_error="模拟同步中断";
     await page.reload();await visible("#db-work > #banner.banner--danger");
     assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);

@@ -1,14 +1,5 @@
-/* Three covers, shared interactions and monthly ledger. */
+/* Three covers and theme previews. */
 :is([data-theme=garden],[data-theme=tide],[data-theme=farwave]) .symbol-blue{display:block}
-:is(.db-garden,.db-tide,.db-farwave).db-rhine{
-  --rh-paper:var(--bg);--rh-rail:var(--paper-2);--rh-ink:var(--ink);--rh-orange:var(--accent);
-  --rh-green:var(--accent);--rh-muted:var(--muted);--rh-line:var(--line);--rh-font:var(--db-font)
-}
-.db-garden .rh-visual{background:url(/assets/garden-moon.png) center/contain no-repeat}
-.db-garden .rh-plate{background:#fff5deeb;color:#8e2929;border-radius:50%;box-shadow:0 0 0 5px #fff5de70}
-.db-tide .rh-plate{background:#d5ff00;color:#111117}
-.db-farwave .rh-plate{background:#17182c;color:#f6ecd6;border-bottom:10px solid #f34c2e}
-:is(.db-garden,.db-tide,.db-farwave) .rh-visual :is(.rh-flares,.rh-rays){display:none}
 .edition{margin:auto;max-width:2120px;padding:0 var(--db-pad) 24px;color:var(--ink);font:clamp(14px,1.04vw,21px)/1.45 var(--db-font)}
 .edition button{display:flex;align-items:center;color:inherit;background:none;border:0;border-radius:0;min-width:0;padding:0;font:inherit;text-align:left;cursor:pointer}
 .edition button:hover{opacity:.76}
@@ -48,9 +39,6 @@ html[data-theme=tide]{--db-selected:#d5ff00}
 .ed-queue .ed-signals{border-top:1px solid var(--line);padding-top:1em}
 .ed-beacon{position:relative;background:#ff5530;display:grid;place-items:center;overflow:hidden}
 .ed-signal{width:78%;height:46vh;min-height:300px;display:block}
-.ed-signal g{transform-origin:center}
-.ed-signal[data-motion=full] g{animation:tide-rotate 30s linear infinite}
-@keyframes tide-rotate{to{transform:rotate(360deg)}}
 .ed-beacon .ed-date{position:absolute;right:0;bottom:0;gap:5px;padding:1em;background:#101015;color:#fff}
 .ed-beacon .ed-date b{font-size:2.8em}
 .edition .ed-digest{width:100%;background:#d5ff00;color:#101015;padding:1em;gap:2em}
@@ -62,8 +50,6 @@ html[data-theme=tide]{--db-selected:#d5ff00}
 .ed-title .ed-date b{font-size:clamp(78px,10vw,210px)}
 .edition .ed-tune{background:#17182c;color:#f6ecd6;padding:.65em 1.1em;font-weight:700}
 .ed-bands{width:100%;display:block}
-.ed-bands[data-motion=full] circle{animation:far-sun 7s ease-in-out infinite alternate}
-@keyframes far-sun{to{transform:translateY(40px)}}
 .ed-week{display:flex;border-block:2px solid;justify-content:space-between}
 .edition .ed-station{display:grid;gap:.45em;flex:1;padding:1em;border-right:1px solid}
 .ed-station:first-child{background:#17182c;color:#f6ecd6}
@@ -99,12 +85,57 @@ html[data-theme=tide]{--db-selected:#d5ff00}
  .ed-queue>small{font-size:.75em}
  .ed-queue>.ed-metric b{font-size:19vw}
 }
-@media(prefers-reduced-motion:reduce){.ed-signal g,.ed-bands circle{animation:none!important}}
 
-.db-tide.db-rhine .rh-grid>div:is(:nth-child(7n),:nth-child(7n - 1)):not(.rh-selected){background:#191a21}
-.db-tide.db-rhine .rh-grid .rh-day:not(.rh-selected):hover{background:#30313a}
-.db-tide.db-rhine .rh-past:not(.rh-selected) .rh-num{color:#a6a6ad}
-.db-tide.db-rhine .rh-grid .rh-selected{background:#343641;border-color:var(--accent)}
-.db-tide.db-rhine .rh-entry:hover,.db-tide.db-rhine .rh-today:hover,.db-tide.db-rhine .rh-day:not(.rh-selected) .rh-num[aria-current=date] span{color:#111117;background:var(--accent)}
-.db-garden.db-rhine .rh-selected{--rh-green:#ffd7c5}
-.db-farwave.db-rhine .rh-selected{--rh-green:#ffbf28}
+/* Settings: three small prints, with the same artwork and pigments as the covers. */
+#settings-content .theme-swatch.ed-preview{isolation:isolate;container-type:inline-size}
+#settings-content .ed-preview-garden{background:linear-gradient(90deg,#fff6ee66,transparent 60%),url(/assets/garden.jpg) center 48% / cover}
+.ed-preview-garden:after{content:"界園";position:absolute;right:7%;top:9%;color:#fff6dc;background:#a82e3a;writing-mode:vertical-rl;font:700 10cqw/1.4 SimSun,serif;padding:5% 2%;outline:1px solid #fff6dc;outline-offset:-2px}
+.ed-preview-garden:before{content:"";position:absolute;inset:5%;border:1px solid #fff5dcbb}
+#settings-content .ed-preview-tide{background:linear-gradient(90deg,#111117 32%,#ff5530 32%)}
+.ed-preview-tide .ed-signal{position:absolute;right:0;top:0;width:68%;height:100%;min-height:0}
+.ed-preview-tide:before{content:"";position:absolute;inset:11% 75% 11% 6%;background:repeating-linear-gradient(0deg,#d5ff00 0 7%,transparent 7% 12.5%);clip-path:polygon(0 0,100% 0,40% 50%,100% 100%,0 100%)}
+#settings-content .ed-preview-farwave{background:#f6ecd6}
+.ed-preview-farwave .ed-bands{position:absolute;left:-15%;width:132%;top:14%}
+.ed-preview-farwave:after{content:"";position:absolute;bottom:7%;left:6%;height:5%;width:88%;background:repeating-linear-gradient(90deg,#17182c 0 3%,transparent 3% 6%)}
+.ed-petals{position:absolute;inset:8px;overflow:hidden;pointer-events:none}
+.ed-petals i{position:absolute;top:-20px;width:var(--size);height:calc(1.7 * var(--size));border-radius:88% 10%;background:linear-gradient(145deg,#fffbf3 15%,#ff93a3 70%,#ce5368);box-shadow:0 1px 1px #ae394546}
+.ed-petals i:nth-child(3n){background:linear-gradient(160deg,#fff8d8,#f5bd70)}
+.ed-rotor,.ed-dial,.ed-sunset{transform-origin:center;transform-box:fill-box}
+@media(prefers-reduced-motion:no-preference){
+  /* Handscroll, opening from the right. Keep type and controls stationary. */
+  .ed-landscape[data-motion=full][data-intro]{animation:ed-unroll 1.25s cubic-bezier(.19,.85,.2,1) both}
+  .ed-landscape[data-motion=full][data-intro] .ed-seal{animation:ed-impress .52s .43s both}
+  .ed-landscape[data-motion=full][data-intro] .ed-scroll{animation:ed-strip .78s .55s cubic-bezier(.25,.7,.15,1) both}
+  .ed-landscape[data-motion=full] .ed-petals i{animation:ed-drift var(--fall) var(--delay) linear infinite}
+  .ed-landscape[data-motion=light][data-intro] .ed-seal{animation:ed-impress .45s both}
+  /* Sequential ignition, mechanical lock-in, then a slow tracking rotation. */
+  .ed-beacon[data-motion=full][data-intro] .ed-tick{animation:ed-tick .42s var(--delay) both}
+  .ed-beacon[data-motion=full][data-intro] .ed-dial{animation:ed-lock 1.24s cubic-bezier(.16,.83,.27,1) both}
+  .ed-beacon[data-motion=full] .ed-rotor{animation:ed-turn 32s linear infinite}
+  .ed-beacon[data-motion=light][data-intro] .ed-dial{animation:ed-lock .64s ease-out both}
+  .ed-beacon[data-motion=full]:after{content:"";position:absolute;inset:0 auto 0 0;width:2px;pointer-events:none;background:#dcff00;animation:ed-scan 6.8s 1s infinite both}
+  /* A separate pen stroke for each colour. The disc and its engraved lines rise together. */
+  .ed-radio[data-motion=full][data-intro] .ed-stripe{stroke-dasharray:1;animation:ed-draw 1.74s var(--delay) cubic-bezier(.4,.05,.22,1) both}
+  .ed-radio[data-motion=full][data-intro] .ed-sunset{animation:ed-sunrise 1.55s .18s cubic-bezier(.25,.8,.29,1) both}
+  .ed-radio[data-motion=light][data-intro] .ed-stripe{stroke-dasharray:1;animation:ed-draw .7s ease-out both}
+  .ed-radio[data-motion=full][data-intro] + .ed-week i{transform-origin:bottom;animation:ed-level .7s .5s cubic-bezier(.14,.79,.2,1) backwards}
+  .ed-radio[data-motion=full][data-intro] + .ed-week .ed-station:nth-child(even) i{animation-delay:.65s}
+  [data-intro]:not([data-playing]),.ed-radio:not([data-playing]) + .ed-week i{animation-play-state:paused!important}
+}
+@keyframes ed-unroll{from{clip-path:inset(0 0 0 99%)}to{clip-path:inset(0)}}
+@keyframes ed-impress{0%{opacity:0;transform:scale(1.72) rotate(-12deg)}64%{opacity:1;transform:scale(.92) rotate(1deg)}100%{transform:none}}
+@keyframes ed-strip{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0)}}
+@keyframes ed-drift{
+  0%{transform:translate3d(0,-2vh,0) rotate(0)}
+  24%{transform:translate3d(-5vw,15vh,0) rotate(96deg) rotateY(50deg)}
+  53%{transform:translate3d(-3vw,32vh,0) rotate(241deg) rotateY(125deg)}
+  78%{transform:translate3d(-10vw,49vh,0) rotate(322deg) rotateY(35deg)}
+  100%{transform:translate3d(-9vw,max(65vh,380px),0) rotate(465deg)}
+}
+@keyframes ed-lock{0%{transform:scale(.18) rotate(-153deg)}76%{transform:scale(1.04) rotate(5deg)}100%{transform:none}}
+@keyframes ed-tick{0%{opacity:0}45%{opacity:1;fill:#fff}100%{opacity:1}}
+@keyframes ed-turn{to{transform:rotate(360deg)}}
+@keyframes ed-scan{0%,38%,100%{left:0;opacity:0}3%{opacity:.9}36%{left:100%;opacity:0}}
+@keyframes ed-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes ed-sunrise{from{transform:translateY(82%) scale(.75)}to{transform:none}}
+@keyframes ed-level{from{transform:scaleY(0)}to{transform:scaleY(1)}}

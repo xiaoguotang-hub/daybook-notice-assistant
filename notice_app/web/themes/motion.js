@@ -35,7 +35,8 @@
   }
   function playback() {
     if (!active) return;
-    const play = active.visible && !document.hidden && active.mode !== "static";
+    const play = active.visible && !document.hidden && active.mode !== "static" &&
+      !(active.edition && document.getElementById("settings-dialog")?.open);
     if (active.running === play) return;
     if (active.running && !active.scene?.draw && !active.layers.length) {
       active.time += (performance.now()-active.started)/1000;
@@ -89,6 +90,7 @@
     phases.set(active.selector,active.time);
     // Only a mode change needs the resting frame. Other views are redrawn on entry.
     if (active.art.isConnected && mode() === "static") active.scene?.reset?.();
+    active.art.removeAttribute("data-intro");
     active.art.removeAttribute("data-motion");
     active.art.removeAttribute("data-playing");
     active = null;
@@ -102,10 +104,12 @@
     transition = null;
   }
   const easing = "cubic-bezier(.2,.72,.23,1)";
+  const isEdition = () => ["garden","tide","farwave"].includes(NoticeTheme.current());
   function beforePage(from, to) {
     if (from === to) return;
     cancelTransition();
-    if (!active?.running || mode() === "static" ||
+    // Editions animate their own layers. Never clone interactive controls into an exit overlay.
+    if (isEdition() || !active?.running || mode() === "static" ||
         !["overview","calendar"].every(page => page === from || page === to)) return;
     transition = {theme:NoticeTheme.current(), to};
     // A detailed month or the optional grid may not have an illustration.
@@ -132,9 +136,6 @@
       rhine:{transform:"scale(.57,.28)"},
       orbit:{transform:"scale(1.09) rotate(4deg)"},
       folio:{clipPath:"inset(0 18% 0 59%)"},
-      garden:{clipPath:"inset(0 38%)"},
-      tide:{transform:"rotate(18deg) scale(.68)"},
-      farwave:{transform:"translateX(8%) scaleY(.6)"},
       blue:{transform:"scale(1.08,.26)"}
     }[transition.theme];
     const out = copy.animate([{opacity:.78,clipPath:"inset(0%)"},{...end,opacity:0}],{duration:280,easing});
@@ -147,9 +148,6 @@
       rhine:{transform:calendar?"scale(.74)":"scale(.88,.36)"},
       orbit:{transform:calendar?"scale(.66) rotate(-9deg)":"scale(1.12) rotate(3deg)"},
       folio:{clipPath:calendar?"inset(31% 0)":"inset(0 18% 0 59%)"},
-      garden:{clipPath:"inset(0 38%)"},
-      tide:{transform:"rotate(-15deg) scale(.76)"},
-      farwave:{transform:"translateX(-8%) scaleY(.68)"},
       blue:{transform:calendar?"scale(.87,1.55)":"scale(1.04,.34)"}
     }[transition.theme];
     const light = mode() === "light";
@@ -167,10 +165,16 @@
       if (art) break;
     }
     if (active && active.art === art && active.mode === mode()) return;
+    // Keep data refreshes and day selections still. Replay only on a real scene change.
+    const intro = active?.selector !== selector || (active?.art.hasAttribute("data-intro") && !active?.scene);
     const previous = active?.visible ? active : null;
     detach();
     if (art) {
-      active = {art,selector,mode:mode(),time:phases.get(selector) || 0,layers:[]};
+      active = {art,selector,mode:mode(),edition:isEdition(),time:phases.get(selector) || 0,layers:[]};
+      if (active.edition && intro && active.mode !== "static") {
+        art.dataset.intro = "";
+        active.time = 0;
+      }
       if (art.matches(".hb-ribbon,.bb-mesh canvas")) resolution.observe(art);
       art.dataset.motion = active.mode;
       if (active.mode !== "static") {
@@ -216,6 +220,9 @@
   });
   document.addEventListener("visibilitychange",()=>{ playback(); updateSky(); });
   document.addEventListener("DOMContentLoaded",()=>{
+    const settingsDialog=document.getElementById("settings-dialog");
+    if (settingsDialog) new MutationObserver(()=>{ if (active?.edition) playback(); })
+      .observe(settingsDialog,{attributes:true,attributeFilter:["open"]});
     const observer = new MutationObserver(refresh);
     for (const id of ["db-work","db-home","design-calendar"]) {
       const node = document.getElementById(id);

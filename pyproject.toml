@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "notice-parser"
-version = "1.1.4-rc.2"
+version = "1.1.4"
 description = "Local notice assistant: incremental chat sync, AI parsing, grounded tasks and a readable dashboard"
 readme = "README.md"
 requires-python = ">=3.11"

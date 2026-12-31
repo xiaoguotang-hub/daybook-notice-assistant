@@ -6,7 +6,7 @@
 
 DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条提取的事项都能回看原文。比如群里通知了下周的考试，你可以核对时间和教室，单独创建复习待办，再用「时间沙盘」看看这周哪几晚排得下。
 
-**[下载 Windows x64 七主题体验版 v1.1.4-rc.2](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.1.4-rc.2/daybook-1.1.4-rc.2-win-x64.zip)** · [v1.1.4-rc.2 发布说明与校验文件](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.4-rc.2) · [稳定版 v1.1.3](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.3) · [全部版本](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)
+**[下载 Windows x64 正式版 v1.1.4](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.1.4/daybook-1.1.4-win-x64.zip)** · [v1.1.4 发布说明与校验文件](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.4) · [上一版 v1.1.3](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.3) · [全部版本](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)
 
 [安装与升级](#安装与升级) · [首次同步](#首次同步) · [常见问题](#常见问题) · [界面预览](#界面预览) · [使用指南](#使用指南) · [源码运行](#源码运行)
 
@@ -20,7 +20,7 @@ DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条�
 
 ## 安装与升级
 
-1. 在 Windows 10 / 11 x64 上下载上方的 **daybook-1.1.4-rc.2-win-x64.zip**。桌面版无需另装 Python。请保留系统的 Microsoft Edge WebView2 运行时。
+1. 在 Windows 10 / 11 x64 上下载上方的 **daybook-1.1.4-win-x64.zip**。桌面版无需另装 Python。请保留系统的 Microsoft Edge WebView2 运行时。
 2. 完整解压到有写入权限的英文路径，例如 `C:\DAYBOOK`。确保 `Daybook.exe` 和 `_internal` 在同一目录，双击 **Daybook.exe**。
 3. 在任务栏右侧的通知区域或隐藏图标菜单里找到蓝底白色三斜杠。右键可以打开主界面、同步或退出。在「设置 → 常规配置 → 窗口与托盘」里选择关闭窗口后的行为。
 
@@ -62,7 +62,7 @@ DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条�
 | 微信已读到消息，但 AI 报 401 / 403 | 到「模型 API」核对当前服务商、地址、密钥和权限，测试并保存。已有缓存时点「重新分析」，无需重新打开微信或重置群定位。 |
 | 模型报 402、429 或连接超时 | 402 检查余额，429 稍后重试。超时先检查网络和接口地址，再测试连接。 |
 
-v1.1.3 只修复了托盘启动问题，微信识别逻辑与 v1.1.2 相同。OCR 可能漏行或误读，重要通知请回群核对原文和附件。
+v1.1.4 会在点选前核对两次群名与位置。如果目标群只出现在「最常使用」，请手动打开并核对群聊，再到「微信同步完整度」点击对应群的「读取当前群」。OCR 可能漏行或误读，重要通知请回群核对原文和附件。
 
 仍有问题时，请在「设置 → 运行状态」查看错误信息。[提交问题](https://github.com/xiaoguotang-hub/daybook-notice-assistant/issues/new) 时请注明 DAYBOOK 和微信版本、分辨率、显示缩放、失败步骤和脱敏错误码。请勿上传 API Key、群名、原始聊天截图、数据库或完整日志。
 
@@ -76,7 +76,7 @@ v1.1.3 只修复了托盘启动问题，微信识别逻辑与 v1.1.2 相同。OC
 | 月刊 · 纸质头版 | 蓝图 · 一周负荷 |
 | ![月刊概览](assets/overview-folio.jpg) | ![蓝图概览](assets/overview-blue.jpg) |
 
-莱茵/轨道/月刊/蓝图四主题总览：[assets/overview-four-themes.jpg](assets/overview-four-themes.jpg)。界园、潮汐、远岸在七主题体验版中新增。截图来自 `examples/demo_20261228/` 的虚构演示数据。
+莱茵/轨道/月刊/蓝图四主题总览：[assets/overview-four-themes.jpg](assets/overview-four-themes.jpg)。截图来自 `examples/demo_20261228/` 的虚构演示数据。
 
 ## 使用指南
 
@@ -86,7 +86,10 @@ v1.1.3 只修复了托盘启动问题，微信识别逻辑与 v1.1.2 相同。OC
 
 ### 日历
 
-- 月历 / 周历 / 分时视图随主题不同。**点格子任意空白只选中日期**，每格右上角 **展开** 才查看当日全部安排（七主题一致）。
+- 点击日期选中当天。查看全部安排时，使用日期格或当日安排附近的「展开」按钮。
+- **界园**顶部画轴放置当日安排、月洞日签和重要倒计时。点月份签直接换月，支持农历的系统会在日格中显示农历。
+- **潮汐**按周排列，每格信号条表示未完成安排数量，超过六条时看旁边的数字。选中日期后，侧栏列出当天安排。
+- **远岸**以周为单位。调频刻度指示选中的日期，电平条对比本周每天的未完成条数。需要估算用时时，请看概览页的七日负荷。
 - 点击任务可进入任务清单详情，并可「返回概览」。
 - 没有具体时刻的安排在蓝图周历中单独列出。
 
@@ -255,6 +258,7 @@ daybook-notice-assistant/
 
 ## 版本记录
 
+- [v1.1.4](RELEASE_NOTES_1.1.4.md) 新增界园、潮汐、远岸三款独立日历和主题动效，改进微信识别与手动核对流程。
 - [v1.1.3](RELEASE_NOTES_1.1.3.md) 修复 Windows 托盘图标启动时未显示的问题。
 - [v1.1.2](RELEASE_NOTES_1.1.2.md) 支持模型连接测试、配置即时生效、缓存重新分析和桌面托盘。
 - [v1.1.1](RELEASE_NOTES_1.1.1.md) · [v1.1.0](RELEASE_NOTES_1.1.0.md) · [历史发布](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)

@@ -7,9 +7,9 @@
     { id: "orbit", name: "轨道", note: "深色环历 · 每日任务量" },
     { id: "folio", name: "月刊", note: "纸质月历 · 山峦日出" },
     { id: "blue", name: "蓝图", note: "一周分时 · 周月切换" },
-    { id: "garden", name: "界园", note: "粉青山水 · 今日行程" },
-    { id: "tide", name: "潮汐", note: "荧光图形 · 待确认与简报" },
-    { id: "farwave", name: "远岸", note: "复古彩带 · 七日负荷" },
+    { id: "garden", name: "界园", note: "粉青画卷 · 月洞日签" },
+    { id: "tide", name: "潮汐", note: "荧光信标 · 信号月历" },
+    { id: "farwave", name: "远岸", note: "复古彩带 · 七日周历" },
   ];
   // Count a task once per visible period. Its last unfinished entry keeps it open.
   function taskStats(entries) {
@@ -19,7 +19,7 @@
     }
     return {total:tasks.size, done:[...tasks.values()].filter(Boolean).length};
   }
-  const views = new Map(), homes = new Map();
+  const views = new Map(), homes = new Map(), previews = new Map();
   const normalize = id => THEMES.some(theme => theme.id === id) ? id : DEFAULT_THEME;
   const current = () => normalize(document.documentElement.dataset.theme);
   function apply(id, options) {
@@ -35,6 +35,8 @@
   }
   window.NoticeTheme = Object.freeze({
     STORAGE_KEY, DEFAULT_THEME, THEMES, current, apply, normalize,
+    registerPreview(id,renderer) { previews.set(id,renderer); },
+    preview(id) { return previews.get(id)?.(id); },
     registerHome(id,renderer) {
       if (normalize(id)!==id || homes.has(id)) throw new Error("Invalid overview module "+id);
       homes.set(id,renderer);

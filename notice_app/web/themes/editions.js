@@ -11,26 +11,61 @@
     const art=svg("svg",{viewBox:"0 0 500 500","aria-hidden":true,class:"ed-signal"});
     for(let i=0;i<48;i++) {
       const radius= i%4===0?23:6;
-      art.append(svg("rect",{x:250-radius/2,y:20,width:radius,height:i%4===0?85:38,
-        fill:i%4===0?"#d5ff00":"#111117",transform:"rotate("+i*7.5+" 250 250)"}));
+      const tick=svg("rect",{class:"ed-tick",x:250-radius/2,y:20,width:radius,height:i%4===0?85:38,
+        fill:i%4===0?"#d5ff00":"#111117",transform:"rotate("+i*7.5+" 250 250)"});
+      tick.style.setProperty("--delay",i*13+"ms");
+      art.append(tick);
     }
-    const rotor=svg("g",{fill:"#111117"});
+    const rotor=svg("g",{class:"ed-rotor",fill:"#111117"});
     for(let i=0;i<3;i++) rotor.append(svg("path",{d:"M250 92 A158 158 0 0 1 406 277 L313 261 A64 64 0 0 0 250 186Z",
       transform:"rotate("+i*120+" 250 250)"}));
-    art.append(rotor,svg("circle",{cx:250,cy:250,r:34,fill:"#d5ff00"}));
+    const dial=svg("g",{class:"ed-dial"});
+    dial.append(rotor,svg("circle",{cx:250,cy:250,r:34,fill:"#d5ff00"}));
+    art.append(dial);
     return art;
   }
   function ribbons() {
     const art=svg("svg",{viewBox:"0 0 800 340","aria-hidden":true,class:"ed-bands",fill:"none"});
-    art.append(svg("circle",{cx:530,cy:151,r:144,fill:"#ffbf28"}));
-    for(let i=0;i<11;i++) art.append(svg("path",{d:"M410 "+(85+12*i)+"h250",stroke:"#f6ecd6","stroke-width":4}));
+    const sun=svg("g",{class:"ed-sunset"});
+    sun.append(svg("circle",{cx:530,cy:151,r:144,fill:"#ffbf28"}));
+    for(let i=0;i<11;i++) sun.append(svg("path",{d:"M410 "+(85+12*i)+"h250",stroke:"#f6ecd6","stroke-width":4}));
+    art.append(sun);
     ["#55c5d3","#107160","#ffbf28","#f34c2e"].forEach((stroke,i)=>{
       const y=48+i*33;
-      art.append(svg("path",{d:"M0 "+y+" H130 C315 "+y+" 260 "+(y+165)+" 450 "+(y+165)+" S635 "+y+" 800 "+y,
-        stroke,"stroke-width":29}));
+      const stripe=svg("path",{d:"M0 "+y+" H130 C315 "+y+" 260 "+(y+165)+" 450 "+(y+165)+" S635 "+y+" 800 "+y,
+        stroke,"stroke-width":29,pathLength:1,class:"ed-stripe"});
+      stripe.style.setProperty("--delay",i*115+"ms");
+      art.append(stripe);
     });
     return art;
   }
+
+  function petals() {
+    const field=document.createElement("div");
+    field.className="ed-petals";
+    field.setAttribute("aria-hidden","true");
+    for(let i=0;i<14;i++){
+      const petal=document.createElement("i");
+      petal.style.left=(18+i*19%82)+"%";
+      petal.style.setProperty("--fall",(9+i%5*1.7)+"s");
+      petal.style.setProperty("--delay",-i*3.7+"s");
+      petal.style.setProperty("--size",(6+i%4*2)+"px");
+      field.append(petal);
+    }
+    return field;
+  }
+
+  // Reuse the real artwork at thumbnail size, without any motion or focus targets.
+  function cover(id) {
+    if(!["garden","tide","farwave"].includes(id)) return null;
+    const mark=document.createElement("span");
+    mark.setAttribute("aria-hidden","true");
+    mark.className="theme-swatch ed-preview ed-preview-"+id;
+    if(id==="tide") mark.append(signal());
+    if(id==="farwave") mark.append(ribbons());
+    return mark;
+  }
+  for(const id of ["garden","tide","farwave"]) NoticeTheme.registerPreview(id,cover);
 
   function render(root,ctx,id) {
     const {el,now,today,counts,stars,days}=ctx;
@@ -60,7 +95,7 @@
     const stamp=btn("date",ctx.openCalendar,text("small",now.getFullYear()+"　/　"+week+" ↗"),text("b",date));
     if(id==="garden"){
       const first=today[0];
-      shell.append(div("landscape",stamp,div("seal","界园志异"),
+      shell.append(div("landscape",petals(),stamp,div("seal","界园志异"),
         btn("scroll",first?()=>ctx.openTask(first.id):ctx.openPlanner,
           text("small",first?"今 日 首 项　·　"+first.time:"今日留白"),text("strong",first?.title||"安排一段闲暇"),"↗")),
         div("pair",agenda,dates),div("metrics",all,review,news));
@@ -96,6 +131,6 @@
   NoticeTheme.registerHome("tide",(r,c)=>render(r,c,"tide"));
   NoticeTheme.registerHome("farwave",(r,c)=>render(r,c,"farwave"));
   window.NoticeMotion?.register(".ed-landscape");
-  window.NoticeMotion?.register(".ed-signal");
-  window.NoticeMotion?.register(".ed-bands");
+  window.NoticeMotion?.register(".ed-beacon");
+  window.NoticeMotion?.register(".ed-radio");
 })();

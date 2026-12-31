@@ -3088,7 +3088,7 @@
   }
 
   function themeOption(theme, active) {
-    const mark=el("span",{class:"theme-swatch","aria-hidden":"true"},
+    const mark=window.NoticeTheme.preview(theme.id) || el("span",{class:"theme-swatch","aria-hidden":"true"},
       ...["top","paper","accent","ink"].map(type=>el("span",{class:"theme-swatch__"+type})));
     return el("button", {type:"button", class:"theme-option", dataset:{themeChoice:theme.id},
       "aria-pressed":String(active),"aria-label":"切换主题 " + theme.name + "，" + theme.note},

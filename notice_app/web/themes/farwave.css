@@ -1,0 +1,99 @@
+/* 远岸 · analog radio dial */
+.db-farwave{
+  --fw-night:#17182c;--fw-paper:#f6ecd6;
+  --fw-line:#17182c45;--fw-brown:#a12d19;
+  padding:clamp(14px,2.4vh,32px) var(--db-pad) 5vh;margin:auto;max-width:2180px;
+  background:var(--fw-paper);color:var(--fw-night);font:clamp(14px,1.04vw,21px)/1.4 var(--db-font);
+}
+.db-farwave *{box-sizing:border-box;min-width:0}
+.db-farwave button{appearance:none;color:inherit;font:inherit;cursor:pointer;border:0;border-radius:0;background:none;box-shadow:none;outline-offset:2px;padding:0;text-align:left}
+.db-farwave button:disabled{opacity:.38;cursor:default}
+.db-farwave button:focus-visible{outline:3px solid #277b89;z-index:2}
+.fw-sleeve{display:grid;grid-template-columns:36% 64%;background:#17182c;color:#f6ecd6;isolation:isolate}
+.db-farwave .fw-date{padding:1.35em 0 1.35em 2.2vw;align-self:center;position:relative;z-index:1}
+.fw-station{font-size:.92em;font-weight:bold;letter-spacing:.12em;color:#ffbf28}
+.fw-date b{display:block;font:italic 900 min(9.35vw,192px)/.99 Arial,sans-serif;letter-spacing:-.033em;margin:.035em 0 .065em -.05em}
+.fw-year{font-size:1em;font-weight:700}
+.fw-date:hover .fw-year{color:#ffbf28}
+.fw-art{position:relative;pointer-events:none;overflow:hidden}
+.fw-art svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.fw-nav,.fw-range,.fw-actions{display:flex;align-items:center}
+.fw-nav{justify-content:space-between;gap:1em;padding:1.15em 0 .9em}
+.fw-range{gap:1.5em}
+.fw-range strong{font:bold 1.42em Arial;letter-spacing:-.04em}
+.fw-range span{font-size:.96em}
+.fw-actions{gap:1em}
+.fw-actions button{padding:.08em .3em;font:bold 1.6em/1 Arial}
+.fw-actions .fw-today{font:700 1em var(--db-font);border:1px solid;padding:.38em 1.3em;border-radius:2em}
+.fw-actions button:hover:not(:disabled){color:var(--fw-brown)}
+.fw-dial{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));position:relative;border-block:2px solid;padding-top:1.75em}
+.fw-scale{position:absolute;inset:0 0 auto;width:100%;height:1.15em;display:block;pointer-events:none}
+.fw-scale line{vector-effect:non-scaling-stroke;stroke:#17182c}
+.fw-needle{position:absolute;top:-2px;bottom:calc(100% - 1.75em);width:4px;margin-left:-2px;background:#f34c2e;pointer-events:none}
+.fw-needle::before{content:"";position:absolute;top:0;left:50%;transform:translateX(-50%);border:solid transparent;border-width:.8em .46em 0;border-top-color:#f34c2e}
+.db-farwave .fw-day{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:.24em .7em;border-left:1px solid var(--fw-line);padding:.76em 1.25vw 1em}
+.fw-day:last-of-type{border-right:1px solid var(--fw-line)}
+.fw-day b{grid-area:1/1/3/2;font:900 clamp(30px,3.9vw,80px)/1 Arial;letter-spacing:-.032em}
+.fw-day small,.fw-day span{font-size:.88em;font-weight:bold;white-space:nowrap}
+.fw-day small{align-self:end}
+.fw-day span{align-self:start;font-weight:500}
+.fw-day[aria-current=date] small{color:var(--fw-brown)}
+.fw-day:hover:not(:disabled){background:#17182c0c}
+.db-farwave .fw-day[aria-pressed=true]{background:var(--fw-night);color:var(--fw-paper)}
+.fw-day[aria-pressed=true] small{color:#ffbf28}
+.fw-level{grid-area:3/1/4/3;margin-top:.48em;display:flex;gap:3px;height:.58em}
+.fw-level i{flex:1;background:currentColor;opacity:.18}
+.fw-level .fw-lit{opacity:1;background:#10715e}
+.fw-day[aria-pressed=true] .fw-lit{background:#56c5d2}
+.fw-level .fw-lit:nth-child(n+5){background:#ffbf28}
+.fw-level .fw-lit:nth-child(n+7){background:#f34c2e}
+.fw-lists{display:grid;grid-template-columns:1.22fr 1fr;gap:5vw;margin-top:clamp(20px,3.7vh,54px)}
+.db-farwave :is(.fw-expand,.fw-all){width:100%;padding-bottom:.72em;border-bottom:2px solid;display:flex;align-items:center;justify-content:space-between}
+.fw-lists strong{font-size:1.34em}
+.fw-expand span,.fw-all span{font-size:.94em}
+.fw-lists button:hover{color:var(--fw-brown)}
+.db-farwave :is(.fw-entry,.fw-star){display:grid;width:100%;grid-template-columns:5em 1fr minmax(0,25%);align-items:center;gap:.6em;border-bottom:1px solid var(--fw-line);padding:.95em 0}
+.db-farwave .fw-star{grid-template-columns:minmax(4em,max-content) minmax(30%,1fr)}
+.fw-star b,.fw-entry b,.fw-more{color:var(--fw-brown)}
+.fw-star b{font-size:1.12em;overflow-wrap:anywhere}
+.fw-lists :is(.fw-entry,.fw-star) :is(span,small){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fw-entry small{text-align:right}
+.fw-done span{text-decoration:line-through}
+.fw-empty,.fw-done span{color:#635f56}
+.fw-empty,.db-farwave .fw-more{padding:1em 0}
+@media(max-width:940px){
+ .db-farwave .fw-day{display:flex;flex-direction:column;gap:.35em}
+ .fw-day small,.fw-day span{align-self:center}
+ .fw-level{width:95%;gap:2px;margin-top:.2em}
+ .fw-lists{grid-template-columns:1fr 1fr;gap:3vw}
+ .fw-station{font-size:.82em}
+}
+@media(max-width:710px){
+ .fw-lists{grid-template-columns:1fr;gap:2em}
+ .fw-range{display:block}
+ .fw-range span{font-size:.8em}
+ .fw-actions{gap:0}
+ .fw-actions .fw-today{padding:.32em .75em}
+ .fw-range strong{display:block;font-size:1.16em}
+ .fw-station{font-size:.68em;letter-spacing:0}
+ .fw-year{font-size:.78em}
+ .db-farwave .fw-date{padding:1em 0 1em 3vw}
+ .fw-date b{font-size:10.2vw;margin:.14em 0}
+ .fw-sleeve{grid-template-columns:41% 59%}
+ .fw-art svg{width:115%;left:-15%}
+ .fw-scale line:nth-child(even){display:none}
+ .fw-day b{font-size:clamp(22px,6vw,32px)}
+ .fw-day small,.fw-day span{font-size:.77em}
+ .fw-level{gap:1px}
+ .fw-lists strong{font-size:1.2em}
+}
+@media(prefers-reduced-motion:no-preference){
+ .fw-art[data-intro][data-motion=full] .fw-ribbon{stroke-dasharray:1 1;animation:fw-draw 1.55s cubic-bezier(.23,.4,.16,1) var(--fw-lag) both}
+ .fw-art[data-intro][data-motion=full] .fw-sun{animation:fw-rise 1.3s cubic-bezier(.18,.78,.28,1) both}
+ .fw-art[data-motion=full] .fw-spark{transform-box:fill-box;transform-origin:center;animation:fw-blink 4.5s ease-in-out infinite alternate}
+ .fw-art[data-motion=full] .fw-spark:nth-child(even){animation-delay:-2.25s}
+ .fw-art[data-intro][data-motion=light] .fw-ribbon{stroke-dasharray:1 1;animation:fw-draw .7s ease-out both}
+}
+@keyframes fw-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes fw-rise{from{transform:translateY(220px)}to{transform:translateY(0)}}
+@keyframes fw-blink{0%,40%{opacity:.52}100%{opacity:1}}
