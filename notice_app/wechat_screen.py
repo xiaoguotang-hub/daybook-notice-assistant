@@ -406,29 +406,34 @@ def group_result_from_ocr(lines: list[OcrLine], name: str, *, require_unique=Fal
     separators.extend(s.top for s in headings)
     sizes = sorted(r.bottom - r.top for r, _ in labels)
     typical = sizes[len(sizes) // 2]
-    matches = []
+    candidates = []
+    exact_matches = []
     for section in headings:
         if require_unique and normalize(section.text) != "群聊":
             continue
         h = section.bottom - section.top
-        limit = min(terminal, section.bottom + max(h * 4, typical * 6),
-                    min((y for y in separators if y >= section.bottom), default=terminal))
+        section_end = min((y for y in separators if section.bottom <= y < terminal), default=terminal)
+        # A lower row in the same section can rule out uniqueness, but it
+        # must never extend the range in which we allow a click.
+        click_limit = section.bottom + max(h * 4, typical * 6)
         for row, _ in labels:
-            if not section.bottom <= row.top < limit:
+            if not section.bottom <= row.top < section_end:
                 continue
             if require_unique:
                 if not section.left - h <= row.left <= section.left + 8 * max(h, 8):
                     continue
                 if group_key(row.text) == target:
-                    matches.append(row)
-            elif _result_name_matches(row.text, name):
-                matches.append(row)
-    if not matches:
+                    exact_matches.append(row)
+                    if row.top < click_limit:
+                        candidates.append(row)
+            elif row.top < click_limit and _result_name_matches(row.text, name):
+                candidates.append(row)
+    if not candidates:
         return None
-    first = min(matches, key=lambda row: (row.top, row.left))
+    first = min(candidates, key=lambda row: (row.top, row.left))
     if not require_unique:
         return first
-    for row in matches:
+    for row in exact_matches:
         if not _same_baseline(first, row) or min(first.right, row.right) <= max(first.left, row.left):
             raise VisualError("搜索结果存在多个匹配群，已停止选择", "visual_group_not_found")
     # Windows can put an extra digit in its own box, or one OCR pass may
