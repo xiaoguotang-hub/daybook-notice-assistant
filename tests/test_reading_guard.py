@@ -49,6 +49,47 @@ class ReadingGuard(unittest.TestCase):
             img.paste("black", (151, 87, 156, 102))
             self.assertIsNone(screen._highlighted_result(img, rows, "示例群聊"))
 
+    def test_issue12_frequent_missing_green_row_two_frames(self):
+        # C-local fixture from #12, with no Windows OCR box for the label.
+        screen = WeChatScreen()
+        image = Image.new("RGB", (320, 240), "white")
+        image.paste((0, 170, 80), (80, 86, 150, 103))
+        rows = [OcrLine("最常使用", 24, 30, 84, 44),
+                OcrLine("聊天记录", 24, 150, 84, 164),
+                OcrLine("搜索网络结果", 56, 210, 145, 224)]
+        screen._sleep = screen._check_foreground = Mock()
+        screen._screen = Mock(return_value=image)
+        screen._box = Mock(return_value=(0, 0, 320, 240))
+        screen._search_lines = Mock(return_value=rows)
+        screen._scaled_result_lines = Mock(return_value=rows)
+        with patch("notice_app.line_ocr.recognize", return_value=("示例群聊", .965489)) as rec:
+            first = screen._wait_for_group_result("示例群聊", 0)
+            self.assertEqual(first.center, (115, 94))
+            self.assertEqual(screen._confirm_group_result(first, "示例群聊"), first)
+            self.assertEqual(rec.call_count, 2)
+            self.assertEqual(rec.call_args.args[1], (77, 83, 153, 106))
+            rec.return_value = ("示例群聊2", .99)
+            with self.assertRaises(VisualError):
+                screen._confirm_group_result(first, "示例群聊")
+            rec.return_value = ("示例群聊", .94)
+            self.assertIsNone(screen._highlighted_result(image, rows, "示例群聊"))
+            rec.return_value = ("示例群聊", .99)
+            for label in ("联系人(2)", "公众号", "小程序", "示例群聊", "2", "群聊"):
+                with self.subTest(label=label):
+                    other = OcrLine(label, 90, 112, 163, 127)
+                    self.assertIsNone(screen._highlighted_result(image, rows + [other], "示例群聊"))
+            image.paste("black", (151, 87, 156, 102))
+            self.assertIsNone(screen._highlighted_result(image, rows, "示例群聊"))
+            image.paste((0, 170, 80), (80, 111, 150, 128))
+            self.assertIsNone(screen._highlighted_result(image, rows, "示例群聊"))
+
+    def test_issue12_symbols_before_member_count(self):
+        for name in ("【班群】", "C++", "A(2)", "🐱群", "【示例学生会通知交流群2026】"):
+            heading = OcrLine("群聊", 20, 20, 50, 34)
+            row = OcrLine(name+"（32）", 72, 62, 178, 77)
+            self.assertIs(group_result_from_ocr([heading, row], name), row)
+            self.assertIsNone(group_result_from_ocr([heading, row], name, require_unique=True))
+
     def test_contacts_and_similar_captions_are_not_group_results(self):
         hit = OcrLine("示例群", 50, 67, 110, 82)
         for labels in (["我的群聊"], ["群聊", "联系人"], ["群聊", "公众号"]):

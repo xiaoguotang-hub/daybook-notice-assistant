@@ -1,6 +1,6 @@
 """Read-only Windows desktop adapter for the whitelist WeChat groups.
 
-Automatic: Ctrl+F → type a whitelist name → verify a 群聊 result twice → click.
+Automatic: Ctrl+F → type a whitelist name → verify a candidate twice → click.
 Manual: verify the already open group twice, without searching or clicking.
 
 Every page is taken from the foreground WeChat window and cropped to the
@@ -321,6 +321,10 @@ def has_search_popup(lines: list[OcrLine]) -> bool:
 GROUP_SECTION_HEADINGS = ("群聊", "最常使用")
 
 
+class _FrequentHit(OcrLine):
+    """A provisional C-local candidate, never a verified group identity."""
+
+
 def _result_name_matches(text: str, name: str) -> bool:
     """Match a search result row; WeChat truncates long names with an ellipsis."""
 
@@ -329,6 +333,8 @@ def _result_name_matches(text: str, name: str) -> bool:
     if target and target == candidate:
         return True
     candidate = re.sub(r"\(\d{1,5}(?:人)?\)$", "", candidate).rstrip()
+    if target and target == candidate:
+        return True
     candidate = re.sub(r"^[\W_]+|[\W_]+$", "", candidate)
     if not candidate:
         return False
@@ -1475,19 +1481,30 @@ class WeChatScreen:
         import numpy as np
         from .line_ocr import recognize
 
-        captions = [r for r in rows if normalize(r.text) == "群聊"]
-        if not captions:
+        # Issue #12, C-local: a missing text box can also occur under 最常使用.
+        # Keep the ordinary OCR path restricted to 群聊. For the mixed section
+        # require the reported one-row layout and a real history boundary.
+        labels = [(row, normalize(row.text)) for row in rows if row.bottom > row.top]
+        captions = [r for r, label in labels if label == "群聊"]
+        frequent = not captions
+        if frequent:
+            captions = [r for r, label in labels if label == "最常使用"]
+        if not captions or not group_key(name):
             return None
         heading = min(captions, key=lambda r: r.top)
         h = max(8, heading.bottom - heading.top)
-        bottom = min((r.top for r in rows if r.top > heading.bottom
-                      and _search_end(normalize(r.text))), default=0)
+        bottom = min((r.top for r, label in labels if _search_end(label)), default=0)
+        if frequent:
+            if not all(_same_baseline(heading, r) for r in captions):
+                return None
+            if not any(r.top == bottom and (label == "聊天记录" or label.startswith("聊天记录("))
+                       for r, label in labels):
+                return None
         if not 5*h <= bottom - heading.bottom <= 10*h:
             return None
-        # Do not infer group identity from a contact or a mixed section.
-        if any(heading.bottom < row.top < bottom and
-               (normalize(row.text) in ("联系人", "公众号", "小程序", "最常使用")
-                or group_key(row.text) == group_key(name)) for row in rows):
+        between = [row for row, label in labels if heading.bottom <= row.top < bottom and label]
+        if any(normalize(row.text).startswith(("联系人", "公众号", "小程序", "最常使用"))
+               or (not frequent and group_key(row.text) == group_key(name)) for row in between):
             return None
         # A single row between captions. Exclude the avatar and search box.
         x, y = heading.left + round(3.5*h), heading.bottom + h
@@ -1530,6 +1547,18 @@ class WeChatScreen:
         text, score = recognize(image, (l-pad, t-pad, r+pad, b+pad))
         if not .95 <= score <= 1 or group_key(text) != group_key(name):
             return None
+        if frequent:
+            # Reject a second row, a split digit, or an OCR label on a different
+            # baseline. Repeated passes over the same centered name are harmless.
+            hit = _FrequentHit(text, l, t, r, b)
+            cx, cy = hit.center
+            for row in between:
+                if row.right <= x - h or row.left >= right + h:
+                    continue
+                if (group_key(row.text) != group_key(name) or not _same_baseline(hit, row)
+                        or not (row.left <= cx < row.right and row.top <= cy < row.bottom)):
+                    return None
+            return hit
         hit = OcrLine(text, l, t, r, b)
         return group_result_from_ocr([hit, *rows], name, require_unique=True)
 
@@ -1665,7 +1694,7 @@ class WeChatScreen:
                 result, large = self._multi_result(image, name)
                 if result is not None:
                     return result
-                first = self._highlighted_result(image, large, name)
+                first = self._highlighted_result(image, large + lines, name)
                 if first is not None:
                     return first
                 if time.monotonic() >= deadline:
@@ -1721,7 +1750,7 @@ class WeChatScreen:
         self._last_search_hint = group_search_hint(combined, name)
         labels = {normalize(line.text) for line in combined}
         if "最常使用" in labels and "群聊" not in labels:
-            self._last_search_hint = "仅识别到最常使用分区，无法区分群和联系人。请手动打开目标群，在「微信同步完整度」中选「读取当前群」"
+            self._last_search_hint = "最常使用分区未找到可复核的唯一完整群名。请手动打开目标群，在「微信同步完整度」中选「读取当前群」"
         self._last_search_lines = list(dict.fromkeys(line.text for line in combined))
         return None
 
@@ -1730,6 +1759,14 @@ class WeChatScreen:
     @staticmethod
     def _same_short_result(first, second, name):
         key = group_key(name)
+        if isinstance(first, _FrequentHit) != isinstance(second, _FrequentHit):
+            return False
+        if isinstance(first, _FrequentHit):
+            # Each frame must put the click center inside the other frame’s label.
+            for a, b in ((first, second), (second, first)):
+                cx, cy = a.center
+                if not (b.left <= cx < b.right and b.top <= cy < b.bottom):
+                    return False
         if (min(first.right, second.right) <= max(first.left, second.left)
             or abs(first.center[1]-second.center[1]) > max(3,(first.bottom-first.top)//2)):
             return False
