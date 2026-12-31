@@ -7,6 +7,9 @@
     { id: "orbit", name: "轨道", note: "深色环历 · 每日任务量" },
     { id: "folio", name: "月刊", note: "纸质月历 · 山峦日出" },
     { id: "blue", name: "蓝图", note: "一周分时 · 周月切换" },
+    { id: "garden", name: "界园", note: "粉青山水 · 今日行程" },
+    { id: "tide", name: "潮汐", note: "荧光图形 · 待确认与简报" },
+    { id: "farwave", name: "远岸", note: "复古彩带 · 七日负荷" },
   ];
   // Count a task once per visible period. Its last unfinished entry keeps it open.
   function taskStats(entries) {

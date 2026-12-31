@@ -40,7 +40,7 @@ async function run() {
         return r.fulfill({json:{ok:false,error:"离线试算"}}); // Preview never adopts a plan.
       if(r.request().method()!=="GET"){writes.push(u);return r.abort()}
       if(u.startsWith("/api/"))return r.fulfill({json:u==="/api/state"?state:{ok:true,backups:[]}});
-      return r.fulfill({path:path.join(web,u==="/"?"index.html":path.basename(u)),
+      return r.fulfill({path:path.join(web,u==="/"?"index.html":u==="/favicon.ico"?"assets/daybook.ico":(["/assets/garden.jpg","/assets/garden-moon.png"].includes(u)?u.slice(1):path.basename(u))),
         headers:{"Content-Security-Policy":"default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}});
     });
     const click=s=>page.locator(s).first().click();
@@ -48,7 +48,7 @@ async function run() {
     const visible=s=>page.locator(s).first().waitFor({state:"visible"});
     const choose=async name=>{
       await click("#open-settings");
-      assert.equal(await page.locator("[data-theme-choice]").count(),4);
+      assert.equal(await page.locator("[data-theme-choice]").count(),7);
       await click('[data-theme-choice="'+name+'"]');
       assert.equal(await page.locator('[data-theme-choice][aria-pressed=true]').getAttribute("data-theme-choice"),name);
       await esc();
@@ -65,6 +65,14 @@ async function run() {
     assert.deepEqual(await page.locator(".db-nav button").evaluateAll(nodes=>nodes.map(n=>n.id)),
       ["db-overview","desk-month","desk-list","open-planner"]);
     await visible("#db-undated:not([hidden])");
+    for(const theme of ["garden","tide","farwave"]) {
+      await choose(theme);
+      await visible(".home-"+theme+" .ed-date");
+      await click(".ed-date");
+      await visible(".db-"+theme+" .rh-selected");
+      await click("#db-overview");
+      await visible(".home-"+theme);
+    }
     for(const [theme,day,month,now] of [
       ["rhine",".rh-selected .rh-num",".rh-stamp",".rh-today"],
       ["orbit",".o-focusDay",".o-monthBtn",".o-todayBtn"],
@@ -211,7 +219,7 @@ async function run() {
     }
     await click("#open-settings");
     await click('[data-motion-choice="light"]');
-    await click("#folio-daylight");
+    // Folio now follows the system clock automatically.
     await click('[data-theme-choice="folio"]');
     await esc();
     await visible(".fh-print[data-playing][data-motion=light]");
@@ -219,7 +227,7 @@ async function run() {
     await page.reload();
     await visible(".fh-print[data-playing][data-motion=light]");
     await click("#open-settings");
-    assert.equal(await page.locator("#folio-daylight").isChecked(),true);
+    assert.equal(await page.locator("html").getAttribute("data-daylight"),"day");
     await click('[data-motion-choice="static"]');
     await esc();
     await click("#desk-month");await visible(".fo-print[data-motion=static]");
@@ -230,9 +238,10 @@ async function run() {
     await click('[data-motion-choice="full"]');
     await esc();
     await visible(".fh-print[data-playing]");
-    await page.evaluate(()=>window.scrollTo({top:document.body.scrollHeight,behavior:"instant"}));
+    // A short dashboard may fit entirely on screen. Force the poster out of view.
+    await page.locator(".fh-print").evaluate(node=>node.style.translate="0 -200vh");
     await page.waitForSelector("[data-playing]",{state:"detached"});
-    await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
+    await page.locator(".fh-print").evaluate(node=>node.style.removeProperty("translate"));
     await visible(".fh-print[data-playing]");
     await click("#desk-list");
     assert.equal(await page.locator("[data-playing]").count(),0);

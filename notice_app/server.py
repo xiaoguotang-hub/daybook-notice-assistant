@@ -590,6 +590,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_static("index.html", "text/html; charset=utf-8")
         if path == "/favicon.ico":
             return self._serve_static("assets/daybook.ico", "image/x-icon")
+        if path == "/assets/garden.jpg":
+            return self._serve_static("assets/garden.jpg", "image/jpeg")
+        if path == "/assets/garden-moon.png":
+            return self._serve_static("assets/garden-moon.png", "image/png")
         if path == "/assets/ops.css":
             return self._serve_static("ops.css", "text/css; charset=utf-8")
         if path == "/assets/app.css":
@@ -788,7 +792,7 @@ class Handler(BaseHTTPRequestHandler):
         allowed = {
             "index.html", "app.css", "app.js", "theme.css", "theme.js", "ops.css",
             "planner.css", "planner.js", "planner-actions.js", "planner-tools.js",
-            "desktop-shell.js", "assets/daybook.ico",
+            "desktop-shell.js", "assets/daybook.ico", "assets/garden.jpg", "assets/garden-moon.png",
         }
         if name not in allowed:
             return self._json({"ok": False, "error": "not found"}, status=404)

@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 WEB = ROOT / "notice_app" / "web"
-THEME_IDS = ["rhine", "orbit", "folio", "blue"]
+THEME_IDS = ["rhine", "orbit", "folio", "blue", "garden", "tide", "farwave"]
 BASE_TOKENS = [
     "bg", "bg-deep", "paper", "paper-2", "ink", "ink-soft", "muted", "faint",
     "line", "line-strong", "accent", "accent-strong", "accent-soft", "teal",
@@ -50,7 +50,7 @@ class ThemeWebStatic(unittest.TestCase):
         self.assertNotIn("月刊插画随本地时间切换晨昏与昼夜", self.app_js)
         self.assertIn('if (document.hidden || !active?.art.matches(".fh-print,.fo-print")) return;', self.theme_js)
 
-    def test_theme_script_defines_only_the_four_layouts(self):
+    def test_theme_script_defines_all_registered_layouts(self):
         for theme_id in THEME_IDS:
             self.assertIn(f'id: "{theme_id}"', self.theme_js)
             self.assertIn(f'html[data-theme="{theme_id}"]', self.theme_css)

@@ -10,6 +10,9 @@
     { id: "orbit", name: "轨道", note: "深色环历 · 每日任务量" },
     { id: "folio", name: "月刊", note: "纸质月历 · 山峦日出" },
     { id: "blue", name: "蓝图", note: "一周分时 · 周月切换" },
+    { id: "garden", name: "界园", note: "粉青山水 · 今日行程" },
+    { id: "tide", name: "潮汐", note: "荧光图形 · 待确认与简报" },
+    { id: "farwave", name: "远岸", note: "复古彩带 · 七日负荷" },
   ];
   // Count a task once per visible period. Its last unfinished entry keeps it open.
   function taskStats(entries) {
@@ -197,6 +200,9 @@
       rhine:{transform:"scale(.57,.28)"},
       orbit:{transform:"scale(1.09) rotate(4deg)"},
       folio:{clipPath:"inset(0 18% 0 59%)"},
+      garden:{clipPath:"inset(0 38%)"},
+      tide:{transform:"rotate(18deg) scale(.68)"},
+      farwave:{transform:"translateX(8%) scaleY(.6)"},
       blue:{transform:"scale(1.08,.26)"}
     }[transition.theme];
     const out = copy.animate([{opacity:.78,clipPath:"inset(0%)"},{...end,opacity:0}],{duration:280,easing});
@@ -209,6 +215,9 @@
       rhine:{transform:calendar?"scale(.74)":"scale(.88,.36)"},
       orbit:{transform:calendar?"scale(.66) rotate(-9deg)":"scale(1.12) rotate(3deg)"},
       folio:{clipPath:calendar?"inset(31% 0)":"inset(0 18% 0 59%)"},
+      garden:{clipPath:"inset(0 38%)"},
+      tide:{transform:"rotate(-15deg) scale(.76)"},
+      farwave:{transform:"translateX(-8%) scaleY(.68)"},
       blue:{transform:calendar?"scale(.87,1.55)":"scale(1.04,.34)"}
     }[transition.theme];
     const light = mode() === "light";
@@ -286,7 +295,8 @@
 
 /* themes/rhine.js */
 // Rhine calendar. This view reads the same dated entries as the task list.
-NoticeTheme.register('rhine', function renderRhine(root, ctx) {
+(() => {
+function renderLedger(root, ctx) {
   "use strict";
   const {el, date, today, options} = ctx;
   const year = date.getFullYear(), month = date.getMonth(), day = date.getDate();
@@ -435,8 +445,13 @@ NoticeTheme.register('rhine', function renderRhine(root, ctx) {
   const {total,done} = ctx.taskStats(days.flat().filter(visible));
   const stats = box("stats",text(filter?"筛选结果 ":"本月 ",el("b",{},total)," 项　/　已完成 ",el("b",{},done)," 项"),el("i"));
   const board = box("board",heading,week,grid,box("bottom",legend,stats));
-  root.append(el("div",{class:"db-rhine"},side,board));
-});
+  root.append(el("div",{class:"db-rhine db-"+NoticeTheme.current()},side,board));
+}
+NoticeTheme.register("rhine", renderLedger);
+NoticeTheme.register("garden", renderLedger);
+NoticeTheme.register("tide", renderLedger);
+NoticeTheme.register("farwave", renderLedger);
+})();
 
 window.NoticeMotion?.register(".rh-visual");
 
@@ -1813,4 +1828,107 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
     shell.append(strip);
     root.append(shell);
   });
+})();
+
+/* themes/editions.js */
+(() => {
+  "use strict";
+  const pad = n => String(n).padStart(2,"0");
+  function svg(tag, attrs) {
+    const x=document.createElementNS("http://www.w3.org/2000/svg",tag);
+    for (const [k,v] of Object.entries(attrs)) x.setAttribute(k,v);
+    return x;
+  }
+
+  function signal() {
+    const art=svg("svg",{viewBox:"0 0 500 500","aria-hidden":true,class:"ed-signal"});
+    for(let i=0;i<48;i++) {
+      const radius= i%4===0?23:6;
+      art.append(svg("rect",{x:250-radius/2,y:20,width:radius,height:i%4===0?85:38,
+        fill:i%4===0?"#d5ff00":"#111117",transform:"rotate("+i*7.5+" 250 250)"}));
+    }
+    const rotor=svg("g",{fill:"#111117"});
+    for(let i=0;i<3;i++) rotor.append(svg("path",{d:"M250 92 A158 158 0 0 1 406 277 L313 261 A64 64 0 0 0 250 186Z",
+      transform:"rotate("+i*120+" 250 250)"}));
+    art.append(rotor,svg("circle",{cx:250,cy:250,r:34,fill:"#d5ff00"}));
+    return art;
+  }
+  function ribbons() {
+    const art=svg("svg",{viewBox:"0 0 800 340","aria-hidden":true,class:"ed-bands",fill:"none"});
+    art.append(svg("circle",{cx:530,cy:151,r:144,fill:"#ffbf28"}));
+    for(let i=0;i<11;i++) art.append(svg("path",{d:"M410 "+(85+12*i)+"h250",stroke:"#f6ecd6","stroke-width":4}));
+    ["#55c5d3","#107160","#ffbf28","#f34c2e"].forEach((stroke,i)=>{
+      const y=48+i*33;
+      art.append(svg("path",{d:"M0 "+y+" H130 C315 "+y+" 260 "+(y+165)+" 450 "+(y+165)+" S635 "+y+" 800 "+y,
+        stroke,"stroke-width":29}));
+    });
+    return art;
+  }
+
+  function render(root,ctx,id) {
+    const {el,now,today,counts,stars,days}=ctx;
+    const text=(tag,value)=>el(tag,{},String(value));
+    const div=(cls,...kids)=>el("div",{class:"ed-"+cls},...kids);
+    function btn(cls,action,...kids) {
+      const b=el("button",{class:"ed-"+cls,type:"button"},...kids);
+      b.addEventListener("click",action);
+      return b;
+    }
+    const tab=k=>()=>ctx.openTab(k);
+    const date=pad(now.getMonth()+1)+"."+pad(now.getDate());
+    const week="星期"+"日一二三四五六"[now.getDay()];
+    const shell=el("div",{class:"edition home-"+id});
+    const metric=(title,n,run)=>btn("metric",run,text("span",title+" ↗"),text("b",pad(n)));
+    const all=metric("全部待办",counts.all,tab("all"));
+    const review=metric("待确认",counts.review,tab("review"));
+    const news=metric("未读简报",counts.unread,ctx.openBrief);
+    const agenda=div("section",btn("heading",tab("today"),"今日安排　"+pad(counts.today)," ↗"));
+    for(const t of today.slice(0,3)) agenda.append(btn("row",()=>ctx.openTask(t.id),
+      text("b",t.time),text("span",t.title),text("small",t.location||t.category||"")));
+    if(!today.length)agenda.append(btn("empty",ctx.openPlanner,"今天暂无安排　去规划时间 ↗"));
+    const dates=div("section",btn("heading",ctx.openStars,"重要倒计时　"+pad(stars.length)," ↗"));
+    for(const t of stars.slice(0,2)) dates.append(btn("row",()=>ctx.openTask(t.id),
+      text("b",t.days>0?"D−"+pad(t.days):t.clock),text("span",t.title),text("small",t.date)));
+    if(!stars.length) dates.append(btn("empty",tab("all"),"给重要任务加星标，在这里查看倒计时 ↗"));
+    const stamp=btn("date",ctx.openCalendar,text("small",now.getFullYear()+"　/　"+week+" ↗"),text("b",date));
+    if(id==="garden"){
+      const first=today[0];
+      shell.append(div("landscape",stamp,div("seal","界园志异"),
+        btn("scroll",first?()=>ctx.openTask(first.id):ctx.openPlanner,
+          text("small",first?"今 日 首 项　·　"+first.time:"今日留白"),text("strong",first?.title||"安排一段闲暇"),"↗")),
+        div("pair",agenda,dates),div("metrics",all,review,news));
+    } else if(id==="tide"){
+      const priority=counts.review?review:counts.unread?news:all;
+      const tools=div("queue",text("small","TIDAL / 01　　潮汐观测站"),priority,
+        div("signals",...[all,review,news].filter(x=>x!==priority)));
+      const graphic=div("beacon",signal(),stamp);
+      const brief=btn("digest",ctx.openBrief,text("b","简报 ↗"),
+        text("span",ctx.brief.map(t=>t.kind+" / "+t.title).join("　　 •　　 ")||"没有未读简报"));
+      shell.append(div("console",tools,graphic),brief,div("pair",agenda,dates));
+    } else {
+      const series=days.slice(0,7);
+      const max=Math.max(60,...series.map(d=>d.minutes));
+      const chart=div("week");
+      for(const d of series){
+        const bar=el("i");
+        bar.style.height=Math.max(2,100*d.minutes/max)+"%";
+        const label=d.minutes?Math.round(d.minutes/6)/10+"h":d.load.split(" · ")[0];
+        const day=btn("station",()=>ctx.openCapacity(d.date),text("b",label),div("track",bar),
+          text("span",d.weekday+"　"+d.date.slice(5).replace("-",".")));
+        day.title=d.date+" · "+d.load;
+        chart.append(day);
+      }
+      if(!series.length)chart.append(btn("empty",ctx.openPlanner,"暂无负荷记录　进入时间沙盘 ↗"));
+      shell.append(div("radio",div("title",text("small","FARWAVE　/　远岸电台"),stamp,
+        btn("tune",ctx.openPlanner,"七日负荷　→　时间沙盘")),ribbons()),
+        chart,div("pair",agenda,dates),div("metrics",all,review,news));
+    }
+    root.append(shell);
+  }
+  NoticeTheme.registerHome("garden",(r,c)=>render(r,c,"garden"));
+  NoticeTheme.registerHome("tide",(r,c)=>render(r,c,"tide"));
+  NoticeTheme.registerHome("farwave",(r,c)=>render(r,c,"farwave"));
+  window.NoticeMotion?.register(".ed-landscape");
+  window.NoticeMotion?.register(".ed-signal");
+  window.NoticeMotion?.register(".ed-bands");
 })();

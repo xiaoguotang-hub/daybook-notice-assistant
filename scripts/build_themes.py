@@ -6,8 +6,8 @@ BASE = Path(__file__).resolve().parents[1] / "notice_app" / "web"
 LAYOUTS = ("rhine", "orbit", "folio", "blue")
 HOMES = tuple(f"home-{theme}" for theme in LAYOUTS)
 FILES = {
-    "js": ("registry", "motion", *LAYOUTS, *HOMES),
-    "css": ("palettes", "shared", "chrome", *LAYOUTS, "home", *HOMES, "motion"),
+    "js": ("registry", "motion", *LAYOUTS, *HOMES, "editions"),
+    "css": ("palettes", "shared", "chrome", *LAYOUTS, "home", *HOMES, "editions", "motion"),
 }
 
 

@@ -6,7 +6,7 @@
 
 DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条提取的事项都能回看原文。比如群里通知了下周的考试，你可以核对时间和教室，单独创建复习待办，再用「时间沙盘」看看这周哪几晚排得下。
 
-**[下载 Windows x64 桌面版](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.1.3/daybook-1.1.3-win-x64.zip)** · [v1.1.3 发布说明与校验文件](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.3) · [全部版本](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)
+**[下载 Windows x64 七主题体验版 v1.1.4-rc.2](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.1.4-rc.2/daybook-1.1.4-rc.2-win-x64.zip)** · [v1.1.4-rc.2 发布说明与校验文件](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.4-rc.2) · [稳定版 v1.1.3](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.3) · [全部版本](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)
 
 [安装与升级](#安装与升级) · [首次同步](#首次同步) · [常见问题](#常见问题) · [界面预览](#界面预览) · [使用指南](#使用指南) · [源码运行](#源码运行)
 
@@ -20,7 +20,7 @@ DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条�
 
 ## 安装与升级
 
-1. 在 Windows 10 / 11 x64 上下载上方的 **daybook-1.1.3-win-x64.zip**。桌面版无需另装 Python。请保留系统的 Microsoft Edge WebView2 运行时。
+1. 在 Windows 10 / 11 x64 上下载上方的 **daybook-1.1.4-rc.2-win-x64.zip**。桌面版无需另装 Python。请保留系统的 Microsoft Edge WebView2 运行时。
 2. 完整解压到有写入权限的英文路径，例如 `C:\DAYBOOK`。确保 `Daybook.exe` 和 `_internal` 在同一目录，双击 **Daybook.exe**。
 3. 在任务栏右侧的通知区域或隐藏图标菜单里找到蓝底白色三斜杠。右键可以打开主界面、同步或退出。在「设置 → 常规配置 → 窗口与托盘」里选择关闭窗口后的行为。
 
@@ -68,7 +68,7 @@ v1.1.3 只修复了托盘启动问题，微信识别逻辑与 v1.1.2 相同。OC
 
 ## 界面预览
 
-四套主题的**概览**各有不同的设计语言：莱茵看今日焦点、轨道看倒计时与七日负荷、月刊看头版式日程、蓝图看一周负荷。
+七套主题的**概览**各有不同的设计语言：莱茵看今日焦点、轨道看倒计时与七日负荷、月刊看头版式日程、蓝图看一周负荷；新增界园（粉青山水 · 东方志异）、潮汐（荧光几何 · 先锋工业）、远岸（暖色彩带 · 复古未来）。
 
 | 莱茵 · 今日焦点 | 轨道 · 倒计时与负荷 |
 |:---:|:---:|
@@ -76,7 +76,7 @@ v1.1.3 只修复了托盘启动问题，微信识别逻辑与 v1.1.2 相同。OC
 | 月刊 · 纸质头版 | 蓝图 · 一周负荷 |
 | ![月刊概览](assets/overview-folio.jpg) | ![蓝图概览](assets/overview-blue.jpg) |
 
-四主题总览：[assets/overview-four-themes.jpg](assets/overview-four-themes.jpg)。截图来自 `examples/demo_20261228/` 的虚构演示数据。
+莱茵/轨道/月刊/蓝图四主题总览：[assets/overview-four-themes.jpg](assets/overview-four-themes.jpg)。界园、潮汐、远岸在七主题体验版中新增。截图来自 `examples/demo_20261228/` 的虚构演示数据。
 
 ## 使用指南
 
@@ -86,7 +86,7 @@ v1.1.3 只修复了托盘启动问题，微信识别逻辑与 v1.1.2 相同。OC
 
 ### 日历
 
-- 月历 / 周历 / 分时视图随主题不同。**点格子任意空白只选中日期**，每格右上角 **展开** 才查看当日全部安排（四主题一致）。
+- 月历 / 周历 / 分时视图随主题不同。**点格子任意空白只选中日期**，每格右上角 **展开** 才查看当日全部安排（七主题一致）。
 - 点击任务可进入任务清单详情，并可「返回概览」。
 - 没有具体时刻的安排在蓝图周历中单独列出。
 
@@ -107,7 +107,7 @@ v1.1.3 只修复了托盘启动问题，微信识别逻辑与 v1.1.2 相同。OC
 
 ### 主题与动效
 
-- 在「设置 → 常规配置 → 界面主题」中切换莱茵、轨道、月刊或蓝图，动态视觉可选完整、轻量或静态。
+- 在「设置 → 常规配置 → 界面主题」中切换莱茵、轨道、月刊、蓝图、界园、潮汐或远岸，动态视觉可选完整、轻量或静态。
 - 月刊随本地时间切换昼夜配色。系统开启「减少动态效果」时使用静态效果。
 
 ### 提醒、备份与恢复
@@ -192,7 +192,7 @@ if (-not (Test-Path config\profile.json)) { Copy-Item config\profile.example.jso
 - 它**不会在应用启动时自动加载**，也没有写入任何真实数据库。
 - 用途说明见 [examples/demo_20261228/README.md](examples/demo_20261228/README.md)。
 - `media/daybook-promo-1080x1920-60fps.mp4`：2 分 07 秒发布演示片（1080×1920、60fps、H.264 + AAC）；BGM 为 Fulton Lee — Lottery，121 BPM 对齐；BGM 署名与发布文案见 [media/README.md](media/README.md)。
-- 封面与四主题截图在 `assets/`；截图中的任务/群名都是演练数据。
+- 封面与四主题（旧版）截图在 `assets/`；截图中的任务/群名都是演练数据。
 
 ## 测试
 
@@ -211,9 +211,9 @@ node tests\e2e\calendar_themes.cjs   # 需 Playwright + Edge（另装）
 
 ```text
 daybook-notice-assistant/
-├─ notice_app/             本地网页服务、SQLite Store、同步/OCR、四主题前端
+├─ notice_app/             本地网页服务、SQLite Store、同步/OCR、七主题前端
 │  ├─ planner/             时间沙盘（约束、求解、验证、试算服务）
-│  ├─ web/                 概览 / 日历 / 任务清单 / 时间沙盘 / 四主题
+│  ├─ web/                 概览 / 日历 / 任务清单 / 时间沙盘 / 七主题
 │  └─ web/themes/          主题源文件与 motion 动效层
 ├─ notice_parser/          模型抽取、提示词、证据/时间校验
 ├─ tools/chatlog-keeper/   QQ 只读导入器（其自身 LICENSE）

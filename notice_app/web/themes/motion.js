@@ -132,6 +132,9 @@
       rhine:{transform:"scale(.57,.28)"},
       orbit:{transform:"scale(1.09) rotate(4deg)"},
       folio:{clipPath:"inset(0 18% 0 59%)"},
+      garden:{clipPath:"inset(0 38%)"},
+      tide:{transform:"rotate(18deg) scale(.68)"},
+      farwave:{transform:"translateX(8%) scaleY(.6)"},
       blue:{transform:"scale(1.08,.26)"}
     }[transition.theme];
     const out = copy.animate([{opacity:.78,clipPath:"inset(0%)"},{...end,opacity:0}],{duration:280,easing});
@@ -144,6 +147,9 @@
       rhine:{transform:calendar?"scale(.74)":"scale(.88,.36)"},
       orbit:{transform:calendar?"scale(.66) rotate(-9deg)":"scale(1.12) rotate(3deg)"},
       folio:{clipPath:calendar?"inset(31% 0)":"inset(0 18% 0 59%)"},
+      garden:{clipPath:"inset(0 38%)"},
+      tide:{transform:"rotate(-15deg) scale(.76)"},
+      farwave:{transform:"translateX(-8%) scaleY(.68)"},
       blue:{transform:calendar?"scale(.87,1.55)":"scale(1.04,.34)"}
     }[transition.theme];
     const light = mode() === "light";

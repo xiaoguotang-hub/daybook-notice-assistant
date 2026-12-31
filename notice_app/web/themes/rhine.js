@@ -1,5 +1,6 @@
 // Rhine calendar. This view reads the same dated entries as the task list.
-NoticeTheme.register('rhine', function renderRhine(root, ctx) {
+(() => {
+function renderLedger(root, ctx) {
   "use strict";
   const {el, date, today, options} = ctx;
   const year = date.getFullYear(), month = date.getMonth(), day = date.getDate();
@@ -148,7 +149,12 @@ NoticeTheme.register('rhine', function renderRhine(root, ctx) {
   const {total,done} = ctx.taskStats(days.flat().filter(visible));
   const stats = box("stats",text(filter?"筛选结果 ":"本月 ",el("b",{},total)," 项　/　已完成 ",el("b",{},done)," 项"),el("i"));
   const board = box("board",heading,week,grid,box("bottom",legend,stats));
-  root.append(el("div",{class:"db-rhine"},side,board));
-});
+  root.append(el("div",{class:"db-rhine db-"+NoticeTheme.current()},side,board));
+}
+NoticeTheme.register("rhine", renderLedger);
+NoticeTheme.register("garden", renderLedger);
+NoticeTheme.register("tide", renderLedger);
+NoticeTheme.register("farwave", renderLedger);
+})();
 
 window.NoticeMotion?.register(".rh-visual");
