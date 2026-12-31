@@ -250,10 +250,10 @@ html[data-theme=blue] .db-top #sync-pill:is(.is-danger,.is-warn) .sync-dot{backg
 #db-work .workspace {align-items:start}
 #main #planner-dialog {width:100%;max-width:2100px;margin:0 auto;border:0;background:transparent;--planner-gutter:var(--db-pad)}
 #main #planner-dialog,#main #planner-dialog .planner-shell{max-height:none;height:auto;overflow:visible}
-#main #planner-dialog .planner-head{top:var(--desk-top,0px);background:var(--bg)}
+#main #planner-dialog .planner-head{top:0;background:var(--bg)}
 #main #planner-dialog .planner-head #planner-pages{justify-self:end}
-#main #planner-dialog .planner-control{top:calc(var(--desk-top,0px) + 85px)}
-#main #planner-dialog :is([id],details){scroll-margin-top:calc(var(--desk-top,0px) + 105px)}
+#main #planner-dialog .planner-control{top:85px}
+#main #planner-dialog :is([id],details){scroll-margin-top:105px}
 #main #desk-tasks {min-width:0}
 @media(max-width:800px){
  #main #planner-dialog .planner-head #planner-pages{justify-self:stretch;min-width:0}

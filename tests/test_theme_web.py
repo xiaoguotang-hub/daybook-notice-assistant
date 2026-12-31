@@ -142,3 +142,14 @@ api.apply("not-valid");
 assert.equal(api.current(),"rhine");
 """
         subprocess.run(["node", "-"], input=code, text=True, cwd=WEB, check=True)
+
+    def test_planner_sticky_offsets_are_relative_to_main_scrollport(self):
+        # #main begins below the masthead (--desk-top); sticky top and
+        # scroll-margin are already relative to #main's scrollport. Adding
+        # --desk-top again puts the planner header 130px too low and it stays
+        # stuck in the middle of the screen while scrolling.
+        self.assertIn("#main #planner-dialog .planner-head{top:0;background:var(--bg)}", self.theme_css)
+        self.assertIn("#main #planner-dialog .planner-control{top:85px}", self.theme_css)
+        self.assertIn("#main #planner-dialog :is([id],details){scroll-margin-top:105px}", self.theme_css)
+        self.assertNotIn("#main #planner-dialog .planner-head{top:var(--desk-top", self.theme_css)
+        self.assertNotIn("calc(var(--desk-top,0px) + 85px)", self.theme_css)

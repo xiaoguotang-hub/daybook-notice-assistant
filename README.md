@@ -6,7 +6,7 @@
 
 DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条提取的事项都能回看原文。比如群里通知了下周的考试，你可以核对时间和教室，单独创建复习待办，再用「时间沙盘」看看这周哪几晚排得下。
 
-**[下载 Windows x64 正式版 v1.1.4](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.1.4/daybook-1.1.4-win-x64.zip)** · [v1.1.4 发布说明与校验文件](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.4) · [上一版 v1.1.3](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.3) · [全部版本](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)
+**[下载 Windows x64 正式版 v1.1.5](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.1.5/daybook-1.1.5-win-x64.zip)** · [v1.1.5 发布说明与校验文件](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.5) · [上一版 v1.1.4](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.1.4) · [全部版本](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases)
 
 [安装与升级](#安装与升级) · [首次同步](#首次同步) · [常见问题](#常见问题) · [界面预览](#界面预览) · [使用指南](#使用指南) · [源码运行](#源码运行)
 
@@ -20,7 +20,7 @@ DAYBOOK 帮你从指定的微信群和 QQ 群里整理待办与日程。每条�
 
 ## 安装与升级
 
-1. 在 Windows 10 / 11 x64 上下载上方的 **daybook-1.1.4-win-x64.zip**。桌面版无需另装 Python。请保留系统的 Microsoft Edge WebView2 运行时。
+1. 在 Windows 10 / 11 x64 上下载上方的 **daybook-1.1.5-win-x64.zip**。桌面版无需另装 Python。请保留系统的 Microsoft Edge WebView2 运行时。
 2. 完整解压到有写入权限的英文路径，例如 `C:\DAYBOOK`。确保 `Daybook.exe` 和 `_internal` 在同一目录，双击 **Daybook.exe**。
 3. 在任务栏右侧的通知区域或隐藏图标菜单里找到蓝底白色三斜杠。右键可以打开主界面、同步或退出。在「设置 → 常规配置 → 窗口与托盘」里选择关闭窗口后的行为。
 
@@ -258,6 +258,7 @@ daybook-notice-assistant/
 
 ## 版本记录
 
+- [v1.1.5](RELEASE_NOTES_1.1.5.md) 修复时间沙盘滚动时「未来七天 / 时间沙盘」导航栏悬在屏幕中间的问题。
 - [v1.1.4](RELEASE_NOTES_1.1.4.md) 新增界园、潮汐、远岸三款独立日历和主题动效，改进微信识别与手动核对流程。
 - [v1.1.3](RELEASE_NOTES_1.1.3.md) 修复 Windows 托盘图标启动时未显示的问题。
 - [v1.1.2](RELEASE_NOTES_1.1.2.md) 支持模型连接测试、配置即时生效、缓存重新分析和桌面托盘。
