@@ -211,6 +211,14 @@ def trial(db):
         store.conn=copy
         briefing.recover(store)
         state=build_state(AppContext(store,RuntimeState(),Settings(api_key=None)),include_history=False)
-        if len(state["tasks"]) != copy.execute("SELECT count(*) FROM tasks").fetchone()[0]:
-            raise ValueError("任务数量不一致")
+        # All rows were checked by inspect(). The dashboard intentionally omits
+        # dismissed and cleared records, but they still belong in the backup.
+        expected = {row[0] for row in copy.execute("""
+            SELECT t.id FROM tasks t
+            LEFT JOIN cleared_tasks c ON c.task_id=t.id
+            WHERE t.user_status <> 'dismissed' AND c.cleared_at IS NULL
+        """)}
+        visible = [task["id"] for task in state["tasks"]]
+        if len(visible) != len(expected) or set(visible) != expected:
+            raise ValueError("备份恢复后的可见任务与原记录不一致")
         json.dumps(state,allow_nan=False)

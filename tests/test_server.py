@@ -279,6 +279,29 @@ class TestServer(unittest.TestCase):
         self.assertFalse(self.state()["tasks"])
         self.assertEqual(len(self.store.list_tasks()), 2)
 
+    def test_backup_keeps_hidden_rows_but_only_validates_visible_tasks_in_state(self):
+        import sqlite3
+        from contextlib import closing
+        from unittest.mock import patch
+        from notice_app.backup import create_backup, validate
+
+        self.store.bulk(["t_done"], "done")
+        self.store.bulk(["t_done"], "clear_done")
+        with patch.dict("os.environ", {"NOTICE_BACKUP_DIR": ""}):
+            backup = create_backup(self.store.path)
+            with closing(sqlite3.connect(str(backup))) as db:
+                validate(db)
+                self.assertEqual(db.execute("SELECT task_id FROM cleared_tasks").fetchone()[0], "t_done")
+                for tasks in ([], [{"id": "t_done"}], [{"id": "t_review"}] * 2):
+                    with patch("notice_app.server.build_state", return_value={"tasks": tasks}):
+                        with self.assertRaisesRegex(ValueError, "可见任务"):
+                            validate(db)
+            self.store.bulk(["t_review"], "dismissed")
+            with closing(sqlite3.connect(str(create_backup(self.store.path)))) as db:
+                validate(db)
+                self.assertEqual(db.execute("SELECT count(*) FROM tasks").fetchone()[0], 2)
+                self.assertEqual(db.execute("SELECT count(*) FROM tasks WHERE user_status='dismissed'").fetchone()[0], 1)
+
     def test_static_health_and_state_shape(self):
         status, html = self.request("GET", "/")
         self.assertEqual(status, 200)

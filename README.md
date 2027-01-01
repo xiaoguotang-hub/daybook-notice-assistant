@@ -7,8 +7,8 @@
 <p align="center">把微信群和 QQ 群里的通知整理成待办与日程，随时回看原文。</p>
 
 <p align="center">
-  <strong><a href="https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.2.0/Daybook-Setup-1.2.0-x64.exe">下载 Windows 安装包 · v1.2.0</a></strong>
-  &nbsp; · &nbsp; <a href="https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.2.0">便携版与发布说明</a>
+  <strong><a href="https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.2.1/Daybook-Setup-1.2.1-x64.exe">下载 Windows 安装包 · v1.2.1</a></strong>
+  &nbsp; · &nbsp; <a href="https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.2.1">便携版与发布说明</a>
   &nbsp; · &nbsp; <a href="media/daybook-promo-1080x1920-60fps.mp4">看 2 分钟演示</a>
 </p>
 
@@ -22,16 +22,15 @@
 
 ![DAYBOOK 概览页的四种主题预览](assets/overview-four-themes.jpg)
 
-### v1.2.0 有哪些变化
+### v1.2.1 有哪些变化
 
-- **读取进度看得见**　微信读取时，屏幕底部的独立置顶窗显示当前群序号和总数。读完自动消失，不显示群名和消息。
-- **常用操作少点一步**　微信与 QQ 群并排管理，档案打开就能编辑。折叠任务也能处理，「已完成」支持全选、清理和还原。
-- **按自己的作息提醒**　自定义提前量、每日汇总、免打扰和离线补发时间。任务排程按需开启。
-- **七套主题，一屏概览**　从概览、日历、任务清单到读取提示窗，跟随主题一起变化。
+- **首次使用有引导**　连接模型、添加群聊、确认同步。没有密钥时可以跳过，先手动记事。
+- **七套主题**　引导随界面主题切换配色和插画。打开「设置 → 重新体验新手引导」，可以沿用现有模型和群聊。
+- **备份校验修复**　已忽略和已清理的记录保留在备份中，不再引发可见任务数量不符的误报。
 
 ## 安装与升级
 
-**第一次使用**　运行 [Daybook-Setup-1.2.0-x64.exe](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.2.0/Daybook-Setup-1.2.0-x64.exe)，按提示安装。安装完成后即可启动，以后从桌面或开始菜单打开 **DAYBOOK**。仅为当前用户安装，默认目录为 `%LOCALAPPDATA%\Programs\DAYBOOK`。
+**第一次使用**　运行 [Daybook-Setup-1.2.1-x64.exe](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/download/v1.2.1/Daybook-Setup-1.2.1-x64.exe)，按提示安装。安装完成后即可启动，以后从桌面或开始菜单打开 **DAYBOOK**。仅为当前用户安装，默认目录为 `%LOCALAPPDATA%\Programs\DAYBOOK`。
 
 桌面窗口使用 Microsoft Edge WebView2 运行时。如果桌面组件加载失败，DAYBOOK 会尝试用默认浏览器打开本机页面。浏览器模式下可在「设置 → 通用设置」退出后台服务。微信读取还需要 Windows 简体中文 OCR。使用 QQ 时请另行配置本地导入器。安装包不含模型服务的账号、密钥或额度。
 
@@ -44,7 +43,7 @@
 | --- | --- |
 | 更新安装版 | 退出旧版，运行新版安装包，沿用原安装目录。 |
 | 从便携版迁入安装版 | 安装器不会自动查找其他目录。确保新旧两版都已退出，将旧目录的 `.env`、`config/` 和 `data/` 复制到新安装目录。若新目录已有个人数据，请先分别备份，避免互相覆盖。使用 QQ 的用户还需核对导入工具路径。 |
-| 继续使用便携版 | 从 [v1.2.0 发布页](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.2.0) 获取 Windows x64 便携包，完整解压到有写入权限的目录。保持 `Daybook.exe` 和 `_internal/` 同级。升级时成套替换这两项，保留个人文件。 |
+| 继续使用便携版 | 从 [v1.2.1 发布页](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.2.1) 获取 Windows x64 便携包，完整解压到有写入权限的目录。保持 `Daybook.exe` 和 `_internal/` 同级。升级时成套替换这两项，保留个人文件。 |
 
 重启后核对监听群、任务和模型设置。卸载安装版会保留个人数据。若要彻底清除，请先确认备份，再手动处理安装目录中的个人文件。
 
@@ -264,6 +263,7 @@ daybook-notice-assistant/
 
 ## 版本记录
 
+- [v1.2.1](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.2.1) 新增可重看的主题化新手引导，修复隐藏任务导致的备份校验失败。
 - [v1.2.0](https://github.com/xiaoguotang-hub/daybook-notice-assistant/releases/tag/v1.2.0) 新增 Windows 安装包和微信读取置顶提示，更新七套主题、群聊管理、任务清单与提醒设置。
 - [v1.1.8](RELEASE_NOTES_1.1.8.md) 修复微信「最常使用」绿色群名漏识别，并在完整群聊分区查重同名群。
 - [v1.1.7](RELEASE_NOTES_1.1.7.md) 修复微信「最常使用」分区绿色群名漏识别的问题。
