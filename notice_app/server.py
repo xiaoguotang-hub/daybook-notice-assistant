@@ -192,6 +192,8 @@ def serialize_task(task: dict[str, Any], now: datetime) -> dict[str, Any]:
         "updated_at": task["updated_at"],
         "last_seen_at": task["last_seen_at"],
     }
+    if task.get("cleared_at"):
+        payload["cleared_at"] = task["cleared_at"]
     if task.get("prep_limit"):
         # Read-only internal arrangement bound for linked preparation tasks;
         # it is not an official deadline (``deadline`` stays null).
@@ -292,8 +294,12 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
     # paused/ended/bounded series, re-point it to the earliest still-visible
     # occurrence; if none is visible, flag it so the card doesn't offer a dead
     # "view task" link (the banner still lets the user resume/restore).
-    hidden_ids = {str(task.get("id")) for task in tasks if task.get("series_hidden")}
+    cleared_ids = {task["id"] for task in tasks if task.get("cleared_at")}
+    hidden_ids = {str(task.get("id")) for task in tasks if task.get("series_hidden")} | cleared_ids
     for event_task in tasks:
+        parent = event_task.get("prep_for")
+        if parent and parent.get("event_id") in cleared_ids:
+            parent["title"] = "已完成的日程"
         link = event_task.get("prep_link")
         if not isinstance(link, dict):
             continue
@@ -316,9 +322,13 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
                 task_id=prep["id"], task_title=prep.get("title") or "",
                 user_status=prep.get("user_status") or "open", series_hidden=False,
             )
-    # Keep dismissed rows in storage for deduplication and explicit undo.
-    # The reminder journal still needs their IDs to redact old notifications.
-    visible_tasks = [task for task in tasks if task["user_status"] != "dismissed"]
+        elif link.get("task_id") in cleared_ids:
+            # Do not offer a dead link or creation of a duplicate prep task.
+            event_task.pop("prep_link", None)
+            event_task.pop("prep_suggestion", None)
+    # Keep the full set for credit accounting and reminder redaction.
+    visible_tasks = [task for task in tasks
+                     if task["user_status"] != "dismissed" and not task.get("cleared_at")]
     active_tasks = [task for task in visible_tasks if not task.get("series_hidden")]
     from .reliability import stats,associate
     counters=stats(ctx.store)
@@ -722,7 +732,8 @@ class Handler(BaseHTTPRequestHandler):
         history_match = re.fullmatch(r"/api/tasks/([A-Za-z0-9_-]+)/history", path)
         if history_match:
             task_id = unquote(history_match.group(1))
-            if self.ctx.store.get_task(task_id) is None:
+            task = self.ctx.store.get_task(task_id)
+            if not task or task.get("cleared_at"):
                 return self._json({"ok": False, "error": "任务不存在"}, status=404)
             return self._json({
                 "ok": True,
@@ -831,6 +842,9 @@ class Handler(BaseHTTPRequestHandler):
         )
         if payload is None:
             return
+        individual = re.fullmatch(r"/api/tasks/([A-Za-z0-9_-]+)/[^/]+", path)
+        if individual and (self.ctx.store.get_task(individual.group(1)) or {}).get("cleared_at"):
+            return self._json({"ok": False, "error": "任务已清理，请刷新后重试"}, status=404)
         if path == "/api/profile/import":
             if self.ctx.profile_path is None:
                 return self._json({"ok": False, "error": "当前本地服务没有配置用户档案路径，无法导入"}, status=409)
@@ -2043,7 +2057,8 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": True,
                 "task": serialize_task(updated, datetime.now(SHANGHAI)),
                 "next_task": (
-                    serialize_task(next_task, datetime.now(SHANGHAI)) if next_task else None
+                    serialize_task(next_task, datetime.now(SHANGHAI))
+                    if next_task and not next_task.get("cleared_at") else None
                 ),
                 **extra,
             }

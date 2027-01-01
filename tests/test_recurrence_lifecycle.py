@@ -353,6 +353,32 @@ class TestWeeklySeriesLifecycle(unittest.TestCase):
         self.store.close()
         self._tmp.cleanup()
 
+    def test_bulk_clear_and_restore_do_not_spawn_or_lose_occurrences(self):
+        self.store.save_manual_tasks([_weekly_task()])
+        first = "t_weekly"
+        second = self.store.complete_task(first, at="2026-12-30T21:00:00+08:00")["next_task"]["id"]
+        third = self.store.complete_task(second, at="2027-01-06T21:00:00+08:00")["next_task"]["id"]
+        ids = [second, first]
+        next_before = self.store.get_task(third)
+        token = self.store.bulk(ids, "clear_done")
+        self.assertEqual(self.store.get_task(third), next_before)
+        self.assertEqual(len(self.store.list_tasks()), 3)
+        self.store.bulk(ids, "undo", token)
+        self.assertEqual(self.store.get_task(third), next_before)
+        from unittest.mock import patch
+        with patch("notice_app.store.now_iso", return_value=self.store.get_task(second)["created_at"]):
+            self.assertIsNone(self.store.bulk(ids, "restore_done"))
+        self.assertIsNone(self.store.get_task(third))
+        self.assertTrue(all(self.store.get_task(tid)["user_status"] == "open" for tid in ids))
+
+    def test_bulk_restore_protects_edited_next_occurrence(self):
+        self.store.save_manual_tasks([_weekly_task()])
+        nxt = self.store.complete_task("t_weekly", at="2026-12-30T21:00:00+08:00")["next_task"]["id"]
+        self.store.snooze_task(nxt, "2027-01-04T12:00:00+08:00")
+        edited = self.store.get_task(nxt)
+        self.store.bulk(["t_weekly"], "restore_done")
+        self.assertEqual(self.store.get_task(nxt), edited)
+
     def test_skip_only_current_generates_next_and_undo_removes_untouched_next(self):
         self.store.save_manual_tasks([_weekly_task()])
         result = self.store.skip_occurrence("t_weekly", at="2026-12-30T21:00:00+08:00")

@@ -223,6 +223,13 @@ CREATE TABLE IF NOT EXISTS tasks (
 );
 CREATE INDEX IF NOT EXISTS idx_tasks_user_status ON tasks(user_status);
 
+-- A cleared occurrence remains done for deduplication, study credits and
+-- recurring series.  Do not skip it or generate another occurrence.
+CREATE TABLE IF NOT EXISTS cleared_tasks (
+    task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+    cleared_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS task_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     task_id TEXT NOT NULL,
@@ -972,13 +979,19 @@ class Store:
 
     def list_tasks(self) -> list[dict[str, Any]]:
         with self._lock:
-            rows = self.conn.execute("SELECT * FROM tasks ORDER BY updated_at DESC, id").fetchall()
+            rows = self.conn.execute(
+                """SELECT t.*, c.cleared_at FROM tasks t LEFT JOIN cleared_tasks c ON c.task_id=t.id
+                   ORDER BY t.updated_at DESC, t.id"""
+            ).fetchall()
             plans = {k[5:]:_json_or(v,{}) for k,v in self.conn.execute("SELECT key,value FROM app_meta WHERE key GLOB 'plan:*'")}
             return [self._row_to_task(row,plans) for row in rows]
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         with self._lock:
-            row = self.conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
+            row = self.conn.execute(
+                """SELECT t.*, c.cleared_at FROM tasks t LEFT JOIN cleared_tasks c ON c.task_id=t.id
+                   WHERE t.id=?""", (task_id,)
+            ).fetchone()
         return self._row_to_task(row) if row else None
 
     def _row_to_task(self, row: sqlite3.Row, plans=None) -> dict[str, Any]:
@@ -1008,6 +1021,7 @@ class Store:
             "confirmed_at": data["confirmed_at"],
             "completed_at": data["completed_at"],
             "dismissed_at": data["dismissed_at"],
+            "cleared_at": data.get("cleared_at"),
         }
 
     def _record_task_event_tx(
@@ -1408,29 +1422,65 @@ class Store:
     def bulk(self, ids, action, undo=None, *, snooze_until=None):
         if (not isinstance(ids, list) or not 1 <= len(ids) <= 500
                 or not all(isinstance(i,str) for i in ids) or len(set(ids)) != len(ids)
-                or action not in ("done","dismissed","snooze","undo")):
+                or action not in ("done","dismissed","snooze","undo","clear_done","restore_done")):
             raise ValueError("批量操作参数错误")
         with self._write_scope():
             now = datetime.now(SHANGHAI)
             before = {}
+            selected = frozenset(ids)
+            can_undo = action != "undo"
             if action == "undo":
                 saved = json.loads(self.get_meta("bulk_undo") or "{}")
                 if not undo or undo != saved.get("token") or ids != saved.get("ids"):
                     raise ValueError("这次批量操作已过期")
             for tid in ids:
                 task = self.get_task(tid)
-                seq = self.conn.execute("SELECT max(id) FROM task_events WHERE task_id=?", (tid,)).fetchone()[0]
                 if not task:
                     raise ValueError("任务已不存在")
                 if action == "undo":
+                    seq = self.conn.execute("SELECT max(id) FROM task_events WHERE task_id=?", (tid,)).fetchone()[0]
                     if seq != saved["after"][tid]:
                         raise ValueError("任务发生变化，无法批量撤销")
+                    if saved.get("action") == "clear_done":
+                        if not task["cleared_at"] or task["user_status"] != "done":
+                            raise ValueError("任务发生变化，无法批量撤销")
+                        self.conn.execute("DELETE FROM cleared_tasks WHERE task_id=?", (tid,))
+                        self._record_task_event_tx(tid, "user_unclear", now_iso(), {})
+                        continue
+                    if saved.get("action") == "restore_done":
+                        if (task["user_status"] != "open" or task.get("cleared_at")
+                                or (task.get("recurrence") or {}).get("last_next_task_id")):
+                            raise ValueError("任务发生变化，无法批量撤销")
+                        # Restore the original timestamp, without creating a
+                        # new user_done event that would re-credit study time.
+                        stamp = now_iso()
+                        self.conn.execute(
+                            "UPDATE tasks SET user_status='done', completed_at=?, updated_at=? WHERE id=?",
+                            (saved["before"][tid], stamp, tid),
+                        )
+                        self._record_task_event_tx(tid, "user_restore_undone", stamp, {})
+                        continue
                     if task["user_status"] != "open":
                         self.set_user_status(tid, "open")
                     self.snooze_task(tid, saved["before"][tid])
                     continue
-                if task["user_status"] != "open":
+                required = "done" if action in ("clear_done", "restore_done") else "open"
+                if task["user_status"] != required or task.get("cleared_at"):
                     raise ValueError("任务状态已改变，请刷新后重试")
+                if action == "clear_done":
+                    stamp = now_iso()
+                    self.conn.execute("INSERT INTO cleared_tasks(task_id,cleared_at) VALUES (?,?)", (tid, stamp))
+                    self._record_task_event_tx(tid, "user_clear", stamp, {})
+                    continue
+                if action == "restore_done":
+                    before[tid] = task["completed_at"]
+                    # Reopening a recurring task can remove an untouched next
+                    # occurrence and relink prep tasks. A simple status undo
+                    # cannot safely reconstruct those side effects.
+                    if (task.get("recurrence") or {}).get("last_next_task_id"):
+                        can_undo = False
+                    self.set_user_status(tid, "open", preserve_next_ids=selected)
+                    continue
                 before[tid] = task["snoozed_until"]
                 if action == "snooze":
                     # Same rule as the single-item endpoint: the requested
@@ -1444,11 +1494,11 @@ class Store:
                 else:
                     self.set_user_status(tid, action)
             self.conn.execute("DELETE FROM app_meta WHERE key='bulk_undo'")
-            if action != "undo":
+            if can_undo:
                 token = os.urandom(16).hex()
                 after = {i:self.conn.execute("SELECT max(id) FROM task_events WHERE task_id=?", (i,)).fetchone()[0] for i in ids}
                 self.conn.execute("INSERT INTO app_meta VALUES ('bulk_undo',?)",
-                                  (json.dumps(dict(token=token, ids=ids, before=before, after=after)),))
+                                  (json.dumps(dict(token=token, action=action, ids=ids, before=before, after=after)),))
                 return token
 
     def complete_task(self, task_id: str, *, at: str | None = None) -> dict[str, Any] | None:
@@ -1879,7 +1929,10 @@ class Store:
                 daily_instances.ensure_daily_occurrences(self, now=stamp_dt)
             return self.get_task(task_id)
 
-    def set_user_status(self, task_id: str, status: str, *, at: str | None = None) -> dict[str, Any] | None:
+    def set_user_status(
+        self, task_id: str, status: str, *, at: str | None = None,
+        preserve_next_ids: frozenset[str] = frozenset(),
+    ) -> dict[str, Any] | None:
         if status not in {"open", "done", "dismissed"}:
             raise ValueError("status must be open, done or dismissed")
         if status == "done":
@@ -1894,9 +1947,10 @@ class Store:
         stamp = at or now_iso()
         with self._write_scope():
             if status == "open":
-                current = self.conn.execute("SELECT * FROM tasks WHERE id=?", (task_id,)).fetchone()
-                if current is not None:
-                    old = self._row_to_task(current)
+                old = self.get_task(task_id)
+                if old is not None:
+                    if old.get("cleared_at"):
+                        raise ValueError("任务已清理，请刷新后重试")
                     pointer = (old.get("recurrence") or {}).get("last_next_task_id")
                     if old["user_status"] in {"done", "dismissed"} and isinstance(pointer, str):
                         next_row = self.conn.execute("SELECT * FROM tasks WHERE id=?", (pointer,)).fetchone()
@@ -1906,7 +1960,10 @@ class Store:
                                 "SELECT 1 FROM app_meta WHERE key=?", ("plan:" + pointer,)
                             ).fetchone() is not None
                             untouched = (
-                                nxt["user_status"] == "open"
+                                # A just-restored selection can have identical
+                                # creation/update timestamps (second precision).
+                                pointer not in preserve_next_ids
+                                and nxt["user_status"] == "open"
                                 and nxt.get("created_at") == nxt.get("updated_at")
                                 and nxt.get("snoozed_until") is None
                                 and not has_plan

@@ -124,7 +124,7 @@ def _credit_view(tasks, link, saved, total, manual_done, store):
             source_credited += applied
             occurrences.append({
                 "id": task_id,
-                "title": str(task.get("title") or ""),
+                "title": "已完成的准备" if task.get("cleared_at") else str(task.get("title") or ""),
                 "anchor": str((task.get("recurrence") or {}).get("anchor_date") or ""),
                 "user_status": status,
                 "completed_at": task.get("completed_at"),
@@ -132,10 +132,12 @@ def _credit_view(tasks, link, saved, total, manual_done, store):
                 "partial_minutes": partial,
                 "credited_minutes": applied,
             })
-        representative = next((task for task in members if task.get("user_status") == "open"), members[0])
+        visible = [task for task in members if not task.get("cleared_at")]
+        representative = next((task for task in visible if task.get("user_status") == "open"),
+                              visible[0] if visible else members[0])
         sources.append({
             "key": key,
-            "title": str(representative.get("title") or ""),
+            "title": str(representative.get("title") or "") if visible else "已完成的准备",
             "mode": mode,
             "estimate_minutes": _prep_estimate(representative, link),
             "credited": source_credited,

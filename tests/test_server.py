@@ -225,6 +225,60 @@ class TestServer(unittest.TestCase):
         self.assertEqual(self.request("POST",url,dict(ids=ids,action="undo",undo=result["undo"]))[0],200)
         self.assertTrue(all(self.store.get_task(i)["user_status"]=="open" for i in ids))
 
+    def test_done_selection_is_atomic_and_undo_validates_every_row(self):
+        url = "/api/tasks/bulk"
+        ids = ["t_done", "t_review"]
+        self.store.complete_task("t_done")
+        for action in ("restore_done", "clear_done"):
+            for bad in (ids, ids[:1] + ["missing"], ["t_done"] * 2, [], [123]):
+                with self.subTest(action=action, ids=bad):
+                    code, _ = self.request("POST", url, {"ids": bad, "action": action})
+                    self.assertEqual(code, 400)
+                    first = self.store.get_task("t_done")
+                    self.assertEqual(first["user_status"], "done")
+                    self.assertIsNone(first["cleared_at"])
+        self.store.complete_task("t_review")
+        before = [self.store.get_task(tid)["completed_at"] for tid in ids]
+        code, result = self.request("POST", url, dict(ids=ids, action="restore_done"))
+        self.assertEqual(code, 200)
+        self.assertTrue(all(self.store.get_task(tid)["user_status"] == "open" for tid in ids))
+        token = result["undo"]
+        self.assertTrue(token)
+        self.assertEqual(self.request("POST", url, dict(ids=ids, action="undo", undo=token))[0], 200)
+        self.assertEqual([self.store.get_task(tid)["completed_at"] for tid in ids], before)
+        self.assertEqual(self.request("POST", url, dict(ids=ids, action="undo", undo=token))[0], 400)
+        _, result = self.request("POST", url, dict(ids=ids, action="restore_done"))
+        self.store.complete_task("t_review")
+        code, _ = self.request("POST", url, dict(ids=ids, action="undo", undo=result["undo"]))
+        self.assertEqual(code, 400)
+        self.assertEqual(self.store.get_task("t_done")["user_status"], "open")
+
+    def test_clear_done_hides_reminders_blocks_stale_actions_and_keeps_dedupe(self):
+        from notice_app import journal
+        url = "/api/tasks/bulk"
+        ids = ["t_done", "t_review"]
+        journal.push(self.store, "个人提醒", "不再显示", True, [["t_done", None]])
+        self.store.bulk(ids, "done")
+        code, result = self.request("POST", url, dict(ids=ids, action="clear_done"))
+        self.assertEqual(code, 200)
+        self.assertTrue(result["undo"])
+        state = self.state()
+        self.assertFalse(state["tasks"])
+        self.assertNotIn("不再显示", str(state["reminders"]))
+        self.assertEqual(self.request("GET", "/api/tasks/t_done/history")[0], 404)
+        self.assertEqual(self.request("POST", "/api/tasks/t_done/status", {"status": "open"})[0], 404)
+        for action in ("clear_done", "restore_done"):
+            self.assertEqual(self.request("POST", url, dict(ids=ids, action=action))[0], 400)
+        self.assertEqual(self.request("POST", url, dict(ids=ids, action="undo", undo="bad"))[0], 400)
+        code, _ = self.request("POST", url, dict(ids=ids, action="undo", undo=result["undo"]))
+        self.assertEqual(code, 200)
+        self.assertEqual({t["id"] for t in self.state()["tasks"] if t["user_status"] == "done"}, set(ids))
+        self.store.bulk(ids, "clear_done")
+        self.store.commit_success(source_id=self.source_id, until=300.0, analyzed_message_ids=["m_1"],
+                                  tasks=[_task("replay")], at=now_iso())
+        self.assertFalse(self.state()["tasks"])
+        self.assertEqual(len(self.store.list_tasks()), 2)
+
     def test_static_health_and_state_shape(self):
         status, html = self.request("GET", "/")
         self.assertEqual(status, 200)

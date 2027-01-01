@@ -413,6 +413,42 @@ class StudyCreditTests(unittest.TestCase):
         ))
         self.assertEqual(code, 200, res)
 
+    def test_cleared_single_prep_has_no_dead_link_or_duplicate_action(self):
+        self.ctx.planner_now = FIXED_NOW.replace(hour=14, minute=0)
+        self.seed([manual_task("exam", "材料力学期末考试", status="event",
+                               event_start=point("2027-01-06T23:59:59+08:00", "date"))], {})
+        url = "/api/tasks/exam/prepare"
+        code, made = self.request("POST", url, {})
+        self.assertEqual(code, 200, made)
+        self.status(made["task_id"], "done")
+        self.store.bulk([made["task_id"]], "clear_done")
+        state = self.request("GET", "/api/state?light=1")[1]
+        event = next(t for t in state["tasks"] if t["id"] == "exam")
+        self.assertNotIn("prep_link", event)
+        self.assertNotIn("prep_suggestion", event)
+        self.assertEqual(self.request("POST", url, {})[0], 409)
+        self.assertEqual(len(self.store.list_tasks()), 2)
+
+    def test_clearing_completed_prep_preserves_credits_and_the_next_occurrence(self):
+        self.setup_event()
+        self.choose("counted")
+        today = self.occ["2026-12-26"]
+        self.status(today, "done")
+        token = self.store.bulk([today], "clear_done")
+        daily_instances.ensure_daily_occurrences(self.store, now=self.ctx.planner_now)
+        state = self.request("GET", "/api/state?light=1")[1]
+        tasks = {task["id"]: task for task in state["tasks"]}
+        self.assertNotIn(today, tasks)
+        self.assertEqual(tasks["exam"]["study_credit"]["done"], 180)
+        self.assertEqual(tasks["exam"]["prep_link"]["task_id"], self.occ["2026-12-27"])
+        self.assertEqual(self.row()[0]["credited"], 180)
+        self.store.bulk([today], "undo", token)
+        self.assertEqual(self.row()[0]["credited"], 180)
+        token = self.store.bulk([today], "restore_done")
+        self.assertEqual(self.row()[0]["credited"], 0)
+        self.store.bulk([today], "undo", token)
+        self.assertEqual(self.row()[0]["credited"], 180)
+
     def test_explicit_choice_counts_daily_completion_once_with_undo_and_partial(self):
         self.setup_event()
         row, _ = self.row()

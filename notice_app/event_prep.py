@@ -389,6 +389,8 @@ def create_prep(
         if link:
             existing = store.get_task(link["task_id"])
             if existing:
+                if existing.get("cleared_at"):
+                    raise PrepError("该准备事项已清理，请刷新后查看当前安排", 409)
                 template = TEMPLATES[link["template_id"]]
                 return {
                     "ok": True,

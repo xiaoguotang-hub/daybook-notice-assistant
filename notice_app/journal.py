@@ -29,7 +29,7 @@ def push(store,title,body,ok,items):
 
 
 def inbox(store,tasks,now):
-    states={t["id"]:t["user_status"] for t in tasks}
+    states={t["id"]:("dismissed" if t.get("cleared_at") else t["user_status"]) for t in tasks}
     hidden={
         t["id"] for t in tasks
         if t.get("series_hidden") is True

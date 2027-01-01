@@ -75,6 +75,8 @@
     bulkBar: $("bulk-bar"),
     bulkCount: $("bulk-count"),
     bulkSelectAll: $("bulk-select-all"),
+    bulkClearDone: $("bulk-clear-done"),
+    bulkRestoreDone: $("bulk-restore-done"),
     bulkDone: $("bulk-done"),
     bulkSnooze: $("bulk-snooze"),
     bulkDismiss: $("bulk-dismiss"),
@@ -1845,6 +1847,12 @@
       text.append(document.createTextNode(`修改截止时间${detail.at ? ` → ${fmtDateTime(detail.at)}` : ""}`));
     } else if (event.kind === "user_done") {
       text.append(document.createTextNode("标记为完成"));
+    } else if (event.kind === "user_clear") {
+      text.append(document.createTextNode("清理已完成任务"));
+    } else if (event.kind === "user_unclear") {
+      text.append(document.createTextNode("撤销清理"));
+    } else if (event.kind === "user_restore_undone") {
+      text.append(document.createTextNode("撤销还原"));
     } else if (event.kind === "user_open") {
       text.append(document.createTextNode("恢复为待办"));
     } else if (event.kind === "user_dismissed") {
@@ -2199,7 +2207,7 @@
     }
     const top = el("div", { class: "task-card__top" });
     const tags = el("div", { class: "task-tags" });
-    if (task.user_status === "open") {
+    if (task.user_status === selectionStatus()) {
       const pick = el("input", {
         type: "checkbox",
         class: "task-select",
@@ -2259,7 +2267,8 @@
       const control = window.PlannerLocations.select(task.id,task.title,null,showToast);
       article.append(el("div",{class:"task-place"},el("span",{},"地点"),control));
     }
-    article.append(buildCoreQuote(task));
+    const quote = buildCoreQuote(task);
+    if (quote) article.append(quote);
     if (task.action) article.append(el("p", { class: "task-action" }, task.action));
     const steps = Array.isArray(task.steps) ? task.steps.filter(Boolean) : [];
     if (steps.length) {
@@ -2348,11 +2357,7 @@
     const history = buildHistory(task);
     if (history) article.append(history);
 
-    if (pastEvent) {
-      if (task.user_status !== "open" || !task.recurrence) {
-        compactTaskCard(article);
-        return article;
-      }
+    if (pastEvent && task.recurrence) {
       article.append(el("p", { class: "task-note" },
         "这条重复日程的日期已过，尚未记完成。补完成或跳过本次都会顺延到下一个未来日期。"));
       const missedActions = el("div", { class: "task-actions" });
@@ -2396,13 +2401,14 @@
 
     const actions = el("div", { class: "task-actions" });
     const hasTime = Boolean((task.deadline && task.deadline.at) || (task.event_start && task.event_start.at));
-    if (task.display_status === "needs_review" && !task.review_confirmed && hasTime) {
+    const needsConfirmation = task.display_status === "needs_review" && !task.review_confirmed;
+    if (needsConfirmation) {
       actions.append(el("button", {
         class: "btn btn-confirm",
         type: "button",
-        dataset: { action: "confirm" },
-        "aria-label": `确认需要处理：${task.title}`,
-      }, "确认需要处理"));
+        dataset: { action: hasTime ? "confirm" : "edit-task" },
+        "aria-label": (hasTime ? "确认需要处理" : "补充时间") + "：" + task.title,
+      }, hasTime ? "确认" : "补充时间"));
     }
     actions.append(el("button", {
       class: "btn btn-primary",
@@ -2417,7 +2423,7 @@
       title: task.snooze_active ? "立即恢复" : "可选短时或自定义稍后；不会跳过下一段计划或正式时间前的提醒",
       "aria-label": task.snooze_active ? "取消稍后" : `稍后：${task.title}`,
     }, task.snooze_active ? "取消稍后" : "稍后"));
-    actions.append(el("button", {
+    if (!needsConfirmation || hasTime) actions.append(el("button", {
       class: "btn btn-subtle",
       type: "button",
       dataset: { action: "edit-task" },
@@ -2437,21 +2443,15 @@
 
   function buildCoreQuote(task) {
     const quote = (task.evidence || []).map((entry) => entry.quote || "").find(Boolean) || "";
-    const line = el("p", { class: "task-core-quote", title: quote || "暂无原文证据" });
-    line.append(el("strong", {}, "原文"), " ", quote || "（暂无原文证据）");
-    return line;
+    if (!quote || quote.trim() === task.title.trim()) return null;
+    return el("p", { class: "task-core-quote", title: quote }, quote);
   }
 
   function compactTaskCard(article) {
-    const keep = new Set();
-    for (const child of [...article.children]) {
-      if (child.classList.contains("month-back") || child.classList.contains("task-card__top")
-          || child.classList.contains("task-title") || child.classList.contains("task-place")
-          || child.classList.contains("task-core-quote")) {
-        keep.add(child);
-      }
-    }
-    const extras = [...article.children].filter((child) => !keep.has(child));
+    const front = ".month-back, .task-card__top, .task-title, .task-place, .task-core-quote, .completed-meta, .task-actions";
+    const extras = [...article.children].filter(child => !child.matches(front));
+    const series = article.querySelector(".task-actions > .series-actions");
+    if (series) extras.unshift(series);
     if (!extras.length) return;
     const more = el("details", { class: "task-more" });
     more.append(el("summary", {}, "详情 / 更多"));
@@ -2590,6 +2590,8 @@
     const addCards = (items) => items.forEach((task) => list.append(buildTaskCard(task)));
     const now = buckets.now || new Date();
     const shown = filteredTasks(data.tasks, now);
+    $("task-mast-title").textContent = STATUS_LABELS[state.statusView];
+    $("task-mast-total").textContent = String(shown.length).padStart(2, "0") + " 项";
     els.filterSummary.hidden = !hasActiveFilters();
     if (hasActiveFilters()) {
       const labels = ["category-filters", "filter-source", "task-kind"]
@@ -2603,10 +2605,15 @@
       list.append(emptyState("○", title, hasActiveFilters() ? "试试更换日期或清除筛选。" : ""));
       return;
     }
-    if (state.filters.kind === "events") {
+    const groupEvents = state.filters.kind === "events";
+    if (groupEvents) shown.sort((a,b) => Date.parse(a.event_start.at) - Date.parse(b.event_start.at));
+    const pageSize = state.statusView === "done" ? 50 : shown.length;
+    const pageCount = Math.ceil(shown.length / pageSize);
+    const page = Math.max(0, Math.min(state.archivePage || 0, pageCount - 1));
+    const items = shown.slice(page * pageSize, (page + 1) * pageSize);
+    if (groupEvents) {
       const groups = new Map();
-      shown.sort((a,b) => Date.parse(a.event_start.at) - Date.parse(b.event_start.at));
-      for (const task of shown) {
+      for (const task of items) {
         const start = new Date(task.event_start.at);
         const key = `${start.getFullYear()}-${start.getMonth()}-${start.getDate()}`;
         if (!groups.has(key)) groups.set(key, { date: start, items: [] });
@@ -2616,25 +2623,22 @@
         const isToday = sameDay(group.date, now);
         const label = `${isToday ? "今天 · " : ""}${fmtDayWithWeek(group.date)}`;
         list.append(groupHeading(label));
-        group.items.forEach((task) => list.append(buildTaskCard(task)));
+        addCards(group.items);
       }
-      return;
+    } else {
+      addCards(items);
     }
-    if (state.statusView === "done" && shown.length > 50) {
-      const page = Math.max(0, Math.min(state.archivePage || 0, Math.ceil(shown.length / 50) - 1));
-      addCards(shown.slice(page * 50, page * 50 + 50));
+    if (pageCount > 1) {
       const nav = el("div", { class: "brief-foot" });
       for (const step of [-1, 1]) {
         const btn = el("button", { type: "button", class: "btn btn-outline",
-          disabled: page + step < 0 || (page + step) * 50 >= shown.length }, step < 0 ? "上一页" : "下一页");
+          disabled: page + step < 0 || page + step >= pageCount }, step < 0 ? "上一页" : "下一页");
         btn.onclick = () => { state.archivePage = page + step; renderAll(); els.taskList.scrollIntoView(); };
         nav.append(btn);
-        if (step < 0) nav.append(el("span", {}, `第 ${page + 1} / ${Math.ceil(shown.length / 50)} 页`));
+        if (step < 0) nav.append(el("span", {}, `第 ${page + 1} / ${pageCount} 页`));
       }
       list.append(nav);
-      return;
     }
-    addCards(shown);
   }
 
   function collectOpenProofs() {
@@ -2702,32 +2706,43 @@
       .filter(Boolean);
   }
 
-  function selectedOpenTasks() {
+  function selectionStatus() {
+    return state.statusView === "done" ? "done" : "open";
+  }
+
+  function selectedBulkTasks() {
     if (!state.data) return [];
     const visibleSelected = new Set(
       visibleSelectedIds(state.selectedTasks, renderedSelectableIds())
     );
     return state.data.tasks.filter((task) =>
-      task.user_status === "open" && !seriesHidden(task) && visibleSelected.has(task.id)
+      task.user_status === selectionStatus() && !seriesHidden(task) && visibleSelected.has(task.id)
     );
   }
 
   function renderBulkBar() {
-    const selected = selectedOpenTasks();
+    const selected = selectedBulkTasks();
     const selectable = renderedSelectableIds();
     els.bulkBar.hidden = selected.length === 0;
     els.bulkSelectAll.hidden = !selectable.length;
-    if (!selectable.length) return;
+    const completed = selectionStatus() === "done";
+    const cancel = completed && selected.length === selectable.length;
     els.bulkCount.textContent = `已选 ${selected.length} 项`;
     els.bulkSelectAll.disabled = state.bulkBusy;
-    for (const button of [els.bulkDone, els.bulkSnooze, els.bulkDismiss, els.bulkClear]) {
-      button.disabled = state.bulkBusy || selected.length === 0;
+    els.bulkSelectAll.textContent = cancel ? "取消全选" : "全选当前";
+    els.bulkSelectAll.title = cancel ? "取消本页选择" : completed ? "选择本页已完成任务" : "选择当前列表中的未完成任务";
+    for (const button of els.bulkBar.querySelectorAll("button")) {
+      const isArchiveAction = button === els.bulkClearDone || button === els.bulkRestoreDone;
+      button.hidden = completed !== isArchiveAction;
+      button.disabled = state.bulkBusy || button.hidden || !selected.length;
     }
   }
 
   async function runBulkAction(action) {
     if (state.bulkBusy) return;
-    const ids = selectedOpenTasks().map((task) => task.id);
+    const completedAction = ["clear_done", "restore_done"].includes(action);
+    if (completedAction !== (selectionStatus() === "done")) return;
+    const ids = selectedBulkTasks().map((task) => task.id);
     if (!ids.length) return;
     state.bulkBusy = true;
     renderBulkBar();
@@ -2746,8 +2761,8 @@
       state.selectedTasks.clear();
       state.signature = "";
       await refreshState();
-      const verb = action === "snooze" ? "稍后" : action === "done" ? "完成" : "忽略";
-      showToast(`已批量${verb} ${ids.length} 条`, {
+      const verb = { done:"完成", dismissed:"忽略", clear_done:"清理", restore_done:"还原" }[action];
+      showToast(`已${verb} ${ids.length} 项任务`, result.undo ? {
         undo: async () => {
           await postJson("/api/tasks/bulk", { ids, action: "undo", undo: result.undo });
           for (const prepId of result.prep_task_ids || []) {
@@ -2757,7 +2772,7 @@
           state.signature = "";
           await refreshState();
         },
-      });
+      } : {});
     } finally {
       state.bulkBusy = false;
       renderBulkBar();
@@ -4565,10 +4580,10 @@
     renderNoticeChanges(data?.notice_changes);
     renderWechat(data);
     if (data) {
-      const openIds = new Set(data.tasks.filter((task) =>
-        task.user_status === "open" && !seriesHidden(task)).map((task) => task.id));
+      const selectableIds = new Set(data.tasks.filter((task) =>
+        task.user_status === selectionStatus() && !seriesHidden(task)).map((task) => task.id));
       for (const id of [...state.selectedTasks]) {
-        if (!openIds.has(id)) state.selectedTasks.delete(id);
+        if (!selectableIds.has(id)) state.selectedTasks.delete(id);
       }
     }
     window.PlannerLocations?.setTasks(data?.tasks || []);
@@ -5598,20 +5613,23 @@
   });
   for (const [button, action] of [
     [els.bulkDone, "done"], [els.bulkDismiss, "dismissed"],
+    [els.bulkClearDone, "clear_done"], [els.bulkRestoreDone, "restore_done"],
   ]) {
     button.addEventListener("click", () => runBulkAction(action).catch((error) => {
       showToast(error.message || "批量操作失败", { error: true });
     }));
   }
   els.bulkSnooze.addEventListener("click", () => {
-    const ids = selectedOpenTasks().map((task) => task.id);
+    const ids = selectedBulkTasks().map((task) => task.id);
     if (!ids.length) return;
     openSnoozeDialog(ids, true);
   });
   els.bulkSelectAll.addEventListener("click", () => {
-    // 全选当前 is additive and idempotent: it only ever adds the visible IDs
-    // and never clears an existing/all-visible selection.  Use 取消选择 to clear.
-    selectAllVisible(state.selectedTasks, renderedSelectableIds());
+    if (selectionStatus() === "done" && renderedSelectableIds().every(id => state.selectedTasks.has(id))) {
+      state.selectedTasks.clear();
+    } else {
+      selectAllVisible(state.selectedTasks, renderedSelectableIds());
+    }
     state.signature = "";
     renderAll();
   });
