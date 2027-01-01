@@ -8,11 +8,11 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
-from .paths import PROJECT_ROOT
+from .paths import PROJECT_ROOT, resource_root, is_frozen
 
 
 TASK_NAME = "NoticeAssistant"
-SCRIPTS = PROJECT_ROOT / "scripts"
+SCRIPTS = resource_root() / "scripts"
 DATA_DIR = PROJECT_ROOT / "data"
 MARKER = DATA_DIR / "autostart-installed.json"
 
@@ -126,6 +126,8 @@ def autostart_info(task_name: str = TASK_NAME) -> dict[str, Any]:
 
 
 def _pythonw_executable() -> Path:
+    if is_frozen():
+        return Path(sys.executable)
     venv_pythonw = Path(sys.executable).with_name("pythonw.exe")
     return venv_pythonw if venv_pythonw.exists() else Path(sys.executable)
 

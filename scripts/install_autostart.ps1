@@ -10,14 +10,16 @@ $ErrorActionPreference = "Stop"
 if (-not (Test-Path -LiteralPath $Pythonw)) {
     throw "pythonw.exe not found: $Pythonw"
 }
-if (-not (Test-Path -LiteralPath (Join-Path $ProjectRoot "notice_app\__main__.py"))) {
+$packaged = (Split-Path -Leaf $Pythonw) -ieq "Daybook.exe"
+$daemonArgs = if ($packaged) { "daemon" } else { "-m notice_app daemon" }
+if (-not $packaged -and -not (Test-Path -LiteralPath (Join-Path $ProjectRoot "notice_app\__main__.py"))) {
     throw "notice_app not found under: $ProjectRoot"
 }
 
 $userId = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 $action = New-ScheduledTaskAction `
     -Execute $Pythonw `
-    -Argument "-m notice_app daemon" `
+    -Argument $daemonArgs `
     -WorkingDirectory $ProjectRoot
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $userId
 $trigger.Delay = "PT$($DelaySeconds)S"

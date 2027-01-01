@@ -120,9 +120,9 @@
         day.title=d.date+" · "+d.load;
         chart.append(day);
       }
-      if(!series.length)chart.append(btn("empty",ctx.openPlanner,"暂无负荷记录　进入时间沙盘 ↗"));
+      if(!series.length)chart.append(btn("empty",ctx.openPlanner,"暂无负荷记录　进入任务排程 ↗"));
       shell.append(div("radio",div("title",text("small","FARWAVE　/　远岸电台"),stamp,
-        btn("tune",ctx.openPlanner,"七日负荷　→　时间沙盘")),ribbons()),
+        btn("tune",ctx.openPlanner,"七日负荷　→　任务排程")),ribbons()),
         chart,div("pair",agenda,dates),div("metrics",all,review,news));
     }
     root.append(shell);

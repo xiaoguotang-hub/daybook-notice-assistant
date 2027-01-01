@@ -102,21 +102,21 @@ def verdict(model, mapping, request, options):
                       "今日固定安排需要核对",issue["message"])
     fixed = max(day.busy, key=lambda b:b["end"], default=None)
     if fixed and stop and fixed["end"] > stop["start"]:
-        return report("blocked","今晚不能按目标时间收工",
-                      f"「{fixed['title']}」持续至 {tm.iso_text(fixed['end'])[5:16].replace('T',' ')}，晚于收工目标。")
+        return report("blocked","有固定安排超过了目标时间",
+                      f"「{fixed['title']}」持续至 {tm.iso_text(fixed['end'])[5:16].replace('T',' ')}，晚于你设置的结束时间。")
     if not day.tasks and not fixed:
-        return report("free","今天可以收工了","今天没有剩余必做任务或已安排的工作。")
+        return report("free","今天没有待排任务","有新的待办后，可以在这里查看预计完成时间。")
     if not day.available and any(t["remaining_minutes"] for t in day.tasks):
         return report("unknown","今晚没有可用时段","请核对今天剩余的可用时间。")
     result = solve_m2(day, stop=stop, options=options)
     if result["status"] == "feasible" and verify_m2_result(day,result,stop=stop)["ok"]:
         finish = max([model.now, *(b["end_minute"] for b in result["blocks"]), *(b["end"] for b in day.busy)])
         clock = tm.local_clock_text(finish) if finish < end else "次日 " + tm.local_clock_text(finish)
-        return report("feasible",f"今天排得下，预计 {clock} 收工",
+        return report("feasible",f"今天排得下，预计 {clock} 完成",
                       f"今天还有 {len(day.tasks)} 项工作、{len(day.busy)} 段固定安排。仅按今天的要求估算。",
                       finish=clock,blocks=result["blocks"])
     if result["status"] != "infeasible" or day.incomplete_reasons:
-        return report("unknown","暂时无法确定收工时间","试算未得出可靠结论，请重试或检查约束。")
+        return report("unknown","暂时无法预计完成时间","试算未得出可靠结论，请重试或检查约束。")
     issues = build_m2_conflicts(day,result=result,stop=stop)
     missing = next((c for c in issues if c.get("kind") == "travel_unknown"), None)
     if missing:

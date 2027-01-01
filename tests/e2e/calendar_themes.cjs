@@ -56,6 +56,32 @@ async function run() {
       assert.equal(await page.locator("#db-home > *").count(),1);
     };
     await page.goto("http://127.0.0.1:8765/");
+    // Exercise onboarding offline. Opening the editor and picking a group
+    // must not start a real sync or submit a form.
+    state.runtime.worker_running=true;
+    state.settings.api_key_configured=false;
+    state.settings.providers=[{id:"deepseek",name:"DeepSeek",base_url:"https://api.deepseek.com"}];
+    await page.reload();
+    await visible("#setup-next");
+    await click("#setup-next");await visible("#llm-provider-key");await esc();
+    await click("#open-settings");await visible(".model-usage");
+    assert.equal(await page.locator(".provider-manager + .model-usage").count(),1);
+    await esc();
+    state.settings.api_key_configured=true;
+    await page.reload();await click("#setup-next");await visible("#wechat-search");await esc();
+    state.sources=[{id:9,platform:"wechat",conversation_name:"示例群",enabled:true,visual:true,status:"new"}];
+    await page.reload();await visible("#setup-next");
+    assert.equal(await page.locator("#setup-next").textContent(),"立即同步");
+    state.sources[0].status="error";
+    state.sources[0].error_code="visual_group_not_found";
+    await page.reload();await visible("#db-home");
+    await click("#open-wechat-top");await visible(".group-read");
+    page.once("dialog",dialog=>dialog.dismiss());
+    await click(".group-read");await esc();
+    assert.deepEqual(writes,[]);
+    assert.deepEqual(errors,[]);
+    state.sources=[];state.settings={};state.runtime={};
+    await page.reload();
     async function checkPage(button, panel) {
       await visible("#"+panel);
       assert.equal(await page.locator(".db-nav [aria-current=page]").getAttribute("id"),button);

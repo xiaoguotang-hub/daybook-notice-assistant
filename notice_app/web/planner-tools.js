@@ -299,7 +299,7 @@
     work.hidden=false;
     const group=mk("div","","run-inline");
     group.append(mk("strong","执行回顾"),mk("span","昨日投入 "+x.yesterday+" 分钟 · 今日 "+x.today+" 分钟 · 明日 "+x.tomorrow.length+" 项到期或开始"));
-    work.append(group);
+    if (x.yesterday || x.today || x.tomorrow.length) work.append(group);
     impact(x);
     const issues=[...x.issues];
     if(ctx.source_health?.error_sources) issues.push(ctx.source_health.error_sources+" 个来源有异常，请回主页核对同步完整度。");
@@ -314,6 +314,7 @@
     for(const t of x.cards) work.append(card(t,preview));
     samples(x);
     branches(data,preview);
+    work.hidden = !work.childElementCount;
   }
   window.PlannerTools={context,invalidate,render};
 })();

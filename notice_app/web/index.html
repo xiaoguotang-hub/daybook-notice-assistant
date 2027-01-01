@@ -48,7 +48,7 @@
         <button type="button" id="db-overview" aria-controls="db-work" aria-pressed="true"><small>01</small>概览<i hidden></i></button>
         <button type="button" id="desk-month" aria-controls="design-calendar month-detail" aria-pressed="false"><small>02</small>日历</button>
         <button type="button" id="desk-list" aria-controls="desk-tasks" aria-pressed="false"><small>03</small>任务清单</button>
-        <button type="button" id="open-planner" aria-controls="planner-dialog" aria-pressed="false"><small>04</small>时间沙盘</button>
+        <button type="button" id="open-planner" aria-controls="planner-dialog" aria-pressed="false"><small>04</small>任务排程</button>
       </nav>
       <div class="topbar__right">
         <span id="sync-pill" class="sync-pill is-loading" role="status" aria-live="polite">
@@ -60,7 +60,7 @@
           <svg class="op-icon" aria-hidden="true"><use href="#i-plus"/></svg>手动录入
         </button>
         <button id="open-wechat-top" class="btn btn-outline btn-compact" type="button" title="管理微信和 QQ 群">
-          群聊管理
+          群聊监听
         </button>
         <button id="sync-now" class="btn btn-quiet btn-compact" type="button" title="手动同步已启用的 QQ 群和微信群">
           <svg class="op-icon" aria-hidden="true"><use href="#i-sync"/></svg><span id="sync-action">立即同步</span>
@@ -84,6 +84,11 @@
 
   <main id="main">
     <div id="db-work">
+      <aside id="setup-guide" hidden aria-label="首次同步">
+        <div><strong id="setup-title"></strong><span id="setup-hint"></span></div>
+        <button type="button" class="btn btn-primary" id="setup-next"></button>
+        <button type="button" id="setup-later" class="btn btn-quiet">稍后</button>
+      </aside>
       <section id="db-home" aria-label="今日概览" hidden></section>
       <div id="db-info" class="shell">
       <div class="db-workbar">
@@ -104,14 +109,14 @@
       <h2 id="priority-heading"><svg class="priority-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#priority-shape"/></svg> 重大事项 <small id="priority-count">0</small></h2>
       <div id="priority-list"></div>
     </section>
-    <section id="planner-entry" class="planner-entry" aria-label="时间沙盘" hidden>
+    <section id="planner-entry" class="planner-entry" aria-label="任务排程" hidden>
       <div class="planner-entry__copy">
-        <h2><svg class="op-icon" aria-hidden="true"><use href="#i-sand"/></svg>时间沙盘 <small>PLANNER</small></h2>
+        <h2><svg class="op-icon" aria-hidden="true"><use href="#i-sand"/></svg>任务排程 <small>PLANNER</small></h2>
         <p id="planner-entry-summary" class="planner-entry__summary">正在读取可排事项…</p>
         <p id="planner-entry-meta" class="planner-entry__meta">先试算，确认后可保存到个人计划</p>
       </div>
       <div class="planner-entry__actions">
-        <button id="planner-entry-open" class="btn btn-primary btn-compact" type="button">进入沙盘 ↗</button>
+        <button id="planner-entry-open" class="btn btn-primary btn-compact" type="button">开始排程 ↗</button>
         <button id="planner-entry-sample" class="btn btn-outline btn-compact" type="button">体验样例</button>
       </div>
     </section>
@@ -124,7 +129,7 @@
 
     <section id="wechat-bar" class="wechat-bar" aria-label="微信连接" hidden>
       <div><strong id="wechat-summary"></strong><span id="wechat-detail"></span></div>
-      <button id="open-wechat" class="btn btn-outline btn-compact" type="button">群聊管理</button>
+      <button id="open-wechat" class="btn btn-outline btn-compact" type="button">群聊监听</button>
     </section>
 
     <details class="review-panel" id="coverage" hidden>
@@ -288,9 +293,9 @@
       <header class="planner-head">
         <div>
           <p class="kicker">未来七天</p>
-          <h2 id="planner-title">时间沙盘</h2>
+          <h2 id="planner-title">任务排程</h2>
         </div>
-        <nav id="planner-pages" aria-label="沙盘页面">
+        <nav id="planner-pages" aria-label="排程页面">
           <button type="button" data-tab="home" aria-current="page">今日计划</button>
           <button type="button" data-tab="time">可用时间</button>
           <button type="button" data-tab="calendar">课表日历</button>
@@ -298,6 +303,7 @@
           <button type="button" data-tab="analysis">方案分析</button>
         </nav>
       </header>
+      <p class="planner-intro">把待办排进空闲时间，看看今天能完成哪些、未来七天有没有冲突。确认后才会保存计划。</p>
       <div class="planner-modebar">
         <div class="planner-modes" role="tablist" aria-label="数据来源">
           <button id="planner-mode-real" class="planner-chip" type="button" role="tab" aria-selected="true">我的任务</button>
@@ -315,17 +321,17 @@
       <div class="planner-layout">
         <section class="planner-panel planner-control" aria-labelledby="planner-stop-label">
           <div class="planner-stophead">
-            <label for="planner-stop-range" id="planner-stop-label">我想今晚这个时间收工</label>
+            <label for="planner-stop-range" id="planner-stop-label">今天的任务最晚排到几点？</label>
             <output id="planner-stop-display" for="planner-stop-range planner-stop-time">--:--</output>
           </div>
           <input id="planner-stop-range" type="range" min="1140" max="1439" step="1" value="1200">
           <div id="planner-axis" class="planner-axis" aria-hidden="true"><span>19:00</span><span>21:30</span><span>23:59</span></div>
           <div class="planner-time-row">
             <label for="planner-stop-date">日期</label>
-            <input id="planner-stop-date" type="date" aria-label="想收工的日期">
+            <input id="planner-stop-date" type="date" aria-label="计划结束的日期">
             <label for="planner-stop-time">时间</label>
-            <input id="planner-stop-time" type="time" step="60" max="23:59" aria-label="想收工的时间">
-            <span class="planner-hint">收工目标仅限今晚，方向键每次 15 分钟，时间输入可填任意分钟</span>
+            <input id="planner-stop-time" type="time" step="60" max="23:59" aria-label="计划结束的时间">
+            <span class="planner-hint">拖动滑块或输入时间，查看今天的任务能否排完。</span>
           </div>
           <div id="planner-stop-gap" class="planner-quick" hidden>
             <span id="planner-stop-gap-text"></span>
@@ -369,7 +375,7 @@
         <div class="planner-setup-grid">
           <div class="av-week">
             <div class="av-head"><h4>每天还有多少空档</h4><small id="av-progress" role="status"></small><button id="planner-reset-windows" class="btn btn-quiet btn-compact" type="button">七天恢复默认</button></div>
-            <div class="av-legend"><span>空档</span><span>固定占用</span><span>已过去或收工后</span></div>
+            <div class="av-legend"><span>空档</span><span>固定占用</span><span>已过去或超过结束时间</span></div>
             <div id="av-days"></div>
             <div id="av-foot" class="muted"></div>
           </div>
@@ -422,10 +428,11 @@
   </dialog>
   <dialog id="wechat-dialog" class="dialog" aria-labelledby="wechat-title">
     <div class="dialog__head">
-      <h2 id="wechat-title">群聊管理</h2>
-      <button id="close-wechat" class="icon-button" type="button" aria-label="关闭群聊管理">×</button>
+      <h2 id="wechat-title">群聊监听</h2>
+      <button id="close-wechat" class="icon-button" type="button" aria-label="关闭群聊监听">×</button>
     </div>
     <div class="dialog__content">
+      <p id="group-setup" hidden>要从群消息中提取待办，请先<button type="button" id="group-api" class="btn btn-quiet">配置模型 API →</button></p>
       <div class="group-platform">
         <button type="button" id="groups-wx" class="btn btn-primary" aria-pressed="true">微信群</button>
         <button type="button" id="groups-qq" class="btn btn-outline" aria-pressed="false">QQ 群</button>
@@ -437,15 +444,17 @@
         <label class="field">QQ 群号<input id="qq-room" inputmode="numeric" maxlength="15" placeholder="填写群号，不是群名称"></label>
       </div>
       <label class="field" id="wechat-filter" for="wechat-search">
-        <span id="group-label">添加要监听的微信群（完整群名，不带人数）</span>
+        <span id="group-label">微信群全名（不含人数）</span>
         <div class="wechat-add-row">
           <input type="text" id="wechat-search" placeholder="例如：示例通知群" autocomplete="off" maxlength="80">
           <button id="wechat-add" class="btn btn-primary" type="button">添加群</button>
         </div>
       </label>
-      <p id="qq-note" class="muted" hidden>QQ 按账号和群号读取，群名仅用于显示。请先配置本机 QQ 数据源。删除仅移出同步名单，保留历史记录和任务，不会退出群聊。</p>
-      <p id="wx-note" class="muted">只读取你列出的微信群。读取时会把微信切到前台，按群名搜索并核对「群聊」结果，再逐屏 OCR；可能改变群消息的已读状态。读取期间请不要操作鼠标键盘，可在下面停止。添加、暂停或改名只保存名单，下一次登录或点「立即同步」后才读取。</p>
+      <p id="qq-note" class="muted" hidden>请先配置本机 QQ 数据源。按账号和群号读取，群名仅用于显示。</p>
+      <p id="wx-note" class="muted">同步时微信会切到前台，消息可能变为已读。请暂时不要操作键盘和鼠标。</p>
+      <p class="muted">仅在手动同步或登录后自动同步时读取已启用的群，相关消息会交给所选模型分析。移除群不会退出群聊。</p>
       <div class="dialog__actions">
+        <button type="button" id="group-done" class="btn btn-primary">完成</button>
         <button id="wechat-stop" class="btn btn-outline" type="button" disabled>停止当前读取</button>
       </div>
     </div>
@@ -573,15 +582,14 @@
 
   <dialog id="manual-dialog" class="dialog dialog--small" aria-labelledby="manual-title">
     <form id="manual-form" class="dialog__body">
-      <h2 id="manual-title">手动记一件事</h2>
-      <p class="muted">用自己的话写下来，AI 会识别标题、截止/开始时间和行动步骤，保存为本地待办。</p>
+      <h2 id="manual-title">手动录入</h2>
+      <p id="manual-lead" class="muted">AI 会提取任务和时间。多件事可以分行写。</p>
       <label class="field" for="manual-text">
-        要记录的事情
-        <textarea id="manual-text" rows="5" maxlength="2000" placeholder="例如：周五下午5点前把实验报告发给老师；每周三20:00值班；每月15号交材料" required></textarea>
+        <textarea aria-label="要记录的事情" id="manual-text" rows="5" maxlength="2000" placeholder="例如：周五下午 5 点前交实验报告&#10;每周三 20:00 值班" required></textarea>
       </label>
       <label class="manual-category">任务分类 <span id="manual-category-control"></span></label>
       <small id="manual-category-note" class="muted"></small>
-      <p class="muted">一次可以写多件事。没提到时间的会先放进「待确认」，之后可以点「编辑」补充。重复事项完成后会自动生成下一次。</p>
+      <p class="muted">没写时间的事项会放进「待确认」。</p>
       <p id="manual-message" class="muted" role="status"></p>
       <div class="dialog__actions">
         <button id="manual-cancel" class="btn btn-quiet" type="button">取消</button>

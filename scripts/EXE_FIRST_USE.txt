@@ -25,4 +25,4 @@ DAYBOOK 通知助手 · Windows 版第一次使用
 7. 这是 onedir 版（Daybook.exe + _internal），请不要把 exe 单独拷走，也不要把 exe 放进 _internal 里。
 
 8. QQ 只读导入需要 Python 版和 chatlog-keeper；这个通用 exe 包不捆绑 chatlog-keeper companion。
-   软件内的网页界面、手动录入、微信视觉 OCR、课表 AI 与时间沙盘不需要额外安装 Python。
+   软件内的网页界面、手动录入、微信视觉 OCR、课表 AI 与任务排程不需要额外安装 Python。

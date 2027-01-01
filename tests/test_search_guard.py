@@ -14,6 +14,48 @@ class SearchGuard(unittest.TestCase):
         s._search_lines = Mock(return_value=[w.OcrLine("最近在搜",100,60,150,80)])
         s._client_geometry = lambda: (0,0,400,300)
 
+    def test_main_focus_allows_only_owned_result_overlay(self):
+        self.s._inline_search = True
+        self.s._query_hwnd = None
+        with patch.object(w.win32gui, "GetForegroundWindow", return_value=20) as fg, \
+             patch.object(w.win32gui, "WindowFromPoint", return_value=21), \
+             patch.object(w.win32gui, "GetAncestor", return_value=21), \
+             patch.object(self.s, "_owned_search", return_value=True) as owned:
+            self.assertEqual(self.s._result_window((96, 98)), 21)
+            fg.return_value = 99
+            with self.assertRaises(w.Interrupted):
+                self.s._result_window((96, 98))
+            fg.return_value = 20
+            owned.return_value = False
+            with self.assertRaises(w.Interrupted):
+                self.s._result_window((96, 98))
+
+    def test_popup_avatar_and_web_boundary_need_full_name(self):
+        screen = self.s
+        image = Image.new("RGB", (570, 360), "white")
+        image.paste((0, 170, 80), (120, 98, 395, 119))
+        image.paste("black", (54, 78, 107, 135))
+        name = "示例班级群消息提醒及会议通知一组"
+        rows = [w.OcrLine("最常使用",54,28,125,46),
+                w.OcrLine("头像",54,80,106,99),
+                w.OcrLine("搜索网络结果",90,170,225,189)]
+        match = w.OcrLine(name,120,98,395,119)
+        screen._popup_rows = lambda rs: (rs, (0,0,552,290))
+        check = lambda: screen._highlighted_result(image, rows, name)
+        with patch("notice_app.line_ocr.recognize",return_value=(name,.99)) as rec:
+            self.assertIsNone(check())
+            rows.append(match)
+            self.assertEqual(check().center, match.center)
+            rec.return_value = (name[:-2] + "...", .999)
+            self.assertIsNone(check())
+            self.assertTrue(screen._truncated_result)
+            rec.return_value = (name, .99)
+            rows.append(w.OcrLine(name,120,136,395,156))
+            self.assertIsNone(check())
+            rows.pop()
+            image.paste("black", (111,98,119,119))
+            self.assertIsNone(check())
+
     def test_switch_during_ocr(self):
         with patch.object(w.win32gui, "GetForegroundWindow", side_effect=[21,21,20]):
             with self.assertRaises(w.Interrupted):

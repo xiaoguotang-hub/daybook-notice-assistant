@@ -256,6 +256,9 @@
     renderPreparation(data,preview);
     const { choices, reason } = data.adoption;
     if (!choices.length && !prep.hidden && !data.coverage?.included) return;
+    if (!choices.length && data.today?.status === "free" && !data.coverage?.included
+        && !data.coverage?.overdue && !data.coverage?.unknown && !data.coverage?.pending
+        && !data.conflicts?.length && !data.week_risks?.length) return;
     panel.hidden = false;
     panel.append(node("h3", "安排到我的个人计划"));
     if (!choices.length) {

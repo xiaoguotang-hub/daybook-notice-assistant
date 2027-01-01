@@ -443,7 +443,7 @@
       }
       return { cls: "is-working", text: runtime.visual_progress ? "正在读取微信…" : "正在同步…" };
     }
-    if (!enabled.length) return { cls: "is-muted", text: "尚未选择监听的群" };
+    if (!enabled.length) return { cls: "is-muted", text: "未选群" };
     if (runtime.exporter?.available === false && enabled.some(s=>s.platform==="qq")) return { cls: "is-warn", text: "QQ 导出器未就绪" };
     const {failed,gaps,done}=sourceTotals(data);
     if (failed.length) {
@@ -476,6 +476,7 @@
     const info = overallStatus(data);
     els.syncPill.className = `sync-pill ${info.cls}`;
     els.syncText.textContent = info.text;
+    els.syncPill.hidden = !data?.sources?.some(s => s.enabled) && info.cls === "is-muted";
     els.syncPill.title = data?.runtime?.visual_progress || info.text;
     if (data) {
       const runtime = data.runtime || {};
@@ -555,7 +556,7 @@
       const tips = [r.failures ? "连续失败 " + r.failures + " 次" : "", r.reason, r.analysis_pending ? "微信读取成功，已缓存，等待 AI 分析" : "", r.missing ? r.missing + " 行缺少时间" : "",
         r.clues.length ? r.clues.length + " 条线索" : "",
         r.rechecked_segments != null ? "复查匹配 " + r.rechecked_segments + " 段" : ""].filter(Boolean);
-      if (r.receipt) {
+      if (r.receipt && r.status !== "failed") {
         const q = r.receipt;
         tips.push("读 " + q.pages + " 屏 · 抓 " + q.captured + " 条 · 锚点 " + (anchorGrades[q.anchor_grade] || q.anchor_grade) +
           (q.anchor_ambiguous ? "（重复命中）" : "") + (q.merge_pages ? " · 文本拼接 " + q.merge_pages + " 页" : "") +
@@ -585,15 +586,21 @@
     }
   }
 
+  async function readCurrentGroup(id, name) {
+    if (needsModel(state.data)) { setupModel(); return; }
+    if (!window.confirm(`请先在微信主窗口打开「${name}」，关闭搜索框并核对群名和成员。读取可能改变已读状态，继续吗？`)) return;
+    await postJson("/api/sync", {scope:"current", source_id:Number(id)});
+    showToast("正在核验当前群，请暂勿操作键鼠");
+    setTimeout(refreshState, 800);
+  }
+
   $("coverage")?.addEventListener("click", async event => {
     const button = event.target.closest("button");
     if (!button || button.disabled) return;
     button.disabled = true;
     try {
       if (button.dataset.currentGroup) {
-        if (!window.confirm(`请先在微信主窗口手动打开「${button.dataset.groupName}」，关闭搜索框，确认群成员和群名正确。仅核验并读取当前群，可能改变已读状态。继续吗？`)) return;
-        await postJson("/api/sync", {scope:"current", source_id:Number(button.dataset.currentGroup)});
-        showToast("已请求核验当前群，请暂勿操作键鼠");
+        await readCurrentGroup(button.dataset.currentGroup, button.dataset.groupName);
       } else if (button.dataset.resetGroup) {
         if (!window.confirm("将隔离该群的旧定位和未提交检查点，保留已入库消息、任务和线索。下次同步从近期历史重新读取，可能无法覆盖更早记录。继续吗？")) return;
         await postJson("/api/wechat/group/reset",{id:Number(button.dataset.resetGroup)});
@@ -620,14 +627,14 @@
     if (bar.hidden) return;
     const w = data.wechat;
     renderCoverage(w);
-    let summary = "微信视觉 · 尚未添加监听群";
-    let detail = "在「群聊管理」里添加要监听的群名；读取时会打开微信并逐屏 OCR。";
+    let summary = "微信 · 尚未添加监听群";
+    let detail = "在「群聊监听」里添加要监听的群名；读取时会打开微信并逐屏 OCR。";
     let ready = false;
     if (w.total) {
-      summary = `微信视觉 · 已启用 ${w.enabled} / ${w.total} 个群`;
+      summary = `微信 · 已启用 ${w.enabled} / ${w.total} 个群`;
       const gaps = (w.coverage || []).filter(r => r.status !== "ok").length;
       ready = w.enabled > 0 && !w.errors && !gaps;
-      if (w.syncing) detail = data.runtime?.visual_progress || "正在读取微信，请暂勿操作鼠标键盘；可在「群聊管理」停止当前读取。";
+      if (w.syncing) detail = data.runtime?.visual_progress || "正在读取微信，请暂勿操作鼠标键盘；可在「群聊监听」停止当前读取。";
       else if (w.errors) detail = `${w.errors} 个群需要处理，请展开「微信同步完整度」查看原因。`;
       else if (gaps) detail = gaps + " 个群有未读或待核对内容，请展开完整度查看。";
       else if (w.last_success_at) detail = `上次成功 ${fmtDateTime(w.last_success_at)} · 只读窗口 OCR`;
@@ -648,7 +655,9 @@
       wxStop.textContent = state.data?.wechat?.stop_requested ? "正在停止…" : "停止当前读取";
     }
     if (wxList) {
-      for (const button of wxList.querySelectorAll("button")) button.disabled = busy;
+      for (const button of wxList.querySelectorAll("button")) {
+        button.disabled = busy || (button.classList.contains("group-read") && Boolean(state.data?.runtime?.syncing));
+      }
     }
   }
 
@@ -663,7 +672,7 @@
     }
     $("qq-fields").hidden = $("qq-note").hidden = !qq;
     $("wx-note").hidden = wxStop.hidden = qq;
-    $("group-label").textContent = qq ? "QQ 群名称" : "添加要监听的微信群（完整群名，不带人数）";
+    $("group-label").textContent = qq ? "QQ 群名称" : "微信群全名（不含人数）";
     wxSearch.placeholder = qq ? "例如：课程交流群" : "例如：示例通知群";
     wxSearch.value = "";
     drawWechat();
@@ -676,13 +685,9 @@
     const w = data.wechat || {};
     const visual = isQQ ? data.sources.filter(s => s.platform === "qq" && s.conversation_type === "group") : visualSources(data);
     const enabled = visual.filter((source) => source.enabled).length;
-    if (isQQ) { wxMessage.textContent = "已配置 " + visual.length + " 个 QQ 群，启用 " + enabled + " 个。"; } else if (!visual.length) {
-      wxMessage.textContent = "还没有微信视觉监听群。添加完整群名；只保存名单，不会立即读取。";
-    } else if (w.syncing) {
-      wxMessage.textContent = data.runtime?.visual_progress || "微信读取中，轻微移动鼠标后请停一下。点击、滚轮或键盘操作会中断读取。";
-    } else {
-      wxMessage.textContent = `已配置 ${visual.length} 个群，其中 ${enabled} 个启用。修改只保存名单，下一次登录或点「立即同步」时才读取。`;
-    }
+    wxStop.hidden = isQQ || !w.syncing;
+    wxMessage.textContent = !isQQ && w.syncing ? "微信读取中，请暂时不要操作键鼠。"
+      : visual.length ? "已启用 " + enabled + " 个群" + (enabled < visual.length ? "，已暂停 " + (visual.length - enabled) + " 个" : "") : "";
     wxList.replaceChildren();
     for (const source of visual) {
       const main = el("div", { class: "wechat-row__main" });
@@ -693,7 +698,15 @@
         source.last_success_at ? `上次成功 ${fmtDateTime(source.last_success_at)}` : "",
       ].filter(Boolean).join(" · ");
       main.append(el("span", {}, meta));
-      if (source.error_message) main.append(el("span", { class: "wechat-row__error" }, source.error_message));
+      const entry = !isQQ && w.coverage?.find(row => String(row.id) === String(source.id));
+      if (source.enabled && !isQQ && !entry?.analysis_pending &&
+          ["visual_group_not_found", "visual_title_mismatch", "visual_interrupted"].includes(source.error_code)) {
+        const retry = localButton("读取当前群", () => readCurrentGroup(source.id, source.conversation_name));
+        retry.classList.add("group-read");
+        main.append(el("span", {class:"wechat-row__error"},
+          source.error_message?.includes("省略号") ? "微信只显示了部分群名，请手动打开此群。" :
+          source.error_code === "visual_interrupted" ? "读取中断，可手动打开此群重试。" : "未能核实群名，请手动打开此群。"), retry);
+      } else if (source.error_message) main.append(el("span", { class: "wechat-row__error" }, source.error_message));
       const toggle = el("button", { type: "button", class: "btn btn-quiet btn-compact" }, source.enabled ? "暂停" : "启用");
       toggle.disabled = wxBusy;
       toggle.addEventListener("click", () => changeWechatGroup({ action: "toggle", id: source.id, enabled: !source.enabled }));
@@ -754,7 +767,7 @@
       wxSearch.value = "";
       await refreshState();
       drawWechat();
-      showToast("已保存到白名单；下一次登录或点「立即同步」时读取");
+      showToast("已添加，点「完成」后可立即同步");
     } catch (error) {
       wxMessage.textContent = error.message;
     } finally {
@@ -782,10 +795,13 @@
 
   function openWechatDialog() {
     wxSearch.value = "";
+    $("group-setup").hidden = !needsModel(state.data);
     selectPlatform(false);
     wxDialog.showModal();
   }
   $("open-wechat").addEventListener("click", openWechatDialog);
+  $("group-api").onclick = () => { wxDialog.close(); setupModel(); };
+  $("group-done").onclick = () => wxDialog.close();
   $("open-wechat-top").addEventListener("click", openWechatDialog);
   $("close-wechat").addEventListener("click", () => wxDialog.close());
   wxAdd.addEventListener("click", addWechatGroup);
@@ -798,7 +814,39 @@
   wxStop.addEventListener("click", stopWechatRead);
   $("run-banner-stop").addEventListener("click", stopWechatRead);
 
+  function needsModel(data) {
+    const cfg = data?.settings;
+    if (!cfg) return false;
+    const active = cfg.provider_profiles?.find(p => p.active);
+    return (active?.api_key_configured ?? cfg.api_key_configured) === false;
+  }
+  function setupModel() {
+    openProviderEditor(state.data?.settings?.provider_profiles?.find(p => p.active)?.id);
+  }
+  let dismissedStep = 0;
+  function renderGuide(data) {
+    const guide = $("setup-guide");
+    const sources = data?.sources?.filter(s => s.enabled) || [];
+    const stage = !data || data.runtime?.syncing || state.connectionError ? 0
+      : needsModel(data) ? 1 : !sources.length ? 2
+      : sources.every(s => s.status === "new") && data.runtime?.worker_running ? 3 : 0;
+    guide.hidden = !stage || stage === dismissedStep;
+    if (guide.hidden) return;
+    const [title, hint, action, next] = [
+      null,
+      ["让群消息变成待办", "先连接模型，再选择微信群或 QQ 群。", "配置模型 API", setupModel],
+      ["选择要同步的群", "只读取你启用的群，添加后不会立即读取。", "设置群聊监听", openWechatDialog],
+      ["开始第一次同步", "请先登录对应客户端。同步微信时请暂停操作键鼠。", "立即同步", () => els.syncNow.click()]
+    ][stage];
+    $("setup-title").textContent = stage + " / 3　" + title;
+    $("setup-hint").textContent = hint;
+    $("setup-next").textContent = action;
+    $("setup-next").onclick = next;
+    $("setup-later").onclick = () => { dismissedStep = stage; guide.hidden = true; };
+  }
+
   function renderBanner(data) {
+    renderGuide(data);
     els.banner.replaceChildren();
     els.banner.className = "banner";
     if (state.connectionError) {
@@ -834,14 +882,6 @@
     }
     if (runtime.exporter?.available === false && enabled.some(s=>s.platform==="qq")) {
       messages.push({ level: "warn", text: "QQ 导出器未就绪，暂时无法读取 QQ 消息。" });
-    }
-    if (!enabled.length) {
-      messages.push({
-        level: "info",
-        text: "还没有选择要监听的群，后台不会读取任何聊天记录。先在“设置”里查看当前监听的群。",
-      });
-    } else if (runtime.worker_running && runtime.phase !== "syncing" && enabled.every((source) => source.status === "new")) {
-      messages.push({ level: "info", text: "还有群未同步，请在客户端登录后点「立即同步」。" });
     }
     if (!runtime.syncing && failed.length) {
       const first=failed[0];
@@ -1043,7 +1083,7 @@
     const minutes = capacityMinuteSummary(day);
     if (minutes) detail.append(minutes);
     detail.append(el("p", { class: "capacity-detail__hint" },
-      "可直接给当天事项安排个人计划；设置后可到时间沙盘查看并按当天推进。"));
+      "可直接给当天事项安排个人计划；设置后可到任务排程查看并按当天推进。"));
     if (!day.items.length) {
       detail.append(el("p", { class: "capacity-detail__empty" }, "这一天目前没有安排。"));
       return detail;
@@ -1588,8 +1628,8 @@
     const count = task.evidence.length;
     const verifiedCount = task.evidence.filter((entry) => entry.verified).length;
     const summaryText = count
-      ? `原文与来源 · ${verifiedCount} 条已校验${count > verifiedCount ? `，${count - verifiedCount} 条未校验` : ""}`
-      : "原文与来源（暂无证据）";
+      ? (count === verifiedCount ? "查看原文" : "查看原文 · 有内容待核对")
+      : "暂无原文";
     details.append(el("summary", {}, summaryText));
     if (count || task.uncertainties.length) {
       const body = el("div", { class: "proof__body" });
@@ -2042,7 +2082,7 @@
     const many=/[；;\n].+/.test(text);
     select.dataset.category=select.value || (many?"other":predicted);
     select.options[0].textContent=!text?"自动识别":many?"逐条自动识别":"自动 · "+categoryName(predicted);
-    $("manual-category-note").textContent=select.value?"本次录入的所有事项都使用此分类。":"保存时按每条事项的标题和行动分别识别，可在卡片上调整。";
+    $("manual-category-note").textContent=select.value?"本次录入统一使用此分类。":"";
   }
 
   async function saveMark(task,patch,control){
@@ -3341,6 +3381,11 @@
       await refreshState();
       closeProviderEditor();
       if (els.settingsDialog.open) renderSettings();
+      if (els.manualDialog.open && !needsModel(state.data)) {
+        els.manualMessage.textContent = "";
+        $("manual-lead").textContent = "AI 会提取任务和时间。多件事可以分行写。";
+        els.manualSubmit.textContent = "识别并保存";
+      }
       showToast(result.created ? "已添加供应商" : "已保存供应商");
     } catch (error) {
       message.textContent = error.message || "保存供应商失败";
@@ -3411,7 +3456,7 @@
     const cards = el("div", {class: "provider-cards", id: "llm-provider-cards"});
     for (const profile of profiles) {
       const preset = presets.find((p) => p.id === profile.preset);
-      const edit = el("button", {type: "button", class: "btn btn-quiet btn-compact", dataset: {providerEdit: profile.id}}, "编辑");
+      const edit = el("button", {type: "button", class: "btn btn-quiet btn-compact", dataset: {providerEdit: profile.id}}, profile.api_key_configured ? "编辑" : "填写 API Key");
       edit.onclick = () => openProviderEditor(profile.id);
       const actions = el("div", {class: "provider-card__actions"}, edit);
       if (!profile.active) {
@@ -3430,14 +3475,16 @@
       cards.append(el("article", {class: `provider-card${profile.active ? " is-active" : ""}`, dataset: {providerId: profile.id}},
         el("div", {class: "provider-card__top"}, title, actions), meta, balance));
     }
-    if (!profiles.length) cards.append(el("p", {class: "muted"}, "还没有供应商，点击「添加供应商」开始配置。"));
+    if (!profiles.length) cards.hidden = true;
     const add = el("button", {type: "button", class: "btn btn-outline btn-compact", id: "llm-provider-add"}, "＋ 添加供应商");
+    if (!profiles.length) add.textContent = "配置模型 API";
     add.onclick = () => openProviderEditor();
     const refresh = el("button", {type: "button", class: "btn btn-quiet btn-compact", id: "llm-balance-refresh"}, "刷新余额");
+    refresh.hidden = !profiles.length;
     refresh.onclick = () => { state.providerBalances = {}; renderSettings(); };
     const wrap = el("div", {class: "provider-manager"},
       el("div", {class: "provider-manager__head"},
-        el("p", {class: "muted"}, "用于同步消息与手动录入的 AI 解析。这里只展示已添加的供应商；API Key 只保存在本机，保存后不再显示。"),
+        el("p", {class: "muted"}, "用于从群消息和手动录入的文字中提取待办。密钥只保存在本机。"),
         el("div", {class: "provider-manager__actions"}, refresh, add)),
       cards);
     queueMicrotask(() => ensureProviderBalances(profiles));
@@ -3564,8 +3611,13 @@
         localButton("同步错误日志", showSyncLog))));
     els.settingsContent.append(themeSection());
     els.settingsContent.append(profileSettingsSection(data));
-    els.settingsContent.append(modelSettingsSection(data));
+    const modelSection = modelSettingsSection(data);
+    els.settingsContent.append(modelSection);
     const enabledSources = data.sources.filter((source) => source.enabled);
+    els.settingsContent.append(settingsSection("群聊监听",
+      el("div", {class:"group-entry"},
+        el("span", {}, enabledSources.length ? "已启用 " + enabledSources.length + " 个群，仅在同步时读取。" : "添加微信群或 QQ 群，提取通知和待办。"),
+        localButton("选择监听群 →", () => { els.settingsDialog.close(); openWechatDialog(); }))));
     const attentionSources = enabledSources.filter((source) =>
       ["error", "failed", "unread"].includes(source.status) || source.gap_count > 0);
     const overview = el("div", { class: "settings-overview" });
@@ -3671,23 +3723,6 @@
     });
     autoToggle.checked = autoOn;
     autoToggle.addEventListener("change", () => toggleAutostart(autoToggle));
-    let autoNote = "尚未检测到开机自启状态。";
-    if (auto) {
-      autoNote = auto.installed
-        ? `已注册登录后自动启动${auto.task_name ? `（任务 ${auto.task_name}）` : ""}。登录 Windows 后在后台运行，网页关闭不影响采集。`
-        : "未注册登录后自动启动。";
-      if (auto.detail) autoNote += ` ${auto.detail}`;
-    }
-    els.settingsContent.append(settingsSection(
-      "开机自启",
-      el("label", { class: "autostart-switch" },
-        autoToggle, el("span", {}, autoOn ? "已开启" : "已关闭")),
-      el("p", { id: "autostart-message", class: "muted", role: "status" }, autoNote),
-      el("ul", { class: "settings-list" },
-        el("li", {}, "触发方式：只保留「登录 Windows 后自动一轮」与「立即同步 / sync-once」。没有定时轮询、空闲检查或失败自动重试。"),
-        el("li", {}, "前台读取：同步微信时会把微信窗口切到前台，请暂勿操作鼠标键盘。"))
-    ));
-
     const desktopPrefs = data.desktop_preferences || { close_action: "ask", show_tray: true };
     const closeChoices = el("div", { class: "desktop-pref-options", role: "radiogroup", "aria-label": "关闭主窗口时" });
     for (const [value, label] of [["ask", "每次询问"], ["tray", "最小化到后台运行"], ["exit", "直接退出进程"]]) {
@@ -3707,12 +3742,15 @@
       "窗口与托盘",
       el("p", { class: "muted" }, "关闭主窗口时"),
       closeChoices,
+      el("label", { class: "autostart-switch" }, autoToggle, "登录 Windows 后自动启动并同步一次"),
+      el("p", { id: "autostart-message", class: "muted", role: "status" },
+        auto?.detail?.startsWith("查询失败") ? "暂时无法确认自启状态，请稍后重试。" : ""),
       el("label", { class: "autostart-switch" }, showTrayBox, "在系统托盘显示图标（下次启动生效）"),
-      el("p", { id: "desktop-prefs-message", class: "muted", role: "status" }, "关闭托盘图标或无托盘环境时，关闭主窗口将直接退出进程。"),
+      el("p", { id: "desktop-prefs-message", class: "muted", role: "status" }, ""),
     ));
 
     const usage = data.usage_today || {};
-    const grid = el("div", { class: "usage-grid" });
+    const grid = el("div", { class: "usage-lines" });
     const stats = [
       ["模型批次", formatNumber(usage.batches)],
       ["缓存命中批次", formatNumber(usage.batches_cached)],
@@ -3722,9 +3760,12 @@
       ["出错批次", formatNumber(usage.error_count)],
     ];
     for (const [label, value] of stats) {
-      grid.append(el("div", { class: "stat" }, el("span", { class: "stat__label" }, label), el("span", { class: "stat__value" }, value)));
+      grid.append(el("span", {}, label + " " + value));
     }
-    els.settingsContent.append(settingsSection("今日模型用量", grid));
+    const usageDetails = el("details", {class:"model-usage",dataset:{settingsKey:"usage"}},
+      el("summary", {}, "今日模型用量　" + formatNumber(usage.total_tokens) + " tokens · " + formatNumber(usage.batches) + " 批"), grid);
+    usageDetails.open = openSettingsDetails.has("usage");
+    modelSection.append(usageDetails);
 
     const reminders = data.reminders || {};
     const reminderToggle = el("button", {
@@ -3809,11 +3850,11 @@
         ["模型", data.settings.model || "—"],
         ["版本", data.settings.assistant_version || "—"],
       ]),
-      el("p", {}, "AI 抽取只用于筛选；重要事项请展开“原文与来源”核对。解析失败时对应群会显示异常并暂停推进进度。")
+      el("p", {}, "AI 抽取只用于筛选；重要事项请点“查看原文”核对。解析失败时对应群会显示异常并暂停推进进度。")
     ));
 
     const statusHeadings = new Set([
-      "同步状态", "监听的群", "无法识别的媒体消息", "今日模型用量", "诊断", "关于",
+      "同步状态", "监听的群", "无法识别的媒体消息", "诊断", "关于",
     ]);
     const configNodes = [];
     const statusNodes = [];
@@ -3822,7 +3863,7 @@
       const isStatus = node.classList.contains("settings-quicklinks") || statusHeadings.has(heading);
       (isStatus ? statusNodes : configNodes).push(node);
     }
-    const configOrder = ["模型 API", "用户档案", "界面主题", "窗口与托盘", "开机自启", "到期提醒", "数据与备份"];
+    const configOrder = ["模型 API", "群聊监听", "界面主题", "用户档案", "窗口与托盘", "到期提醒", "数据与备份"];
     const configRank = node => {
       const heading = node.querySelector(":scope > h3")?.textContent?.trim() || "";
       const rank = configOrder.indexOf(heading);
@@ -3834,7 +3875,7 @@
       el("button", { type: "button", role: "tab", class: "settings-tab", dataset: { settingsPane: "settings" },
         "aria-selected": String(pane === "settings") }, "常规配置"),
       el("button", { type: "button", role: "tab", class: "settings-tab", dataset: { settingsPane: "status" },
-        "aria-selected": String(pane === "status") }, "运行状态")
+        "aria-selected": String(pane === "status") }, "同步与诊断")
     );
     const paneWrap = el("div", { class: "settings-pane", role: "tabpanel", "data-pane": pane });
     paneWrap.append(...(pane === "status" ? statusNodes : configNodes));
@@ -4228,7 +4269,7 @@
       if(key===page) button.setAttribute("aria-current","page");
       else button.removeAttribute("aria-current");
     }
-    document.title=({overview:"概览",calendar:"日历",tasks:"任务清单",planner:"时间沙盘"})[page]+" · 通知助手";
+    document.title=({overview:"概览",calendar:"日历",tasks:"任务清单",planner:"任务排程"})[page]+" · 通知助手";
     if (previous==="planner" && page!=="planner") window.dispatchEvent(new Event("notice-leave-planner"));
     if (previous!==page) $("main").scrollTo({top:0,behavior:"instant"});
   }
@@ -5261,8 +5302,8 @@
     if (!task) return;
     if (task.plan?.study && !window.confirm("修改或清除个人计划会移除准备进度及分段提醒。继续吗？")) return;
     if (task.plan?.adoption && !window.confirm(clear
-      ? "将清除这项任务的全部沙盘工作段。继续吗？"
-      : "将用一个新计划替换这项任务的全部沙盘工作段。继续吗？")) return;
+      ? "将清除这项任务的全部排程时段。继续吗？"
+      : "将用一个新计划替换这项任务的全部排程时段。继续吗？")) return;
     $("plan-save").disabled = $("plan-clear").disabled = true;
     try {
       await postJson("/api/tasks/" + task.id + "/plan", {
@@ -5399,6 +5440,9 @@
   // ── events & startup ──────────────────────────────────────────────────────
   function openManualDialog() {
     els.manualMessage.textContent = "";
+    $("manual-lead").textContent = needsModel(state.data) ? "写下要做的事，稍后再补充时间。" : "AI 会提取任务和时间。多件事可以分行写。";
+    els.manualSubmit.textContent = needsModel(state.data) ? "保存到待确认" : "识别并保存";
+    if (needsModel(state.data)) els.manualMessage.append("尚未连接模型，可先按原文保存。", localButton("配置模型 API", setupModel));
     const choice=categorySelect();
     choice.id="manual-category";
     $("manual-category-control").replaceChildren(choice);
@@ -5418,8 +5462,8 @@
     }
     const original = els.manualSubmit.textContent;
     els.manualSubmit.disabled = true;
-    els.manualSubmit.textContent = "识别中…";
-    els.manualMessage.textContent = "AI 正在识别标题、时间和行动，请稍候…";
+    els.manualSubmit.textContent = "保存中…";
+    els.manualMessage.textContent = needsModel(state.data) ? "" : "正在识别任务和时间…";
     try {
       const result = await postJson("/api/tasks/manual", { text, category:$("manual-category")?.value || "" });
       els.manualDialog.close();
@@ -5657,6 +5701,8 @@
   }, true);
 
   els.syncNow.addEventListener("click", async () => {
+    if (needsModel(state.data)) return setupModel();
+    if (state.data && !state.data.sources.some(s => s.enabled)) return openWechatDialog();
     const original = $("sync-action").textContent;
     els.syncNow.disabled = true;
     $("sync-action").textContent = "已请求同步";

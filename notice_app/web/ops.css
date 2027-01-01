@@ -727,3 +727,54 @@ dialog.dialog::backdrop,#month-day::backdrop,#planner-dialog::backdrop {backgrou
 .task-more > summary {cursor: pointer; color: var(--muted); font-size: 13.5px; font-weight: 500}
 .task-more[open] {padding-bottom: 4px}
 .task-list .task-card.is-expanded {min-height: 0}
+
+/* Keep the main action and the next onboarding step visible across themes. */
+.db-top.topbar #open-manual {
+  min-height:46px; padding-inline:1.3em 1.55em; font-size:clamp(15px,1.12vw,19px);
+  flex:none; font-weight:700; white-space:nowrap;
+}
+[data-theme=rhine] .db-top.topbar #open-manual {background:var(--ink);color:var(--paper,#fff)}
+[data-theme=rhine] .db-top.topbar #open-manual:hover {background:#343a36;color:white}
+#setup-guide:not([hidden]) {
+  display:flex;align-items:center;gap:14px;padding:16px var(--db-pad,4vw);
+  background:var(--paper,#fff);color:var(--ink);border-bottom:1px solid var(--line);
+}
+#setup-guide>div {flex:1;display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 1.4em}
+#setup-hint,.usage-lines {font-size:14px;color:var(--ink-soft)}
+#setup-title {font-size:16px;font-weight:650}
+#setup-next,#setup-later {white-space:nowrap}
+#setup-later {padding-inline:6px}
+#manual-dialog :is(small,p):empty,#wechat-message:empty,#settings-dialog p:empty {display:none}
+#manual-dialog #manual-text {padding:14px;line-height:1.7}
+#manual-dialog #manual-submit {padding:11px 22px;font-size:15px}
+.wechat-row__main .group-read {align-self:flex-start;width:max-content;margin-top:6px}
+#group-api {color:var(--teal);text-decoration:underline}
+#wechat-dialog #group-done {order:1}
+.group-entry,.usage-lines {display:flex;gap:10px 22px;align-items:center;flex-wrap:wrap}
+.group-entry {justify-content:space-between}
+.model-usage {margin-top:12px;font-size:14px}
+.model-usage summary {cursor:pointer;font-weight:550}
+.usage-lines {margin-top:10px;font-size:13px}
+#settings-content .provider-cards {display:block}
+#settings-content .provider-card {background:none;border:none;border-bottom:1px solid var(--line);padding:12px 0;border-radius:0;box-shadow:none}
+#settings-content .autostart-switch {display:flex;gap:8px;align-items:center;margin-top:14px;cursor:pointer}
+#planner-dialog .planner-intro {color:var(--ink-soft);font-size:15px;line-height:1.6;margin:0 0 16px}
+#main #planner-dialog .planner-panel:is(.planner-control,.planner-timeline-panel) {border:none;border-top:1px solid var(--ink);box-shadow:none;background:transparent;padding-inline:0}
+#main #planner-dialog :is(.planner-empty,.week-risk) {border:0;background:none;padding-inline:0}
+#planner-comparison .planner-empty + button {align-self:flex-start;padding:10px 22px}
+#planner-dialog .planner-empty {line-height:1.8;text-align:left;margin:10px 0}
+#planner-dialog .planner-control .planner-hint {white-space:normal}
+#planner-dialog .planner-status:empty {display:none}
+@media(max-width:1200px) {
+  .db-top.topbar #open-manual {padding-inline:1em;min-height:42px;font-size:15px}
+  .db-top.topbar #sync-pill[class] {max-width:10px;border:0;padding:0;gap:0}
+  .db-top.topbar #sync-text {position:absolute;clip-path:inset(50%)}
+}
+@media(max-width:900px) {
+  .db-top.topbar #open-manual {padding-inline:.8em;min-height:38px;font-size:14px}
+  #setup-guide:not([hidden]) {flex-wrap:wrap;gap:8px}
+  #setup-guide>div {flex-basis:100%}
+}
+@media(max-width:510px) {
+  .db-top.topbar #open-manual {padding-inline:.65em;font-size:13px}
+}

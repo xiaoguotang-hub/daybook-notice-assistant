@@ -716,7 +716,7 @@ def build_explanation(
         else:
             headline = "暂没有需要排程的已确认事项"
             tone = "muted"
-            reason = "输入里没有已确认、资料齐全的必做事项；这不等于今晚绝对没有别的通知。"
+            reason = "没有可排的必做事项。请检查是否有待确认的任务。"
     elif status == "feasible":
         finish_local = (proposal.get("finish_local") or baseline.get("finish_local") or "--:--")
         if proposal.get("proof") in {"timeout", "model_truncated"}:

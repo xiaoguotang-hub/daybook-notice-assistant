@@ -1,4 +1,4 @@
-/* 时间沙盘 M1 前端：只读预览、双时间轴、滑块/时间输入、临时草稿。
+/* 任务排程 M1 前端：只读预览、双时间轴、滑块/时间输入、临时草稿。
    所有服务端/任务文本都用 textContent 写入 DOM，不拼 innerHTML。 */
 (() => {
   "use strict";
@@ -755,7 +755,7 @@
     const entry = $("planner-entry");
     if (!entry) return;
     entry.hidden = false;
-    byId("planner-entry-summary").textContent = "时间沙盘暂时读不到只读快照：" + message;
+    byId("planner-entry-summary").textContent = "任务排程暂时读不到只读快照：" + message;
     byId("planner-entry-meta").textContent = "没有改动任何正式数据；可稍后刷新重试。";
   }
 
@@ -896,8 +896,8 @@
       make("span", "", clockText(sliderBounds.max))
     );
     byId("planner-stop-label").textContent = draft.mode === "sample"
-      ? "我想在这个时间停下（验收样例）"
-      : "我想今晚这个时间收工";
+      ? "样例中的任务最晚排到几点？"
+      : "今天的任务最晚排到几点？";
   }
 
   function setStopClock(clock, delay) {
@@ -945,18 +945,12 @@
       return;
     }
     const cov = coverageSummary(data);
-    const source = pendingContext ? "数据已有更新，待重新比较" : "当前只读快照";
-    const stripItems = [
-      make("span", "", `按已确认的 ${cov.included} 项估算`),
-      make("span", "", `待补 ${cov.unknown}`),
-      make("span", "", `待核对 ${cov.pending}`),
-      make("span", "", `视窗外 ${cov.outside}`),
-      make("span", "", `提交缓冲 ${Number((data || {}).buffer_minutes || 0)} 分钟`),
-      make("span", "", `${source} · ${draft.availability === null ? "默认 08:00–23:00" : "自定义时段"}`),
-    ];
-    if (cov.virtual) stripItems.push(make("span", "", `虚拟重复实例 ${cov.virtual}`));
-    if (cov.timetable) stripItems.push(make("span", "", `课表占用 ${cov.timetable}`));
-    if (cov.ics) stripItems.push(make("span", "", `ICS 占用 ${cov.ics}`));
+    const stripItems = [make("span", "", "已纳入 " + cov.included + " 项")];
+    if (pendingContext) stripItems.push(make("span", "", "任务有更新，请重新试排"));
+    if (cov.unknown) stripItems.push(make("span", "", cov.unknown + " 项待补充"));
+    if (cov.pending) stripItems.push(make("span", "", cov.pending + " 项待核对"));
+    if (cov.outside) stripItems.push(make("span", "", cov.outside + " 项在本周范围外"));
+    stripItems.push(make("span", "", draft.availability === null ? "默认空闲时段 08:00–23:00" : "使用自定义时段"));
     node.append(...stripItems);
   }
 
@@ -1327,7 +1321,8 @@
     for (const item of busy) ensureDay(isoDate(item.start)).busy.push(item);
 
     if (!dayMap.size) {
-      container.append(make("p", "planner-empty", "当前没有可展示的排程块或固定占用。先在上方设定一个收工时间，或展开下方填写临时可用时段。"));
+      container.append(make("p", "planner-empty", "暂时没有可对比的安排。添加带截止时间的待办，或在「可用时间」里补充空闲时段。"));
+      if (draft.mode === "real") container.append(makeButton("btn btn-primary", "添加待办", () => byId("open-manual").click()));
       note.textContent = "";
       return;
     }
@@ -1366,7 +1361,7 @@
       if (block.location) badges.append(make("span", "planner-tag", `地点 ${block.location}`));
       if (Array.isArray(block.resources) && block.resources.length) badges.append(make("span", "planner-tag", `资源 ${block.resources.join("、")}`));
       if (rescueMode && side === "right") {
-        badges.append(make("span", "planner-tag planner-tag--rescue", "虚线救援，不满足原收工要求"));
+        badges.append(make("span", "planner-tag planner-tag--rescue", "备选方案，超过目标时间"));
       }
       if (side === "right" && isLate(block)) {
         badges.append(make("span", "planner-tag planner-tag--late", `超出 ${data.requested.at} 收工点`));
@@ -1420,7 +1415,7 @@
         ? `左：原安排；右：按 ${data.requested.at} 收工的最早可行方案。`
         : `左：原安排；右：本次最早方案。`;
     } else if (rescueMode) {
-      note.textContent = `按 ${data.requested.at} 收工排不下。右列虚线是最早救援方案，带斜纹的块超出你指定的收工点，不能算满足原要求。`;
+      note.textContent = `${data.requested.at} 前排不完。右侧虚线是备选方案，斜纹表示超时的部分。`;
     } else if (data.status === "unknown") {
       note.textContent = "计算未完成：不能把未知当作可行或无解。";
     } else if (proposalFeasible === false && baselineFeasible === false) {
@@ -3003,7 +2998,7 @@
     if (selected && !names.includes(selected)) options.push(new Option(selected,selected));
     node.replaceChildren(...options);
     node.value = selected;
-    node.title = "时间沙盘 · " + (selected || fallback) + "（保存在本浏览器）";
+    node.title = "任务排程 · " + (selected || fallback) + "（保存在本浏览器）";
   }
 
   function refreshPlaces() {
@@ -3034,7 +3029,7 @@
       }
       refreshPlaces();
       if (status === "error" || status === "conflict" || status === "memory") {
-        const message = status === "conflict" ? "地点未保存，请在时间沙盘顶部处理草稿冲突" :
+        const message = status === "conflict" ? "地点未保存，请在任务排程顶部处理草稿冲突" :
           status === "memory" ? "本地存储不可用，地点仅在当前页面有效" : "保存地点失败，已保留原选择";
         if (notify) notify(message,{error:true});
         else setStatus(message,true);
@@ -3234,7 +3229,9 @@
       byId("planner-repair").after(box);
     }
     box.replaceChildren();
-    box.hidden = !data.today;
+    box.hidden = !data.today || (data.today.status === "free" && !data.week_risks?.length
+      && !data.conflicts?.length && !data.preparation?.some(r => r.left > 0) && !coverageSummary(data).included
+      && !coverageSummary(data).pending && !coverageSummary(data).unknown);
     if (box.hidden) return;
     const explanation = data.explanation || {};
     const risks = data.week_risks || [];
@@ -3279,7 +3276,7 @@
     const repair = $("planner-repair");
     repair.hidden = !explanation.repair_note;
     repair.textContent = explanation.repair_note || "";
-    byId("planner-generated").textContent = `计算时点 ${isoDate(data.now).slice(5)} ${isoClock(data.now)} · 只读 · ${data.timing_ms || 0} ms`;
+    byId("planner-generated").textContent = "";
     setStatus("正在预览，确认后才会保存。", false);
     renderStrip();
     renderSampleTabs();
@@ -3293,7 +3290,7 @@
       quick.replaceChildren();
       const later = data.today.suggestion?.at;
       if (later) {
-        quick.append(makeButton("btn btn-primary btn-compact", "试试 " + later + " 收工", () => setStopClock(later,0)));
+        quick.append(makeButton("btn btn-primary btn-compact", "延后到 " + later + " 结束", () => setStopClock(later,0)));
       }
       if (data.today.blocks?.length) {
         const schedule = make("details","today-only-plan");
@@ -3302,7 +3299,7 @@
         quick.append(schedule);
       }
       byId("planner-see-analysis").textContent = "查看七天方案分析";
-      setStatus("收工判断只看今天，保存计划前仍会校验未来七天。",false);
+      setStatus("",false);
     } else renderQuickActions(data);
     const prep = !data.today && data.preparation?.find(r => r.left > 0);
     if (prep) {
@@ -3748,7 +3745,7 @@
     if ($("open-planner")) return;
     const right = document.querySelector(".topbar__right");
     if (!right) return;
-    const button = makeButton("btn btn-outline btn-compact", "时间沙盘", () => openPlanner("real"));
+    const button = makeButton("btn btn-outline btn-compact", "任务排程", () => openPlanner("real"));
     button.id = "open-planner";
     button.title = "试走未来七天，确认后可保存个人计划";
     const settings = $("open-settings");
