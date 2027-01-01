@@ -30,6 +30,7 @@ import win32gui
 import win32process
 from PIL import Image, ImageFilter, ImageGrab, ImageOps
 
+from .reading_notice import ReadingNotice
 from .visual import Interrupted, VisualError, group_key, normalize, valid_title
 
 
@@ -735,6 +736,7 @@ class WeChatScreen:
         self.current_only = False
         self._session_title: str | None = None
         self._ready_timeout = ready_timeout
+        self._notice = ReadingNotice()
         self._main = 0
         self._previous_foreground = 0
         self._saved_cursor: tuple[int, int] | None = None
@@ -952,7 +954,7 @@ class WeChatScreen:
 
     def _screen(self) -> Image.Image:
         self._check_foreground()
-        image = ImageGrab.grab()
+        image = self._notice.grab(ImageGrab.grab)
         self._check_foreground()
         return image.convert("RGB")
 
@@ -1137,12 +1139,16 @@ class WeChatScreen:
             self._sleep(0.1)
         return win32gui.GetForegroundWindow() == hwnd
 
+    def set_reading_progress(self, theme, number, total, retry):
+        self._notice.update(theme, number, total, retry)
+
     def _prepare(self) -> None:
         if self._prepared:
             return
         self._main = self._find_waiting_main()
         self._previous_foreground = win32gui.GetForegroundWindow()
         self._saved_cursor = win32gui.GetCursorPos()
+        self._notice.show(self._main, _work_area_for(self._main))
         self._wait_for_user_quiet()
         self._show_main()
         self._ensure_main_geometry()
@@ -2513,6 +2519,12 @@ class WeChatScreen:
             return
 
     def close(self) -> None:
+        try:
+            self._release_desktop()
+        finally:
+            self._notice.close()
+
+    def _release_desktop(self) -> None:
         self._restore_read_width()
         if not self._prepared:
             return

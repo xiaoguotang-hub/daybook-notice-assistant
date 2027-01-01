@@ -382,6 +382,7 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
     visual_enabled = [source for source in visual_sources if source["enabled"]]
     wechat = {
         "mode": "visual",
+        "reading_theme": ctx.store.get_meta("wechat_reading_theme", "rhine"),
         "coverage": [coverage.row(ctx.store, source) for source in visual_enabled],
         "total": len(visual_sources),
         "enabled": len(visual_enabled),
@@ -1155,6 +1156,14 @@ class Handler(BaseHTTPRequestHandler):
                 "message": message.strip() or ("已开启开机自启" if action == "enable" else "已关闭开机自启"),
                 "autostart": info,
             })
+        if path == "/api/desktop/reading-theme":
+            from .reading_art import PALETTES
+            theme = payload.get("theme")
+            if not isinstance(theme, str) or theme not in PALETTES:
+                return self._json({"ok": False, "error": "未知的提示窗主题"}, status=400)
+            self.ctx.store.set_meta("wechat_reading_theme", theme)
+            self.server.light_cache = None
+            return self._json({"ok": True, "theme": theme})
         if path == "/api/desktop/preferences":
             updates: dict[str, Any] = {}
             if "close_action" in payload:

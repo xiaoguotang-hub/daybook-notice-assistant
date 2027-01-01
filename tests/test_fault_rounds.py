@@ -51,6 +51,15 @@ class FaultRounds(unittest.TestCase):
         self.store.commit_success(source_id=sid,until=NOW.timestamp()-10,tasks=[],analyzed_message_ids=[])
         return sid
 
+    def test_reading_notice_gets_only_theme_and_counts_including_retry(self):
+        self.store.set_meta("wechat_reading_theme", "garden")
+        progress = []
+        self.screen.set_reading_progress = lambda *args: progress.append(args)
+        self.screen.open_group = Mock(side_effect=[VisualError("模拟", "visual_empty"), None, None])
+        self.wx(2)
+        self.assertEqual(progress, [("garden",1,2,False), ("garden",2,2,False), ("garden",1,1,True)])
+        self.assertEqual(self.screen.closed, 1)
+
     def test_01_stop_on_title_mismatch(self):
         self.screen.open_group = Mock(side_effect=VisualError("模拟标题变化","visual_title_mismatch"))
         rows = self.wx(2)

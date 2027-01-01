@@ -4062,7 +4062,24 @@
     }
   }
 
+  // The desktop reader also runs at logon, before the web view may be open.
+  // Mirror only the theme ID, in order, so rapid changes cannot arrive reversed.
+  let mirroredTheme;
+  let themeWrite = Promise.resolve();
+  function mirrorReadingTheme() {
+    if (mirroredTheme === undefined) return;
+    const theme = window.NoticeTheme.current();
+    if (theme === mirroredTheme) return;
+    mirroredTheme = theme;
+    themeWrite = themeWrite.then(() => postJson("/api/desktop/reading-theme",{theme}))
+      .catch(() => { if (mirroredTheme === theme) mirroredTheme = null; });
+  }
+
   async function postJson(url, body) {
+    if (url === "/api/sync") {
+      mirrorReadingTheme();
+      await themeWrite;
+    }
     let response;
     try {
       response = await fetch(url, {
@@ -4192,6 +4209,10 @@
         if (!data.tasks.some((task) => task.id === taskId)) state.openHistories.delete(taskId);
       }
       state.data = data;
+      if (mirroredTheme === undefined && typeof data.wechat?.reading_theme === "string") {
+        mirroredTheme = data.wechat.reading_theme;
+        mirrorReadingTheme();
+      }
       state.connectionError = null;
       state.loading = false;
       const todayKey = new Date().toDateString();
@@ -4442,6 +4463,7 @@
     els.taskSearch.select();
   };
   window.addEventListener("notice-theme",()=>{
+    mirrorReadingTheme();
     renderGardenIndex();
     detailedMonth=false;
     redrawCalendar();

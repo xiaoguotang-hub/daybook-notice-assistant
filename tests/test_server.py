@@ -375,6 +375,16 @@ class TestServer(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/tasks/t_done/status", {"status": "open"})[0], 200)
         self.assertIn("t_done", [t["id"] for t in self.state()["tasks"]])
 
+    def test_wechat_reading_theme_roundtrip(self):
+        endpoint = "/api/desktop/reading-theme"
+        self.assertEqual(self.state()["wechat"]["reading_theme"], "rhine")
+        for name in ("garden", "tide", "farwave", "orbit", "folio", "blue", "rhine"):
+            self.assertEqual(self.request("POST", endpoint, {"theme": name})[0], 200)
+            self.assertEqual(self.state()["wechat"]["reading_theme"], name)
+        for invalid in ("unknown", ["blue"], None):
+            self.assertEqual(self.request("POST", endpoint, {"theme": invalid})[0], 400)
+        self.assertEqual(self.state()["wechat"]["reading_theme"], "rhine")
+
     def test_reminder_schedule_roundtrip_and_validation(self):
         endpoint = "/api/reminders/schedule"
         current = self.state()["reminders"]

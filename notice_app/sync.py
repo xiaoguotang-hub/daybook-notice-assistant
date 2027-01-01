@@ -953,6 +953,9 @@ class SyncService:
                         visual_screen.current_only = True
                     if scope == "suspect":
                         visual_screen.enhanced_read = True
+                    report_group = getattr(visual_screen, "set_reading_progress", None)
+                    if callable(report_group):
+                        theme = self.store.get_meta("wechat_reading_theme", "rhine")
                     queue = visual_sources
                     for second in (False, True):
                         label = "第二轮 · 微信补读" if second else "微信"
@@ -973,6 +976,8 @@ class SyncService:
                             try:
                                 if hasattr(visual_screen,"cycle_deadline"):
                                     visual_screen.cycle_deadline = self._deadline
+                                if callable(report_group):
+                                    report_group(theme, number, len(queue), second)
                                 captured = self.capture_visual_source(
                                     current, visual_screen, recheck=scope == "suspect",
                                     progress=(lambda text: progress(f"{label} {number}/{len(queue)} · {text.strip()}"))

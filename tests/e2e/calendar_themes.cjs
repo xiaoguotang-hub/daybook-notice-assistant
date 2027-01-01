@@ -474,6 +474,23 @@ async function run() {
     await page.emulateMedia({reducedMotion:"reduce"});
     await visible(".fh-print[data-motion=static]");
     console.log("Fourteen motion scenes and preferences passed");
+    // The overlay uses the last selected theme even before the next web view opens.
+    const readingThemes=[];
+    state.wechat.reading_theme="rhine";
+    await page.route("**/api/desktop/reading-theme",async r=>{
+      const body=r.request().postDataJSON();
+      assert.deepEqual(Object.keys(body),["theme"]);
+      readingThemes.push(body.theme);
+      state.wechat.reading_theme=body.theme;
+      await r.fulfill({json:{ok:true,theme:body.theme}});
+    });
+    await page.reload();await visible(".fh-print");
+    await click("#open-settings");await click('[data-settings-pane="theme"]');
+    const saved=page.waitForResponse(response=>response.url().endsWith("/api/desktop/reading-theme")
+      && response.request().postDataJSON().theme==="tide");
+    for(const theme of ["garden","orbit","tide"])await click('[data-theme-choice="'+theme+'"]');
+    await saved;
+    assert.deepEqual(readingThemes,["folio","garden","orbit","tide"]);
     state.runtime.last_error="模拟同步中断";
     await page.reload();await visible("#db-work > #banner.banner--danger");
     assert.deepEqual(writes,[]);assert.deepEqual(errors,[]);
