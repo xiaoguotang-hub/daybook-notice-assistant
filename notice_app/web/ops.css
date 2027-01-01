@@ -825,3 +825,26 @@ dialog.dialog::backdrop,#month-day::backdrop,#planner-dialog::backdrop {backgrou
 @media(max-width:510px) {
   .db-top.topbar #open-manual {padding-inline:.65em;font-size:13px}
 }
+
+/* The archive checkbox includes every matching page. The toolbar stays page-local. */
+#desk-tasks .bulk-archive-all:not([hidden]) {
+  display:inline-flex;align-items:center;gap:7px;min-height:34px;padding:0 8px 0 2px;
+  font-size:14px;font-weight:650;color:var(--ink);cursor:pointer;
+}
+#bulk-select-done-all {
+  margin:0;width:19px;height:19px;accent-color:var(--task-highlight);cursor:pointer;
+}
+#bulk-bar .bulk-archive-all:has(:disabled) {opacity:.65;cursor:default}
+#bulk-bar #bulk-count {font-variant-numeric:tabular-nums;white-space:nowrap}
+#bulk-bar #bulk-limit {order:1;width:100%;font-size:13px;color:var(--muted)}
+@media (max-width:480px) {
+  #desk-tasks .bulk-archive-all:not([hidden]) {padding:0;gap:4px;font-size:13px}
+  #bulk-bar #bulk-count {font-size:12px}
+}
+
+#desk-tasks #bulk-select-all.archive-picker {color:var(--task-highlight);min-height:34px;font-weight:650}
+#desk-tasks #bulk-select-all.archive-picker::before {
+  content:"";display:block;width:15px;height:15px;border:1.5px solid currentColor;border-radius:2px;
+  font-size:12px;line-height:13px;text-align:center;
+}
+#desk-tasks #bulk-select-all.archive-picker[aria-pressed=true]::before {content:"✓"}

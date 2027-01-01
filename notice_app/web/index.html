@@ -216,6 +216,14 @@
       <h1 id="task-mast-title">全部任务</h1>
       <span id="task-mast-total"></span>
       <div id="task-mast-art" aria-hidden="true"></div>
+      <div class="garden-frontispiece" aria-hidden="true">
+        <svg viewBox="0 0 300 280" fill="none">
+          <circle cx="95" cy="112" r="57" fill="#e89078"/>
+          <path d="M9 125h109m-85 6h52m18-30h104m-29-6h60M0 201h182" stroke="#ffedcf" stroke-width="2"/>
+          <path d="M31 68q12-2 20 4q5-10 16-14q-9 6-14 19q-10-8-22-9M115 62q10 1 14 7q7-6 16-6q-10 3-17 10q-4-7-13-11M78 90q10 0 18 6q4-8 16-11q-9 5-15 16q-6-7-19-11" fill="#184641"/>
+        </svg>
+      </div>
+      <nav id="garden-dates" aria-label="跳转到清单日期"></nav>
     </header>
     <section id="task-filters" class="task-filters" aria-label="任务视图与筛选">
       <div class="task-toolbar">
@@ -226,6 +234,14 @@
           <button type="button" data-status="overdue" aria-pressed="false">已逾期<span class="tab-count"></span></button>
           <button type="button" data-status="done" aria-pressed="false">已完成<span class="tab-count"></span></button>
         </nav>
+        <div id="garden-mode" role="group" aria-label="界园清单排版">
+          <button type="button" data-layout="scroll" aria-pressed="true" title="按日期阅读，可跳转到指定日期">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2v16M2 4h16v12H2m6-8h7m-7 4h5"/></svg>长卷
+          </button>
+          <button type="button" data-layout="index" aria-pressed="false" title="紧凑排列，保留全部快捷操作">
+            <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h3m2 0h11M2 10h3m2 0h11M2 15h3m2 0h11"/></svg>速览
+          </button>
+        </div>
         <div class="task-tools">
           <button id="bulk-select-all" type="button" title="选择当前列表中的未完成任务">全选当前</button>
           <select id="task-range" aria-label="日期范围">
@@ -264,7 +280,12 @@
     </section>
 
     <section id="bulk-bar" class="bulk-bar" aria-label="批量操作" hidden>
-      <span id="bulk-count"></span>
+      <label class="bulk-archive-all" hidden>
+        <input id="bulk-select-done-all" type="checkbox">
+        <span>全选</span>
+      </label>
+      <span id="bulk-count" role="status"></span>
+      <span id="bulk-limit" hidden>单次最多选择 500 项，请先筛选或按页选择。</span>
       <button id="bulk-clear-done" class="btn btn-outline btn-compact" type="button" title="从清单移除所选记录，保留复习进度" hidden>一键清理</button>
       <button id="bulk-restore-done" class="btn btn-primary btn-compact" type="button" hidden>一键还原</button>
       <button id="bulk-done" class="btn btn-primary btn-compact" type="button">完成所选</button>

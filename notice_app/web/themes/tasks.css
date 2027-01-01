@@ -153,23 +153,6 @@
 [data-theme=blue] #task-list .task-actions .btn-primary {background:#193bed;color:white}
 [data-theme=blue] #task-list .task-tag {background:#edf2ff;color:#1639d7}
 
-/* 界园 · paper and jade, a moon gate cut into each leaf. */
-[data-theme=garden] #main #desk-tasks {--task-highlight:#973342;--task-radius:7px;max-width:1600px}
-[data-theme=garden] #desk-tasks .task-mast {background:#fae6dd;border-radius:52px 4px 4px 52px;padding-left:30px}
-[data-theme=garden] #task-mast-title,[data-theme=garden] #task-list .task-title {font-family:var(--task-serif);letter-spacing:.08em}
-[data-theme=garden] #task-mast-total {font:600 15px/1.3 var(--task-serif);padding:3px 7px;border:1px solid;border-radius:4px;color:#ab3240}
-[data-theme=garden] #task-list {gap:18px}
-[data-theme=garden] #task-list > .task-card {
-  border:1px solid #d9c3ad;border-radius:4px 38px 4px 4px;
-  background:linear-gradient(219deg,#fce4db 0,transparent 120px),#fffdf7;
-}
-[data-theme=garden] #task-list .task-actions .btn-primary {background:#174641;color:#fff7ec}
-[data-theme=garden] #task-list .task-core-quote {font-family:var(--task-serif);font-size:15px}
-[data-theme=garden] #task-list .task-title {font-size:clamp(20px,1.55vw,24px);color:#174641}
-[data-theme=garden] #task-list .task-tag {border:1px solid #e5c7ba;background:none;color:#96333d;border-radius:3px}
-[data-theme=garden] #task-list .when {padding-right:5px}
-[data-theme=garden] #task-list .when__clock {font-family:Georgia,var(--task-serif);font-weight:500}
-
 /* 潮汐 · signal lanes with sample marks, segmented beats and luminous labels. */
 [data-theme=tide] #main #desk-tasks {--task-highlight:#d5ff00;--task-radius:0}
 [data-theme=tide] #desk-tasks .task-mast {padding-inline:0;color:#d5ff00;border-block:1px solid #45454e}
@@ -208,7 +191,7 @@
 [data-theme=farwave] #task-list .task-actions .btn-outline {border-color:var(--ink)}
 
 @container tasks (min-width: 1020px) {
-  :is([data-theme=rhine],[data-theme=garden],[data-theme=folio]) #task-list {grid-template-columns:repeat(2,minmax(0,1fr))}
+  :is([data-theme=rhine],[data-theme=folio]) #task-list {grid-template-columns:repeat(2,minmax(0,1fr))}
   [data-theme=folio] #task-list:not(:has(.empty,.group-heading)) {background:linear-gradient(var(--line),var(--line)) center / 1px 100% no-repeat}
 }
 @container tasks (min-width: 770px) {
@@ -257,19 +240,6 @@
   [data-theme=farwave] #task-list .task-card .when {border-right:0;border-left:2px dashed #17182c70;padding:0 0 0 20px}
   [data-theme=farwave] #task-list .when__clock:not(.is-soft) {font-size:32px}
 }
-@container tasks (min-width:1160px) {
-  [data-theme=garden] #task-list > .task-card {
-    grid-template-columns:minmax(0,1fr) 100px;
-    grid-template-areas:"back back" "tags when" "title when" "place when" "quote quote" "actions more";
-    column-gap:10px;
-  }
-  [data-theme=garden] #task-list .task-card__top {display:contents}
-  [data-theme=garden] #task-list .task-tags {grid-area:tags}
-  [data-theme=garden] #task-list .task-card .when {
-    grid-area:when;max-width:100%;align-self:start;display:grid;place-content:center;text-align:center;min-height:96px;
-    border:1px solid #dba49c;border-radius:50%;padding:7px;background:#fff5e9;
-  }
-}
 @container tasks (max-width:570px) {
   #task-list .task-actions .btn {padding-inline:8px;min-height:38px}
   #task-list .task-actions {gap:4px}
@@ -280,7 +250,6 @@
   #task-list .when__clock {font-size:20px}
   [data-theme=rhine] #task-list > .task-card {padding-left:14px}
   [data-theme=rhine] #task-list > .task-card::before {content:none}
-  [data-theme=garden] #task-list > .task-card {border-radius:4px 20px 4px 4px}
   [data-theme=orbit] #task-list > .task-card {padding-left:20px}
   [data-theme=tide] #task-list > .task-card {padding-left:24px}
 }
@@ -298,7 +267,6 @@
   #task-mast-total,[data-theme=folio] #task-mast-total,[data-theme=garden] #task-mast-total {font-size:13px}
   #desk-tasks #bulk-bar {gap:5px;padding:6px 0}
   #desk-tasks #bulk-bar .btn {padding-inline:8px}
-  [data-theme=garden] #desk-tasks .task-mast {padding-left:14px}
 }
 @media(prefers-reduced-motion:no-preference) {
   #task-mast-art[data-task-motion=full] svg {animation:task-print .65s cubic-bezier(.2,.65,.22,1) both}

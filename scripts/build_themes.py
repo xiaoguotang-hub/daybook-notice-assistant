@@ -7,8 +7,8 @@ LAYOUTS = ("rhine", "orbit", "folio", "blue")
 HOMES = tuple(f"home-{theme}" for theme in LAYOUTS)
 EDITIONS = ("garden", "tide", "farwave")
 FILES = {
-    "js": ("registry", "motion", *LAYOUTS, *HOMES, "editions", *EDITIONS, "tasks"),
-    "css": ("palettes", "shared", "chrome", *LAYOUTS, "home", *HOMES, "editions", *EDITIONS, "motion", "tasks"),
+    "js": ("registry", "motion", *LAYOUTS, *HOMES, "editions", *EDITIONS, "tasks", "garden-list"),
+    "css": ("palettes", "shared", "chrome", *LAYOUTS, "home", *HOMES, "editions", *EDITIONS, "motion", "tasks", "garden-list"),
 }
 
 

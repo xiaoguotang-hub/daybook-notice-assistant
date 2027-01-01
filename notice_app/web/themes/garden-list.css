@@ -1,0 +1,260 @@
+/* 界园. A hanging landscape and a continuous register use the same task DOM. */
+#garden-mode, #garden-dates, .garden-frontispiece, .garden-day {display:none}
+[data-theme=garden] #main #desk-tasks {
+  --task-highlight:#9f293c;--task-radius:0;--jade:#164a43;--paper-rule:#d9c9b2;
+  --print:"Noto Serif SC","Source Han Serif SC","STSong",SimSun,serif;
+  max-width:1890px;color:var(--jade);
+}
+[data-theme=garden] #desk-tasks .task-mast {padding:0;gap:14px;height:78px;margin:0;border-bottom:1px solid var(--jade)}
+[data-theme=garden] #task-mast-title {font:700 clamp(25px,2.35vw,43px)/1.15 var(--print);letter-spacing:.075em}
+[data-theme=garden] #task-mast-total {font:600 15px/1.3 var(--print);color:var(--task-highlight)}
+[data-theme=garden] #desk-tasks #task-filters {margin-bottom:0}
+[data-theme=garden] #desk-tasks .task-toolbar {position:relative;border-bottom:1px solid var(--jade);gap:0 16px;justify-content:flex-start}
+[data-theme=garden] #desk-tasks #tabs {gap:clamp(12px,1.6cqw,24px)}
+[data-theme=garden] #desk-tasks #tabs button {font:600 16px/1.4 var(--print);height:55px}
+[data-theme=garden] #desk-tasks #tabs .tab-count {font:14px Georgia,serif;font-variant-numeric:lining-nums}
+[data-theme=garden] #desk-tasks .task-tools {gap:13px;order:2;margin-left:auto}
+[data-theme=garden] #desk-tasks .task-query {background:none;border-bottom:1px solid #b4ac96;border-radius:0;width:clamp(115px,13cqw,182px);padding:0 2px}
+[data-theme=garden] #desk-tasks #garden-mode {display:flex;align-items:center;order:3;gap:0;flex:none}
+#garden-mode button {
+  background:none;box-shadow:none;min-height:36px;border:0;border-radius:0;color:#655c4f;
+  cursor:pointer;display:flex;align-items:center;gap:5px;white-space:nowrap;
+  padding:0 6px;font:600 14px/1.15 var(--font-sans);
+}
+#garden-mode svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.5}
+#garden-mode button[aria-pressed=true],#garden-mode button:hover {color:var(--task-highlight)}
+[data-theme=garden] #desk-tasks #bulk-bar {margin:0;background:#fff6e9;border-top:0}
+@container (max-width:1010px) {
+  [data-theme=garden] #desk-tasks #tabs {width:auto;border:0}
+  [data-theme=garden] #desk-tasks #garden-mode {order:1;margin-left:auto}
+  [data-theme=garden] #desk-tasks .task-tools {width:100%;gap:12px;padding:6px 0;border-top:1px solid var(--paper-rule)}
+  [data-theme=garden] #desk-tasks .task-query {flex:1;border:0}
+}
+@container (max-width:625px) {
+  [data-theme=garden] #desk-tasks #tabs {width:100%;justify-content:space-between}
+  [data-theme=garden] #desk-tasks #tabs button {height:43px;font-size:15px}
+  [data-theme=garden] #desk-tasks #garden-mode {order:3}
+  [data-theme=garden] #desk-tasks .task-tools {width:auto;flex:1;gap:8px;border:0}
+  [data-theme=garden] #desk-tasks .task-toolbar {gap:0 7px}
+  #garden-mode button {padding-inline:4px;font-size:13px}
+  #garden-mode svg {display:none}
+}
+@container (max-width:420px) {
+  [data-theme=garden] #desk-tasks #garden-mode {position:absolute;right:0;top:-55px}
+  [data-theme=garden] #desk-tasks #tabs button {font-size:14px}
+  [data-theme=garden] #desk-tasks .task-tools {gap:5px}
+}
+
+@media(max-width:490px) {
+  [data-theme=garden] #desk-tasks .task-mast {height:70px}
+  [data-theme=garden] #task-mast-art {display:none}
+}
+
+/* The painted margin doubles as a date index. It can scroll independently on busy days. */
+@media(min-width:1040px) and (min-height:595px) {
+  [data-theme=garden] #main #desk-tasks[data-garden-layout=scroll]:not([hidden]) {
+    display:grid;grid-template-columns:clamp(228px,22vw,398px) minmax(0,1fr);
+    grid-template-rows:auto auto minmax(0,1fr);column-gap:clamp(27px,3.1vw,62px);align-items:start;
+    padding:0 var(--ops-pad) 0 0;min-height:calc(100svh - var(--desk-top,72px));
+  }
+  [data-theme=garden] #desk-tasks[data-garden-layout=scroll] > :is(#task-region,#bulk-bar,#task-filters) {grid-column:2}
+  [data-theme=garden] #desk-tasks[data-garden-layout=scroll] > #task-filters {padding-top:10px}
+  [data-theme=garden] #desk-tasks[data-garden-layout=scroll] > #task-region {padding-bottom:100px;grid-row:3}
+  [data-theme=garden] #desk-tasks[data-garden-layout=scroll] .task-mast {
+    grid-column:1;grid-row:1/4;position:sticky;top:0;height:calc(100svh - var(--desk-top,72px));
+    display:grid;grid-template-rows:59% minmax(0,1fr);grid-template-columns:1fr;
+    background:#fff8ec;border:0;border-right:1px solid #dac6ac;gap:0;
+  }
+  [data-theme=garden] [data-garden-layout=scroll] #task-mast-art {display:none}
+  [data-theme=garden] [data-garden-layout=scroll] #task-mast-title {
+    grid-area:1/1;align-self:start;justify-self:end;writing-mode:vertical-rl;
+    margin:clamp(26px,5vh,68px) 15% 0 0;color:#133d37;font:700 clamp(32px,min(3vw,5.1vh),62px)/1.1 var(--print);
+    letter-spacing:.13em;
+  }
+  [data-theme=garden] [data-garden-layout=scroll] #task-mast-total {
+    position:absolute;top:clamp(28px,5.4vh,73px);right:calc(15% + clamp(48px,min(4vw,6.8vh),82px));
+    width:1.6em;text-align:center;letter-spacing:.03em;background:#a22d3d;color:#fff7e9;
+    outline:1px solid #a22d3d;outline-offset:2px;line-height:1.3;font-weight:600;padding:4px 0;white-space:normal;overflow-wrap:anywhere;
+  }
+  [data-theme=garden] .garden-frontispiece {
+    grid-area:1/1;display:block;position:relative;align-self:stretch;overflow:hidden;z-index:-1;
+    background:linear-gradient(#fbe8d8 0%,#ffe9da 41%,#fff8ec 96%);
+  }
+  .garden-frontispiece svg {position:absolute;top:0;width:100%;height:auto;left:-6%}
+  .garden-frontispiece::before {
+    content:"";position:absolute;inset:0 9px 0 auto;border-right:1px solid #c89a6952;z-index:1;
+  }
+  .garden-frontispiece::after {
+    content:"";position:absolute;inset:25% 0 0;background:url(/assets/garden.jpg) 72% 53%/cover;
+    mask-image:linear-gradient(transparent 1%,#0004 18%,#000 42% 68%,transparent 99%);mix-blend-mode:multiply;
+  }
+  [data-theme=garden] [data-garden-layout=scroll] #garden-dates {
+    display:block;grid-area:2/1;align-self:stretch;overflow:auto;overscroll-behavior:contain;
+    padding:0 12% 20px;scrollbar-width:thin;scrollbar-color:#c9ad96 transparent;
+  }
+  #garden-dates button {
+    display:grid;grid-template-columns:1fr auto 1fr;align-items:baseline;gap:8px;
+    border:0;border-bottom:1px solid var(--paper-rule);box-shadow:none;border-radius:0;
+    color:var(--jade);background:none;width:100%;padding:11px 0;cursor:pointer;text-align:left;
+    font:normal clamp(18px,1.55vw,26px)/1.2 Georgia,var(--print);font-variant-numeric:lining-nums tabular-nums;
+  }
+  #garden-dates b {font:600 15px/1.4 var(--print)}
+  #garden-dates small {font:14px/1.4 var(--font-sans);text-align:right;color:var(--muted)}
+  #garden-dates button:is(:hover,[aria-current]),#garden-dates button:is(:hover,[aria-current]) small {color:var(--task-highlight)}
+  #garden-dates button {position:relative}
+  #garden-dates button[aria-current]::before {
+    content:"";position:absolute;left:-15px;top:calc(50% - 3px);width:7px;height:7px;background:currentColor;transform:rotate(45deg);
+  }
+}
+[data-theme=garden] [data-garden-layout=scroll] .garden-day {
+  display:flex;align-items:baseline;gap:12px;margin:0;padding:22px 0 11px;
+  color:var(--jade);font:normal 15px/1.3 var(--font-sans);scroll-margin-top:66px;
+}
+.garden-day b {font:700 clamp(22px,1.75vw,29px)/1.3 var(--print);letter-spacing:.07em}
+.garden-day span {color:var(--task-highlight);font:500 16px/1.4 var(--print)}
+.garden-day i {flex:1;border-bottom:1px solid #b99869;align-self:center;position:relative}
+.garden-day i::before {content:"";width:6px;height:6px;background:#b99869;position:absolute;left:0;top:-2.5px;transform:rotate(45deg)}
+.garden-day small {color:var(--muted);font-size:13px}
+[data-theme=garden] [data-garden-layout=scroll] #task-list > .group-heading {display:none}
+[data-theme=garden] #task-list {gap:0;display:block}
+[data-theme=garden] #task-list > .task-card {
+  --time-width:clamp(84px,9cqw,132px);
+  position:relative;background:none;border:0;border-bottom:1px solid var(--paper-rule);border-radius:0;box-shadow:none;
+  padding:16px 0 16px 34px;column-gap:18px;align-items:center;
+  grid-template-columns:var(--time-width) minmax(0,1fr) auto;
+  grid-template-areas:"back back back" "when title actions" "when tags place" "when quote more";
+}
+[data-theme=garden] #task-list > .task-card:hover {background:#f4ead978}
+[data-theme=garden] #task-list > .task-card:has(.task-select:checked) {background:#e4ede0;box-shadow:none}
+[data-theme=garden] #task-list .task-card__top {display:contents}
+[data-theme=garden] #task-list .task-tags {grid-area:tags;gap:4px 9px;margin:2px 0;align-self:center}
+[data-theme=garden] #task-list .task-select {position:absolute;z-index:1;top:24px;left:4px;width:17px;height:17px;accent-color:var(--jade)}
+[data-theme=garden] #task-list .task-card .when {
+  grid-area:when;max-width:none;text-align:left;align-self:stretch;display:block;padding-top:4px;min-width:0;
+}
+[data-theme=garden] #task-list .task-card .when__clock {
+  font:normal clamp(21px,2.05cqw,32px)/1.1 Georgia,serif;letter-spacing:-.03em;
+  font-variant-numeric:lining-nums tabular-nums;color:var(--jade);margin:0;
+}
+[data-theme=garden] #task-list .task-card .when__clock.is-soft,
+[data-theme=garden] #task-list .task-card .when__date {font:500 13px/1.55 var(--font-sans);color:var(--muted);letter-spacing:0}
+[data-theme=garden] #task-list .task-title {margin:0;font:700 clamp(19px,1.65cqw,24px)/1.45 var(--print);letter-spacing:.025em;color:var(--jade)}
+[data-theme=garden] #task-list .task-tag,
+[data-theme=garden] #task-list .countdown {background:none;padding:0;color:var(--muted);border:0;font-size:13px;font-weight:400}
+[data-theme=garden] #task-list .task-tag--needs_review,
+[data-theme=garden] #task-list .countdown.is-overdue {color:#9d2933}
+[data-theme=garden] #task-list .countdown::before {content:"·";padding-right:7px}
+[data-theme=garden] #task-list .task-tag--must_do:has(+.countdown) {display:none}
+[data-theme=garden] #task-list .task-tags .category-select {
+  color:#37655d;background:none;border:0;padding:0 2px 0 0;height:27px;font-size:13px;
+}
+[data-theme=garden] #task-list .priority-star {min-width:18px;width:18px;height:24px;min-height:24px}
+[data-theme=garden] #task-list .priority-icon {width:16px}
+[data-theme=garden] #task-list .task-core-quote {margin:0;color:#6b6055;line-height:1.55;-webkit-line-clamp:1}
+[data-theme=garden] #task-list .task-place,[data-theme=garden] #task-list .completed-meta {justify-self:end;font-size:13px;max-width:225px}
+[data-theme=garden] #task-list .task-actions {gap:6px;margin:0;justify-self:end}
+[data-theme=garden] #task-list .task-actions .btn {
+  border:0;box-shadow:none;border-radius:0;min-height:34px;line-height:1.3;padding:5px 7px;background:none;
+  color:var(--jade);font-size:14px;transition:background-color .15s,color .15s;
+}
+[data-theme=garden] #task-list .task-actions .btn-primary {background:var(--jade);color:#fff8ef;padding-inline:14px}
+[data-theme=garden] #task-list .task-actions .btn-confirm {background:#a02d3a;color:#fffaf3;padding-inline:14px}
+[data-theme=garden] #task-list .task-actions .btn-subtle {color:#6d6456}
+[data-theme=garden] #task-list .task-actions .btn:hover {background:#f1dbca;color:#762032;filter:none}
+[data-theme=garden] #task-list .task-more {margin:0}
+[data-theme=garden] #task-list .task-more:not([open]) {justify-self:end}
+[data-theme=garden] #task-list .task-more>summary {font-size:13px;padding:4px 7px}
+[data-theme=garden] #task-list .task-more[open] {margin-top:14px}
+[data-theme=garden] #task-list .task-more[open]>summary {padding-left:0;color:var(--task-highlight)}
+[data-theme=garden] #task-list .task-card[data-status=done] .task-title {color:#71685e}
+[data-theme=garden] [data-garden-layout=scroll] #task-list .task-card:not([data-status=done]) .when:has(.when__clock) .when__date {display:none}
+[data-theme=garden] [data-garden-layout=scroll] #task-list .task-card .when {
+  position:relative;border-right:1px solid #b0bbac;
+}
+[data-theme=garden] [data-garden-layout=scroll] #task-list .task-card .when::before {
+  content:"";position:absolute;right:-5px;top:12px;width:9px;height:9px;border-radius:50%;background:var(--jade);
+  outline:3px solid #fff6ec;
+}
+[data-theme=garden] [data-garden-layout=scroll] #task-list .task-card[data-status=needs_review] .when::before {background:var(--task-highlight)}
+[data-theme=garden] [data-garden-layout=scroll] #task-list .task-card[data-status=done] .when::before {background:#a69a87}
+
+/* Keep navigation and the selection in sight while a date moves underneath. */
+@media (min-height:595px) {
+  [data-theme=garden] #desk-tasks #task-filters {position:sticky;top:0;z-index:9;background:var(--bg)}
+  [data-theme=garden] #desk-tasks #bulk-bar {top:var(--garden-toolbar,0px)}
+  [data-theme=garden] #desk-tasks :is(.task-card,.garden-day,#task-list) {scroll-margin-top:var(--garden-offset,125px)}
+  [data-theme=garden] #main:has(#desk-tasks:not([hidden])) {scroll-padding-top:0}
+}
+@container tasks (min-width:536px) {
+  [data-theme=garden] [data-garden-layout=scroll] #task-list .task-card:has(+.task-card):not(.is-expanded) .when::after {
+    content:"";position:absolute;width:1px;background:#b0bbac;right:-1px;top:100%;height:34px;
+  }
+  [data-theme=garden] [data-garden-layout=scroll] #task-list .task-card[data-status=needs_review] .when::before {
+    width:5px;height:5px;right:-3px;top:14px;
+    background:#ffda9b;outline:0;box-shadow:0 -4px 0 1px #ad3649,4px -1px 0 1px #ad3649,2px 4px 0 1px #ad3649,-2px 4px 0 1px #ad3649,-4px -1px 0 1px #ad3649;
+  }
+}
+
+/* In the compact register dates, subjects and actions share the same baselines. */
+[data-theme=garden] [data-garden-layout=index] #task-list > .task-card {
+  --time-width:clamp(108px,10cqw,142px);padding-block:9px;column-gap:14px;
+  grid-template-areas:"back back back back" "when title actions more" "when tags place place";
+  grid-template-columns:var(--time-width) minmax(0,1fr) auto auto;
+}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-card .when {display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2px;padding:0}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-card .when__clock:not(.is-soft) {font-size:19px}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-title {font:600 clamp(16px,1.22cqw,19px)/1.4 var(--font-sans)}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-select {top:17px}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-core-quote {display:none}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-actions {gap:2px}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-actions .btn {font-size:14px;padding-inline:7px;min-height:32px}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-actions .btn-primary {color:var(--jade);background:none;font-weight:750}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-actions .btn-confirm {color:var(--task-highlight);background:none;font-weight:750}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-actions .btn:hover {background:#f1dbca}
+[data-theme=garden] [data-garden-layout=index] #task-list .task-tags {margin:0}
+@container tasks (min-width:1100px) {
+  [data-theme=garden] [data-garden-layout=index] #task-list > .task-card {
+    grid-template-columns:115px minmax(0,1fr) minmax(175px,.73fr) 275px 90px;
+    grid-template-areas:"back back back back back" "when title tags actions more" "when place tags actions more";
+  }
+  [data-theme=garden] [data-garden-layout=index] #task-list :is(.task-place,.completed-meta) {justify-self:start;max-width:100%}
+  [data-theme=garden] [data-garden-layout=index] #task-list .task-select {top:24px}
+}
+@container tasks (max-width:796px) {
+  [data-theme=garden] #desk-tasks[data-garden-layout] #task-list > .task-card {
+    grid-template-columns:85px minmax(0,1fr) auto;
+    grid-template-areas:"back back back" "when title title" "when tags tags" "when place place" "when quote quote" "when actions more";
+    column-gap:12px;
+  }
+  [data-theme=garden] #task-list :is(.task-place,.completed-meta) {justify-self:start;max-width:100%}
+  [data-theme=garden] #task-list .task-actions {justify-self:start;gap:3px;margin-top:6px}
+  [data-theme=garden] #task-list .task-card .when {padding-right:5px}
+  [data-theme=garden] #task-list .task-select {top:20px}
+  [data-theme=garden] [data-garden-layout=index] #task-list .task-card .when {justify-content:flex-start}
+}
+@container tasks (max-width:535px) {
+  [data-theme=garden] #desk-tasks[data-garden-layout] #task-list > .task-card {
+    padding-left:0;grid-template-columns:minmax(0,1fr) auto;
+    grid-template-areas:"back back" "when more" "title title" "tags tags" "place place" "quote quote" "actions actions";
+    column-gap:5px;
+  }
+  [data-theme=garden] #desk-tasks[data-garden-layout] #task-list .task-card .when {
+    padding:0;display:flex;align-items:center;flex-direction:row;gap:8px;border:0;
+  }
+  [data-theme=garden] #desk-tasks #task-list .task-card .when::before {content:none}
+  [data-theme=garden] #desk-tasks #task-list .task-card:has(.task-select) .when {margin-left:31px}
+  [data-theme=garden] #desk-tasks #task-list .task-title {margin:7px 0 3px}
+  [data-theme=garden] #task-list .task-actions .btn {padding-inline:9px;min-height:38px}
+  [data-theme=garden] #task-list .task-actions {margin-top:9px}
+  [data-theme=garden] #task-list .task-core-quote {margin-top:3px}
+  [data-theme=garden] #task-list .task-select {top:20px}
+  [data-theme=garden] [data-garden-layout=index] #task-list .task-select {top:13px}
+  [data-theme=garden] #task-list .task-card:has(.month-back) .task-select {position:static}
+  [data-theme=garden] #desk-tasks #task-list .task-card:has(.month-back) .when {margin-left:0}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .task-mast:has([data-task-motion=full]) .garden-frontispiece::after {animation:unroll-landscape .95s cubic-bezier(.22,.68,.23,1) both}
+  .task-mast:has([data-task-motion=full]) .garden-frontispiece svg {animation:garden-sunrise .85s ease-out both}
+}
+@keyframes unroll-landscape {from {clip-path:inset(0 0 100%)} to {clip-path:inset(0)}}
+@keyframes garden-sunrise {from {translate:0 20px;opacity:0} to {translate:0 0;opacity:1}}

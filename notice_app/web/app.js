@@ -36,6 +36,7 @@
     editTaskId: null,
     filters: { query: "", source: "" },
     selectedTasks: new Set(),
+    archiveSelectionScope: null,
     snoozeTaskIds: [],
     snoozeBulk: false,
     bulkBusy: false,
@@ -75,6 +76,7 @@
     bulkBar: $("bulk-bar"),
     bulkCount: $("bulk-count"),
     bulkSelectAll: $("bulk-select-all"),
+    bulkAllDone: $("bulk-select-done-all"),
     bulkClearDone: $("bulk-clear-done"),
     bulkRestoreDone: $("bulk-restore-done"),
     bulkDone: $("bulk-done"),
@@ -1260,13 +1262,29 @@
       {id:"desk-in",duration:165,easing:"cubic-bezier(.2,.7,.25,1)"});
   }
 
+  function renderGardenIndex() {
+    window.GardenList?.index(state.data?.tasks || [], task => {
+      if (state.filters.kind === "events") return Date.parse(task.event_start?.at);
+      if (task.user_status === "done") return handlesTime(task) || NaN;
+      return primaryTimestamp(task);
+    });
+  }
+
   function drawList(buckets=computeBuckets(state.data?.tasks||[])) {
     renderCategories();
     renderTabs();
     renderTaskList(buckets,state.data);
+    renderGardenIndex();
     renderSeriesBanners(state.data);
-    pruneSelectionToVisible(state.selectedTasks, renderedSelectableIds());
-    renderBulkBar();
+    const matches = state.statusView === "done" ? matchingDoneTasks() : [];
+    if (acrossArchivePages() && matches.length <= ARCHIVE_BULK_LIMIT) {
+      // Refresh may remove IDs. Never include new arrivals without another explicit selection.
+      pruneSelectionToVisible(state.selectedTasks, matches.map(task => task.id));
+    } else {
+      state.archiveSelectionScope = null;
+      pruneSelectionToVisible(state.selectedTasks, renderedSelectableIds());
+    }
+    renderBulkBar(matches);
     monthView.listDirty=false;
   }
 
@@ -2677,9 +2695,8 @@
   }
 
   // <bulk-selection-logic>
-  // Selection is scoped to the open tasks rendered in the current tab and
-  // filter.  There is no hidden cross-page selection.  These helpers are pure
-  // so the Node logic tests can exercise them without a browser DOM.
+  // Ordinary selection stays on the rendered page. An explicit archive
+  // selection uses a fixed set of IDs limited to the current filter.
   function pruneSelectionToVisible(selected, visibleIds) {
     const visible = new Set(visibleIds);
     for (const id of [...selected]) {
@@ -2710,8 +2727,26 @@
     return state.statusView === "done" ? "done" : "open";
   }
 
-  function selectedBulkTasks() {
+  const ARCHIVE_BULK_LIMIT = 500;
+
+  function archiveScope() {
+    return JSON.stringify([state.timeRange, state.filters]);
+  }
+
+  function acrossArchivePages() {
+    return state.statusView === "done" && state.archiveSelectionScope === archiveScope();
+  }
+
+  function matchingDoneTasks() {
+    const now = new Date();
+    return (state.data?.tasks || []).filter(task => taskMatchesView(task, state.timeRange, "done", now));
+  }
+
+  function selectedBulkTasks(matches) {
     if (!state.data) return [];
+    if (acrossArchivePages()) {
+      return (matches || matchingDoneTasks()).filter(task => state.selectedTasks.has(task.id));
+    }
     const visibleSelected = new Set(
       visibleSelectedIds(state.selectedTasks, renderedSelectableIds())
     );
@@ -2720,17 +2755,39 @@
     );
   }
 
-  function renderBulkBar() {
-    const selected = selectedBulkTasks();
+  function renderBulkBar(archiveMatches) {
+    const completed = selectionStatus() === "done";
+    const matches = archiveMatches ?? (completed ? matchingDoneTasks() : []);
+    const selected = selectedBulkTasks(matches);
     const selectable = renderedSelectableIds();
+    const cancel = completed && selectable.length > 0 && selectable.every(id => state.selectedTasks.has(id));
+    const all = els.bulkAllDone;
+    const overLimit = matches.length > ARCHIVE_BULK_LIMIT;
+    if (!selected.length) state.archiveSelectionScope = null;
     els.bulkBar.hidden = selected.length === 0;
     els.bulkSelectAll.hidden = !selectable.length;
-    const completed = selectionStatus() === "done";
-    const cancel = completed && selected.length === selectable.length;
-    els.bulkCount.textContent = `已选 ${selected.length} 项`;
+    const paged = completed && matches.length > selectable.length;
+    const offerAll = paged && !selected.length && !overLimit;
+    const holder = offerAll ? els.taskFilters.querySelector(".task-filter-note") : els.bulkBar;
+    const label = all.parentElement;
+    if (label.parentElement !== holder) holder.prepend(label);
+    label.querySelector("span").textContent = offerAll ? `全选，共 ${matches.length} 项（含其他页）` : "全选";
+    label.hidden = !completed;
+    all.checked = !!selected.length && selected.length === matches.length;
+    all.indeterminate = completed && selected.length > 0 && !all.checked;
+    all.disabled = state.bulkBusy || overLimit;
+    all.setAttribute("aria-describedby", overLimit ? "bulk-count bulk-limit" : "bulk-count");
+    all.parentElement.title = all.checked ? "取消全部选择" : "选择筛选范围内的全部已完成任务（含其他页）";
+    $("bulk-limit").hidden = !overLimit;
+    const scope = acrossArchivePages() ? "跨页已选" : "已选";
+    els.bulkCount.textContent = completed ? `${scope} ${selected.length} / ${matches.length} 项` : `已选 ${selected.length} 项`;
     els.bulkSelectAll.disabled = state.bulkBusy;
-    els.bulkSelectAll.textContent = cancel ? "取消全选" : "全选当前";
+    els.bulkSelectAll.classList.toggle("archive-picker", completed);
+    els.bulkSelectAll.textContent = cancel ? (paged ? "取消本页" : "取消全选")
+      : completed ? (paged ? "全选本页" : "全选") : "全选当前";
     els.bulkSelectAll.title = cancel ? "取消本页选择" : completed ? "选择本页已完成任务" : "选择当前列表中的未完成任务";
+    if (completed) els.bulkSelectAll.setAttribute("aria-pressed", String(cancel));
+    else els.bulkSelectAll.removeAttribute("aria-pressed");
     for (const button of els.bulkBar.querySelectorAll("button")) {
       const isArchiveAction = button === els.bulkClearDone || button === els.bulkRestoreDone;
       button.hidden = completed !== isArchiveAction;
@@ -4288,6 +4345,7 @@
     els.taskSearch.select();
   };
   window.addEventListener("notice-theme",()=>{
+    renderGardenIndex();
     detailedMonth=false;
     redrawCalendar();
     renderOverview();
@@ -5624,14 +5682,35 @@
     if (!ids.length) return;
     openSnoozeDialog(ids, true);
   });
+  function syncSelectionBoxes() {
+    for (const box of els.taskList.querySelectorAll("input[data-select-task]")) {
+      box.checked = state.selectedTasks.has(box.dataset.selectTask);
+    }
+    renderBulkBar();
+  }
+
+  els.bulkAllDone.addEventListener("change", () => {
+    if (state.bulkBusy || selectionStatus() !== "done") return;
+    const matches = matchingDoneTasks();
+    if (matches.length > ARCHIVE_BULK_LIMIT) return renderBulkBar();
+    state.selectedTasks.clear();
+    state.archiveSelectionScope = null;
+    if (els.bulkAllDone.checked) {
+      for (const task of matches) state.selectedTasks.add(task.id);
+      if (matches.length > renderedSelectableIds().length) state.archiveSelectionScope = archiveScope();
+    }
+    syncSelectionBoxes();
+  });
   els.bulkSelectAll.addEventListener("click", () => {
-    if (selectionStatus() === "done" && renderedSelectableIds().every(id => state.selectedTasks.has(id))) {
-      state.selectedTasks.clear();
+    const pageIds = renderedSelectableIds();
+    if (selectionStatus() === "done" && pageIds.every(id => state.selectedTasks.has(id))) {
+      for (const id of pageIds) state.selectedTasks.delete(id);
+    } else if (acrossArchivePages()) {
+      for (const id of pageIds) state.selectedTasks.add(id);
     } else {
       selectAllVisible(state.selectedTasks, renderedSelectableIds());
     }
-    state.signature = "";
-    renderAll();
+    syncSelectionBoxes();
   });
   els.bulkClear.addEventListener("click", () => {
     state.selectedTasks.clear();

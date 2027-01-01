@@ -132,6 +132,8 @@ async function run() {
     const boxes = checked => find("#task-list .task-select" + (checked ? ":checked" : ""))
       .evaluateAll(nodes => nodes.map(n => n.dataset.selectTask).sort());
     const buttons = () => find("#bulk-bar button:visible").evaluateAll(nodes => nodes.map(n => n.id).sort());
+    const selectDone = find("#bulk-select-done-all");
+    const mixed = () => selectDone.evaluate(box => box.indeterminate);
     const reset = async () => {
       await find("#bulk-bar").waitFor({ state: "hidden" });
       assert.deepEqual(await boxes(true), []);
@@ -181,11 +183,16 @@ async function run() {
         assert(await find(button("old2", "reopen")).isVisible());
         await click(card("old1") + " .task-select");
         assert.deepEqual(await boxes(true), ["old1"]);
-        await click("#bulk-select-all");
+        assert(await selectDone.isVisible() && await mixed(), label + " partial selection");
+        await selectDone.click();
+        assert(await selectDone.isChecked() && !(await mixed()), label + " select all");
         assert.deepEqual(await boxes(true), ["old1", "old2", "old3", "old4"]);
         assert.deepEqual(await buttons(), ["bulk-clear-done", "bulk-restore-done"]);
         await checkWidth(page, label + " done");
         for (const id of ["#bulk-clear-done", "#bulk-restore-done"]) await find(id).click({ trial: true });
+        await selectDone.click();
+        await reset();
+        await click("#bulk-select-all");
         await tab("open");
         await reset();
         await tab("done");
@@ -240,6 +247,7 @@ async function run() {
 
     await tab("open");
     await click("#bulk-select-all");
+    assert.equal(await selectDone.isVisible(), false);
     assert.deepEqual(await boxes(true), ["accept", "active", "later", "old2", "old4", "undated"]);
     assert.deepEqual(await buttons(), ["bulk-clear", "bulk-dismiss", "bulk-done", "bulk-snooze"]);
     await click("#bulk-clear");
@@ -281,6 +289,100 @@ async function run() {
     await post(".toast button", "/api/tasks/bulk", { ids, action: "undo", undo: "offline" });
     await find("#task-list .brief-foot").waitFor();
     await reset();
+
+    // Explicit archive selection can cross pages. The toolbar acts on this page only.
+    assert(await selectDone.isVisible());
+    await selectDone.click();
+    assert.match(await find("#bulk-count").innerText(), /跨页已选 53 \/ 53/);
+    await selectDone.click();
+    await reset();
+    const pageButtons = find("#task-list .brief-foot button");
+    await click("#bulk-select-all");
+    assert(await mixed());
+    await selectDone.click();
+    assert.match(await find("#bulk-count").innerText(), /跨页已选 53 \/ 53/);
+    await pageButtons.first().click();
+    assert.equal((await boxes(true)).length, 50);
+    await click("#bulk-select-all");
+    assert.equal((await boxes(true)).length, 0);
+    assert.match(await find("#bulk-count").innerText(), /跨页已选 3 \/ 53/);
+    await selectDone.click();
+    await selectDone.click();
+    await reset();
+    await click("#bulk-select-all");
+    await selectDone.click();
+    await pageButtons.last().click();
+    assert.equal((await boxes(true)).length, 3);
+    await find("#task-search").fill("历史");
+    assert.equal((await boxes(true)).length, 50);
+    assert(await mixed());
+    await selectDone.click();
+    assert.match(await find("#bulk-count").innerText(), /跨页已选 51 \/ 51/);
+    const archiveIds = state.tasks.filter(t => t.id.startsWith("archive")).map(t => t.id);
+    await post("#bulk-clear-done", "/api/tasks/bulk", { action: "clear_done", ids: archiveIds });
+    await reset();
+    await find("#task-search").fill("");
+    assert.deepEqual(await boxes(false), ["active", "review"]);
+
+    // Never truncate a large archive or silently split it into multiple writes.
+    for (let i = 0; i < 499; i++) state.tasks.push(task("limit" + i, "测试 " + i, "done"));
+    await page.reload();
+    await click("#desk-list");
+    await tab("done");
+    const requests = writes.length;
+    await click("#bulk-select-all");
+    assert(await selectDone.isDisabled());
+    assert(await find("#bulk-limit").isVisible());
+    assert.match(await find("#bulk-count").innerText(), /50 \/ 501/);
+    await click("#bulk-select-all");
+    await reset();
+    await find("#task-search").fill("测试");
+    await click("#bulk-select-all");
+    assert(await selectDone.isEnabled());
+    assert.equal(await find("#bulk-limit").isVisible(), false);
+    await selectDone.click();
+    assert.match(await find("#bulk-count").innerText(), /跨页已选 499 \/ 499/);
+    await tab("open");
+    await reset();
+    // Garden changes typography and grouping in place. Navigation, selections and
+    // disclosures survive a layout change, but a different theme has no date rail.
+    state.tasks = Array.from({length:24}, (_, i) => {
+      const item = task("garden" + i, "课题进度 " + i, i % 2 ? "must_do" : "needs_review");
+      item.deadline.at = "2032-03-" + String(1 + Math.floor(i / 2)).padStart(2, "0") + "T12:00:00+08:00";
+      return item;
+    });
+    await page.reload();
+    await click("#desk-list");
+    await page.evaluate(() => window.NoticeTheme.apply("garden"));
+    await tab("open");
+    const mode = name => find("#garden-mode [data-layout=" + name + "]");
+    await find("#garden-dates button").first().waitFor();
+    assert.equal(await find("#garden-dates button").count(),12);
+    await find("#garden-dates button").nth(6).click();
+    await find("#garden-dates button[aria-current][aria-controls=garden-day-6]").waitFor();
+    const dateY = (await find("#garden-day-6").boundingBox()).y;
+    const toolbar = await find("#task-filters").boundingBox();
+    assert(dateY >= toolbar.y + toolbar.height - 1 && dateY < toolbar.y + toolbar.height + 30);
+    await click(card("garden12") + " .task-select");
+    for (const width of [1440, 1100, 790, 550, 375]) {
+      await page.setViewportSize({ width, height:800 });
+      for (const layout of ["index", "scroll"]) {
+        await mode(layout).click();
+        assert.equal(await mode(layout).getAttribute("aria-pressed"), "true");
+        assert.deepEqual(await boxes(true), ["garden12"]);
+        await checkWidth(page, "Garden " + layout + " " + width);
+        for (const action of reviewActions) await find(button("garden0", action)).click({trial:true});
+      }
+    }
+    await mode("index").click();
+    await page.reload();
+    await click("#desk-list");
+    await find("#task-list .task-select").first().waitFor();
+    assert.equal(await mode("index").getAttribute("aria-pressed"), "true");
+    await page.evaluate(() => window.NoticeTheme.apply("blue"));
+    assert.equal(await find(".garden-day").count(), 0);
+    assert.equal(await mode("index").isVisible(), false);
+    assert.equal(writes.length, requests);
     assert.deepEqual(errors, []);
     console.log("Task actions, scoped selection and bulk requests passed");
   } catch (error) {
