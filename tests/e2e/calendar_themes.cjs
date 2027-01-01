@@ -62,6 +62,11 @@ async function run() {
         await page.setViewportSize({width,height});
         await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
         const clipped = await page.evaluate(()=>{
+          const mark=document.querySelector(".db-wordmark .db-symbol");
+          const bounds=mark.getBoundingClientRect();
+          if (bounds.width<18 || bounds.right>innerWidth || bounds.left<0 ||
+              getComputedStyle(mark.querySelector("rect")).fill===getComputedStyle(mark.querySelector("path")).fill)
+            throw new Error("Missing or unreadable application mark");
           const main=document.getElementById("main");
           main.scrollTop=100;
           const root=document.getElementById("db-home"),box=root.getBoundingClientRect();
@@ -76,7 +81,10 @@ async function run() {
       await page.setViewportSize({width:1366,height:768});
     }
     const choose=async name=>{
-      await click("#open-settings");await click('[data-settings-pane="theme"]');
+      await click("#open-settings");
+      assert.equal(await page.locator(".setting-group").count(),3);
+      assert.equal(await page.locator(".setting-group [data-settings-pane]").count(),9);
+      await click('[data-settings-pane="theme"]');
       assert.equal(await page.locator("[data-theme-choice]").count(),7);
       await click('[data-theme-choice="'+name+'"]');
       assert.equal(await page.locator('[data-theme-choice][aria-pressed=true]').getAttribute("data-theme-choice"),name);

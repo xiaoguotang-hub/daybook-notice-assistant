@@ -3764,7 +3764,14 @@
   };
   function settingsMenu() {
     const menu = el("nav", {class:"setting-menu","aria-label":"常规配置"});
+    const groups = { general:"使用偏好", model:"账号与服务", backup:"系统管理" };
+    let group;
     for (const [id, [name, path]] of Object.entries(settingPages)) {
+      if (groups[id]) {
+        group = el("div",{class:"setting-group",role:"group","aria-label":groups[id]},
+          el("span",{"aria-hidden":"true"},groups[id]));
+        menu.append(group);
+      }
       const icon = document.createElementNS("http://www.w3.org/2000/svg","svg");
       icon.setAttribute("viewBox","0 0 24 24");
       icon.setAttribute("aria-hidden","true");
@@ -3773,7 +3780,7 @@
       icon.append(line);
       const row = el("button",{type:"button",dataset:{settingsPane:id}},icon,name);
       row.onclick = () => openSettings(id);
-      menu.append(row);
+      group.append(row);
     }
     return menu;
   }

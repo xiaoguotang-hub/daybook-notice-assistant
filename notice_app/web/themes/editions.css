@@ -1,5 +1,4 @@
 /* Three covers and theme previews. */
-:is([data-theme=garden],[data-theme=tide],[data-theme=farwave]) .symbol-blue{display:block}
 .edition{margin:auto;max-width:2120px;padding:0 var(--db-pad) 24px;color:var(--ink);font:clamp(14px,1.04vw,21px)/1.45 var(--db-font)}
 .edition button{display:flex;align-items:center;color:inherit;background:none;border:0;border-radius:0;min-width:0;padding:0;font:inherit;text-align:left;cursor:pointer}
 .edition button:hover{opacity:.76}

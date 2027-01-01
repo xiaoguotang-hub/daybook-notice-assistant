@@ -14,10 +14,12 @@ html[data-theme=blue]{--db-pad:4.2vw;--db-header:clamp(65px,8.25svh,102px);--db-
 .db-wordmark,.db-nav,.db-nav button,.db-top .topbar__right,.db-workbar,.db-years{display:flex;align-items:center}
 .db-wordmark{gap:.68em;flex-shrink:0;color:var(--masthead-ink)}
 .db-wordmark strong{font:700 1.48em/1 Arial,sans-serif;letter-spacing:-.045em;text-transform:uppercase}
-.db-wordmark small,.db-wordmark span,.db-wordmark .symbol-rhine,.db-symbol>*{display:none}
-.db-symbol{width:2.5em;height:2.5em}
-[data-theme=orbit] .symbol-orbit,[data-theme=blue] .symbol-blue,[data-theme=folio] .symbol-folio{display:block}
-[data-theme=orbit] .db-symbol{color:var(--accent)}
+.db-wordmark small,.db-wordmark span{display:none}
+.db-symbol{width:2.35em;height:2.35em;flex:none;color:var(--accent)}
+:is([data-theme=orbit],[data-theme=tide]) .db-symbol{--mark-ink:var(--bg)}
+[data-theme=blue] .db-symbol{color:white;--mark-ink:var(--accent)}
+[data-theme=garden] .db-symbol{color:var(--ink);--mark-ink:var(--bg)}
+[data-theme=farwave] .db-symbol{--mark-ink:var(--paper)}
 [data-theme=orbit] .db-top .topbar__inner:after{inset-inline:0}
 .db-nav{gap:clamp(16px,2.45vw,50px);height:100%;flex:none}
 .db-nav button{gap:.65em;position:relative;height:100%;font-weight:550;letter-spacing:.02em;white-space:nowrap;color:var(--masthead-soft)}
@@ -41,7 +43,6 @@ html[data-theme=blue]{--db-pad:4.2vw;--db-header:clamp(65px,8.25svh,102px);--db-
 [data-theme=blue] .db-symbol{width:2.05em;height:2.05em}
 [data-theme=blue] .db-wordmark strong{letter-spacing:-.085em;font-size:1.67em}
 [data-theme=folio] .db-wordmark strong{font:700 italic 2.3em/.95 "Bodoni MT","Times New Roman",serif;text-transform:none}
-[data-theme=folio] .db-symbol{color:#c94128}
 [data-theme=folio] .db-wordmark span{display:block;font:600 1.02em/1.2 "Noto Serif SC",SimSun,serif;padding-left:1em;border-left:1px solid var(--line-strong);letter-spacing:.18em}
 [data-theme=folio] .db-top .topbar__inner:after{height:6px;border-block:1px solid var(--ink);background:none}
 [data-theme=folio] .db-nav button:after{bottom:22%;height:2px}
@@ -50,8 +51,8 @@ html[data-theme=blue]{--db-pad:4.2vw;--db-header:clamp(65px,8.25svh,102px);--db-
 [data-theme=rhine] .db-wordmark strong{grid-column:1/-1;font:700 1em/1 "Microsoft YaHei",sans-serif;letter-spacing:-.018em}
 [data-theme=rhine] .db-wordmark small{display:block;grid-column:1/-1;font:700 .31em/1.65 Arial;letter-spacing:.025em}
 [data-theme=rhine] .db-wordmark span{display:block;font-weight:700;font-size:.59em;letter-spacing:.1em}
-[data-theme=rhine] .db-symbol{display:none}
-[data-theme=rhine] .symbol-rhine{display:block;width:1.33em;height:.66em}
+[data-theme=rhine] .db-symbol{color:var(--ink);--mark-ink:var(--accent);width:29px;height:29px}
+@media(min-width:761px){[data-theme=rhine] .db-symbol{grid-row:3;grid-column:2;width:.78em;height:.78em}}
 [data-theme=rhine] .db-nav{gap:1.85vw}
 [data-theme=rhine] .db-nav button{font-weight:620;color:var(--ink);height:2.55em}
 [data-theme=rhine] .db-nav button[aria-pressed=true]{background:#232423;color:white;padding-inline:1em 1.15em;margin-left:.6em}
@@ -152,7 +153,7 @@ html[data-theme]{--db-header:105px;--db-pad:4vw}
 .db-top #open-manual,.db-top #db-search,.db-top #sync-now,.db-top #open-settings{height:35px;font-size:13px;min-height:0}
 [data-theme=rhine] .db-top .db-wordmark{display:flex;width:auto;padding:0;background:none;border:none}
 [data-theme=rhine] .db-wordmark strong{font-size:21px}
-[data-theme=rhine] .db-wordmark :is(span,small,.symbol-rhine){display:none}
+[data-theme=rhine] .db-wordmark :is(span,small){display:none}
 [data-theme=rhine] .db-top .db-nav{gap:0}
 [data-theme=folio] .db-top .topbar__inner:after{height:3px}
 [data-theme=folio] .db-nav button:after{bottom:3px}
@@ -175,7 +176,7 @@ html[data-theme]{--db-header:105px;--db-pad:4vw}
 @media(max-width:370px){
 .db-top #db-search{display:none}
 .db-nav button{font-size:13px}
-.db-wordmark .db-symbol{display:none}
+.db-wordmark .db-symbol{width:23px;height:23px}
 }
 @media(prefers-reduced-motion:no-preference){
 #design-calendar button,.db-top button{transition:color .14s,background-color .14s,border-color .14s}
