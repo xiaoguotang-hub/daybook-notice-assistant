@@ -20,19 +20,19 @@ class FeedbackRoundTwoUi(unittest.TestCase):
         self.assertNotIn("已选", self.theme)
 
     def test_9_time_and_status_views_are_independent_combined_filters(self):
-        self.assertIn('data-time="all"', self.index)
-        self.assertLess(self.index.index('data-time="all"'), self.index.index('data-time="today"'))
+        self.assertIn('id="task-range"', self.index)
+        self.assertIn('id="task-refine" hidden', self.index)
         self.assertNotIn("快捷视图", self.index)
         self.assertNotIn("filter-status", self.index)
         self.assertNotIn("filter-time", self.index)
         self.assertNotIn("activeTab", self.app)
         self.assertIn("timeRange: \"all\"", self.app)
         self.assertIn("statusView: \"all\"", self.app)
-        for label in ("全部日程", "未完成", "已逾期", "重复中", "已完成", "已忽略"):
+        for label in ("未完成", "已逾期", "重复事项", "已完成", "仅日程"):
             self.assertIn(label, self.index)
+        self.assertNotIn('data-status="dismissed"', self.index)
         self.assertIn("function taskMatchesView", self.app)
-        self.assertIn("viewCount(key, state.statusView)", self.app)
-        self.assertIn("viewCount(state.timeRange, key)", self.app)
+        self.assertIn("viewCount(state.timeRange, key, true, now)", self.app)
 
     def test_10_task_card_is_compact_and_feedback_block_removed(self):
         self.assertIn("function buildCoreQuote", self.app)

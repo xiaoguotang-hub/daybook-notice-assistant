@@ -82,6 +82,41 @@ async function run() {
     assert.deepEqual(errors,[]);
     state.sources=[];state.settings={};state.runtime={};
     await page.reload();
+    // Legacy state can still contain dismissed records. They cannot return
+    // through search, counts, a date change or a bulk selection.
+    state.tasks=[...tasks.map(t=>t.user_status==="done"?{...t,ai_status:"event",display_status:"done"}:t),{...tasks[1],id:"hidden",user_status:"dismissed",title:"绝不重现"}];
+    await page.reload();await click("#desk-list");await visible("#task-filters");
+    const count=status=>page.locator('#tabs [data-status="'+status+'"] .tab-count').textContent();
+    assert.equal(await count("all"),"15");
+    assert.equal(await count("open"),"14");
+    assert.equal(await page.locator("#task-list [data-task-id=hidden],#tabs [data-status=dismissed]").count(),0);
+    assert.equal(await page.locator("#bulk-bar").isVisible(),false);
+    await click("#bulk-select-all");await visible("#bulk-bar");
+    assert.match(await page.locator("#bulk-count").textContent(),/14/);
+    await click("#bulk-clear");
+    await page.fill("#task-search","绝不重现");assert.equal(await count("all"),"0");
+    await page.fill("#task-search","下个月");assert.equal(await count("open"),"1");
+    await page.selectOption("#task-range","today");assert.equal(await count("all"),"0");
+    await page.selectOption("#task-range","week");assert.equal(await count("all"),"1");
+    await click("#task-more");await page.selectOption("#category-filters","work");
+    await page.selectOption("#task-kind","events");assert.equal(await count("all"),"1");
+    await page.selectOption("#filter-source","qq");assert.equal(await count("all"),"0");
+    await click("#task-more");
+    assert.match(await page.locator("#filter-summary").textContent(),/QQ/);
+    await click("#clear-filters");assert.equal(await count("all"),"15");
+    await click('#tabs [data-status="done"]');
+    assert.equal(await page.locator("#task-list [data-task-id]").count(),1);
+    await click("#task-more");await page.selectOption("#task-kind","events");
+    assert.equal(await count("done"),"1");
+    assert.equal(await page.locator("#task-list [data-task-id]").count(),1);
+    for(const width of [375,840,1280]){
+      await page.setViewportSize({width,height:800});
+      assert(await page.locator("#task-filters").evaluate(n=>n.scrollWidth<=n.clientWidth+1));
+    }
+    state.tasks=tasks;
+    await page.setViewportSize({width:1280,height:720});
+    await page.reload();await visible("#db-home");
+    console.log("Task filters and dismissed record exclusion passed");
     async function checkPage(button, panel) {
       await visible("#"+panel);
       assert.equal(await page.locator(".db-nav [aria-current=page]").getAttribute("id"),button);

@@ -12,9 +12,13 @@ class MonthViewTests(unittest.TestCase):
         page = (WEB / "index.html").read_text(encoding="utf8")
         panel = page.split('id="desk-tasks"', 1)[1].split('id="planner-dialog"', 1)[0]
         for tab in ("today", "week", "all"):
-            self.assertIn(f'data-time="{tab}"', panel)
-        for tab in ("all", "review", "events", "open", "overdue", "recurring", "done", "dismissed"):
+            self.assertIn(f'value="{tab}"', panel)
+        for tab in ("all", "review", "open", "overdue", "done"):
             self.assertIn(f'data-status="{tab}"', panel)
+        for key in ("events", "recurring"):
+            self.assertIn(f'value="{key}"', panel)
+            self.assertNotIn(f'data-status="{key}"', panel)
+        self.assertNotIn("dismissed", panel)
         self.assertNotIn("filter-status", panel)
         self.assertNotIn("filter-time", panel)
         for control in ("task-list", "bulk-bar", "task-search"):

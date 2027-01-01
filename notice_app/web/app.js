@@ -7,8 +7,7 @@
   const PLATFORMS = { wechat: "微信", qq: "QQ", manual: "手动" };
   const TIME_LABELS = { all: "全部日期", today: "今天", week: "近 7 天" };
   const STATUS_LABELS = {
-    all: "全部日程", review: "待确认", events: "仅日程", open: "未完成",
-    overdue: "已逾期", recurring: "重复中", done: "已完成", dismissed: "已忽略",
+    all: "全部任务", open: "未完成", review: "待确认", overdue: "已逾期", done: "已完成",
   };
   function taskViewLabel() {
     return `${TIME_LABELS[state.timeRange] || TIME_LABELS.all} · ${STATUS_LABELS[state.statusView] || STATUS_LABELS.all}`;
@@ -384,11 +383,11 @@
         return validDate(start) && start.getTime() >= todayStart.getTime();
       })
     );
-    const pastEvent = (task) => task.display_status === "event" && primaryTimestamp(task) < todayStart.getTime();
     const all = sortByPrimary(tasks.filter((task) =>
-      task.user_status === "open" && !seriesHidden(task) && !pastEvent(task)));
+      task.user_status === "open" && !seriesHidden(task) &&
+      !(task.display_status === "event" && primaryTimestamp(task) < todayStart.getTime())));
     const done = tasks
-      .filter((task) => task.user_status !== "open" || (pastEvent(task) && !seriesHidden(task)))
+      .filter((task) => task.user_status === "done")
       .sort((a, b) => handlesTime(b) - handlesTime(a));
     const snoozed = tasks.filter((task) =>
       task.user_status === "open" && !seriesHidden(task) && task.snooze_active);
@@ -1260,7 +1259,8 @@
   }
 
   function drawList(buckets=computeBuckets(state.data?.tasks||[])) {
-    renderCategories(buckets);
+    renderCategories();
+    renderTabs();
     renderTaskList(buckets,state.data);
     renderSeriesBanners(state.data);
     pruneSelectionToVisible(state.selectedTasks, renderedSelectableIds());
@@ -1281,7 +1281,7 @@
     setDesk(false);
     if (TIME_LABELS[key]) {
       state.timeRange = key;
-      state.statusView = "all";
+      state.statusView = key === "all" ? "open" : "all";
     } else if (STATUS_LABELS[key]) {
       state.statusView = key;
       state.timeRange = "all";
@@ -1549,49 +1549,31 @@
       now = new Date(), includeSearch = true) {
     if (seriesHidden(task)) return false;
     const base = includeSearch ? state.filters : { query: "", source: "", category: "" };
-    const plain = { ...base, status: "", time: "" };
-    if (!taskMatchesFilters(task, plain, now)) return false;
-    if (statusView === "events") {
-      const start = Date.parse(task.event_start?.at || "");
-      if (!(task.user_status === "open" && task.display_status === "event"
-          && Number.isFinite(start) && start >= startOfDay(now).getTime())) return false;
-    } else if (statusView !== "all" && !taskMatchesFilters(task, { ...plain, status: statusView }, now)) {
-      return false;
-    }
-    if (timeRange !== "all" && !taskMatchesFilters(task, { ...plain, time: timeRange }, now)) return false;
-    return true;
+    return taskMatchesFilters(task, {
+      ...base, status: statusView, time: timeRange === "all" ? "" : timeRange,
+    }, now);
   }
 
-  function viewCount(timeRange, statusView) {
-    const now = new Date();
+  function viewCount(timeRange, statusView, includeFilters=false, now=new Date()) {
     return (state.data?.tasks || []).filter(
-      (task) => taskMatchesView(task, timeRange, statusView, now, false)).length;
+      task => taskMatchesView(task, timeRange, statusView, now, includeFilters)).length;
   }
 
   function jumpCount(key) {
-    if (key === "review") return viewCount(state.timeRange, "review");
-    return viewCount(TIME_LABELS[key] ? key : state.timeRange, state.statusView);
+    if (key === "review") return viewCount("all", "review");
+    return viewCount(TIME_LABELS[key] ? key : "all", key === "all" ? "open" : "all");
   }
 
   function renderTabs() {
-    for (const tab of els.tabs.querySelectorAll(".tab[data-time]")) {
-      const key = tab.dataset.time;
-      tab.setAttribute("aria-selected", key === state.timeRange ? "true" : "false");
-      const count = tab.querySelector(".tab-count");
-      if (count) {
-        const value = viewCount(key, state.statusView);
-        count.textContent = value ? String(value) : "";
-      }
-    }
-    for (const tab of els.tabs.querySelectorAll(".tab[data-status]")) {
+    const now = new Date();
+    for (const tab of els.tabs.querySelectorAll("button[data-status]")) {
       const key = tab.dataset.status;
-      tab.setAttribute("aria-selected", key === state.statusView ? "true" : "false");
-      const count = tab.querySelector(".tab-count");
-      if (count) {
-        const value = viewCount(state.timeRange, key);
-        count.textContent = value ? String(value) : "";
-      }
+      tab.setAttribute("aria-pressed", String(key === state.statusView));
+      tab.querySelector(".tab-count").textContent = viewCount(state.timeRange, key, true, now);
     }
+    const {category, source, kind} = state.filters;
+    $("task-more-count").textContent = [category, source, kind].filter(Boolean).length || "";
+    els.clearFilters.hidden = !hasActiveFilters();
   }
 
   // ── task card ─────────────────────────────────────────────────────────────
@@ -1604,7 +1586,6 @@
     if (status === "needs_review") return el("span", { class: "task-tag task-tag--needs_review" }, "待确认");
     if (status === "event") return el("span", { class: "task-tag task-tag--event" }, "日程");
     if (status === "done") return el("span", { class: "task-tag task-tag--done" }, "已完成");
-    if (status === "dismissed") return el("span", { class: "task-tag task-tag--dismissed" }, "已忽略");
     return el("span", { class: "task-tag" }, "事项");
   }
 
@@ -1997,13 +1978,13 @@
     if (task.prep_link) {
       const link = task.prep_link;
       const prep = findTask(link.task_id);
-      if (!prep) return null;
+      if (!prep || prep.user_status === "dismissed") return null;
       const box = el("div", { class: "event-prep event-prep--linked" });
       const copy = el("div", { class: "event-prep__copy" });
       const linkHidden = link.series_hidden === true || prep.series_hidden === true;
       const stateText = linkHidden ? "准备系列已暂停或结束（恢复后继续）"
         : prep.user_status === "open" ? "待完成"
-          : prep.user_status === "done" ? "已完成 · 原日程仍保留" : "已忽略";
+          : "已完成 · 原日程仍保留";
       copy.append(
         el("span", { class: "event-prep__eyebrow" }, "提前准备 · " + link.event_label),
         el("strong", { class: "event-prep__title" }, link.task_title),
@@ -2119,28 +2100,17 @@
     return btn;
   }
 
-  function renderCategories(buckets) {
-    const area=$("category-filters"),now=new Date();
-    const items=(state.data?.tasks||[]).filter(
-      (task)=>taskMatchesView(task,state.timeRange,state.statusView,now,false));
-    const counts=new Map();
-    for(const t of items)counts.set(t.category,(counts.get(t.category)||0)+1);
-    const selected=state.filters.category||"";
-    area.replaceChildren();
-    for(const [id,name] of [["","全部分类"],...categoryRules()]){
-      if(id && !counts.has(id) && selected!==id)continue;
-      const btn=el("button",{type:"button",class:"category-tab","data-category":id,"aria-pressed":String(id===selected)},
-        name,id&&el("small",{},counts.get(id)||0));
-      btn.onclick=()=>{
-        state.filters.category=selected===id?"":id;
-        state.archivePage=0;
-        syncFilterInputs();
-        drawList(buckets);
-        area.querySelector('[aria-pressed="true"]')?.focus({preventScroll:true});
-        arrive(els.taskList);
-      };
-      area.append(btn);
+  function renderCategories() {
+    const area = $("category-filters");
+    const selected = state.filters.category || "";
+    const used = new Set((state.data?.tasks || []).filter(t => !seriesHidden(t)).map(t => t.category));
+    const choices = [["", "全部分类"], ...categoryRules().filter(([id]) => used.has(id) || selected === id)];
+    const signature = JSON.stringify(choices);
+    if (area.dataset.choices !== signature) {
+      area.replaceChildren(...choices.map(([id, name]) => new Option(name, id)));
+      area.dataset.choices = signature;
     }
+    area.value = selected;
   }
 
   function priorityPoint(task,byId) {
@@ -2410,9 +2380,8 @@
       return article;
     }
     if (task.user_status !== "open") {
-      const handledAt = task.completed_at || task.dismissed_at || task.updated_at;
-      const meta = el("div", { class: "completed-meta" },
-        task.user_status === "done" ? `完成于 ${fmtDateTime(handledAt)}` : `忽略于 ${fmtDateTime(handledAt)}`);
+      const handledAt = task.completed_at || task.updated_at;
+      const meta = el("div", { class: "completed-meta" }, `完成于 ${fmtDateTime(handledAt)}`);
       const actions = el("div", { class: "task-actions" });
       actions.append(el("button", {
         class: "btn btn-outline",
@@ -2458,8 +2427,8 @@
       class: "btn btn-subtle push-right",
       type: "button",
       dataset: { action: "dismiss" },
-      "aria-label": `忽略：${task.title}`,
-    }, "忽略"));
+      "aria-label": (task.recurrence ? "跳过本次" : "忽略") + " " + task.title,
+    }, task.recurrence ? "跳过本次" : "忽略"));
     appendSeriesButtons(actions, task);
     article.append(actions);
     compactTaskCard(article);
@@ -2531,11 +2500,18 @@
 
   function hasActiveFilters() {
     const f = state.filters;
-    return Boolean(f.query.trim() || f.source || f.category);
+    return Boolean(f.query.trim() || f.source || f.category || f.kind || state.timeRange !== "all");
   }
 
   function taskMatchesFilters(task, filters, now = new Date()) {
+    if (task.user_status === "dismissed") return false;
     const f = filters;
+    if (f.kind === "events") {
+      // Completion replaces display_status; the original event and its date remain.
+      if (!Number.isFinite(Date.parse(task.event_start?.at))) return false;
+      if (task.display_status !== "event" && task.ai_status !== "event" && task.deadline?.at) return false;
+    }
+    if (f.kind === "recurring" && !task.recurrence) return false;
     if(f.category && task.category!==f.category)return false;
     const query = f.query.trim().toLowerCase();
     if (query) {
@@ -2555,9 +2531,7 @@
     if (f.status === "open" && task.user_status !== "open") return false;
     if (f.status === "review" && !(task.user_status === "open" && task.display_status === "needs_review")) return false;
     if (f.status === "overdue" && !(task.user_status === "open" && task.display_status === "must_do" && finite && ts < now.getTime())) return false;
-    if (f.status === "recurring" && !task.recurrence) return false;
     if (f.status === "done" && task.user_status !== "done") return false;
-    if (f.status === "dismissed" && task.user_status !== "dismissed") return false;
     if (f.time) {
       const prepToday = !finite && prepVisibleToday(task, now);
       if (!finite && !prepToday) return false;
@@ -2573,9 +2547,8 @@
     return true;
   }
 
-  function filteredTasks(tasks) {
-    const now = new Date();
-    const result = tasks.filter((task) => taskMatchesFilters(task, state.filters, now));
+  function filteredTasks(tasks, now = new Date()) {
+    const result = tasks.filter(task => taskMatchesView(task, state.timeRange, state.statusView, now));
     const rank = (task) => task.user_status === "open" ? 0 : task.user_status === "done" ? 1 : 2;
     return result.sort((a, b) => rank(a) - rank(b)
       || (rank(a) === 0 ? primaryTimestamp(a) - primaryTimestamp(b) : handlesTime(b) - handlesTime(a))
@@ -2585,10 +2558,15 @@
   function syncFilterInputs() {
     els.taskSearch.value = state.filters.query;
     els.filterSource.value = state.filters.source;
-    els.clearFilters.disabled = !hasActiveFilters();
+    $("task-range").value = state.timeRange;
+    $("category-filters").value = state.filters.category || "";
+    $("task-kind").value = state.filters.kind || "";
+    els.clearFilters.hidden = !hasActiveFilters();
   }
 
   function clearFilters() {
+    state.timeRange = "all";
+    state.archivePage = 0;
     state.filters = { query: "", source: "" };
     syncFilterInputs();
     state.signature = "";
@@ -2611,25 +2589,23 @@
     }
     const addCards = (items) => items.forEach((task) => list.append(buildTaskCard(task)));
     const now = buckets.now || new Date();
-    const base = data.tasks.filter((task) => taskMatchesView(task, state.timeRange, state.statusView, now, false));
-    const shown = filteredTasks(base);
-    const viewLabel = taskViewLabel();
+    const shown = filteredTasks(data.tasks, now);
+    els.filterSummary.hidden = !hasActiveFilters();
     if (hasActiveFilters()) {
-      els.filterSummary.hidden = false;
-      els.filterSummary.textContent = `当前视图「${viewLabel}」· 筛选后 ${shown.length} / ${base.length} 条`;
-      if (!shown.length) {
-        list.append(emptyState("⌕", `「${viewLabel}」里没有符合筛选条件的事项`, "筛选只在当前视图内生效；可以放宽条件或切换到其他视图。"));
-        return;
-      }
-    } else {
-      els.filterSummary.hidden = true;
+      const labels = ["category-filters", "filter-source", "task-kind"]
+        .filter(id => $(id).value).map(id => $(id).selectedOptions[0].text);
+      els.filterSummary.textContent = [...labels, shown.length + " 项"].join(" · ");
     }
     if (!shown.length) {
-      list.append(emptyState("○", `「${viewLabel}」暂无事项`, "可以调整上方时间范围或日程状态，或清除搜索筛选。"));
+      const empty = {all:"暂无任务", open:"暂无未完成任务", review:"没有需要确认的任务",
+        overdue:"没有逾期任务", done:"还没有已完成的任务"};
+      const title = hasActiveFilters() ? "没有符合筛选条件的任务" : empty[state.statusView];
+      list.append(emptyState("○", title, hasActiveFilters() ? "试试更换日期或清除筛选。" : ""));
       return;
     }
-    if (state.statusView === "events") {
+    if (state.filters.kind === "events") {
       const groups = new Map();
+      shown.sort((a,b) => Date.parse(a.event_start.at) - Date.parse(b.event_start.at));
       for (const task of shown) {
         const start = new Date(task.event_start.at);
         const key = `${start.getFullYear()}-${start.getMonth()}-${start.getDate()}`;
@@ -2739,10 +2715,8 @@
   function renderBulkBar() {
     const selected = selectedOpenTasks();
     const selectable = renderedSelectableIds();
-    // Keep 全选当前 available when the view has selectable tasks, even while
-    // nothing is selected (for example right after a filter cleared a hidden
-    // previous selection).  Action buttons still require a selection.
-    els.bulkBar.hidden = selectable.length === 0;
+    els.bulkBar.hidden = selected.length === 0;
+    els.bulkSelectAll.hidden = !selectable.length;
     if (!selectable.length) return;
     els.bulkCount.textContent = `已选 ${selected.length} 项`;
     els.bulkSelectAll.disabled = state.bulkBusy;
@@ -3976,11 +3950,11 @@
         : prep.planned_count ? `已有 ${prep.planned_count} 份安排了个人计划` : "尚未安排时间";
       form.append(el("p", { class: "muted" },
         `「${prep.title || "提前准备"}」${prep.count > 1 ? ` 等 ${prep.count} 份` : ""}尚未完成（${progress}）。` +
-        "无论保留还是同时忽略，已有计划和进度都会保留，之后可以恢复。"));
+        "忽略后，任务会从清单中隐藏。"));
       const fieldset = el("fieldset", { class: "prep-disposition-choices" });
       const choices = [
         ["keep", "保留准备任务", "照常保留进度，可继续安排；原日程仍会被忽略。"],
-        ["dismiss", "同时忽略准备任务", "和日程一起归档；计划和进度保留，可恢复为待办。"],
+        ["dismiss", "同时忽略准备任务", "与日程一起隐藏。可在操作后立即撤销。"],
       ];
       for (const [value, label, hint] of choices) {
         const row = el("label", { class: "prep-disposition-option" });
@@ -4054,6 +4028,8 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (!data || data.ok === false) throw new Error("invalid state response");
+      // Also hide dismissed records when an older backend serves this web client.
+      data.tasks = data.tasks.filter(task => task.user_status !== "dismissed");
       state.etag = response.headers.get("ETag") || null;
       for (const [taskId, cached] of [...state.historyCache]) {
         const current = data.tasks.find((task) => task.id === taskId);
@@ -4372,13 +4348,13 @@
     if (archive >= 0) {
       state.timeRange = "all";
       state.statusView = "done";
-      const doneNow = filteredTasks(state.data.tasks.filter(
-        (t) => taskMatchesView(t, "all", "done", new Date(), false)));
+      const doneNow = filteredTasks(state.data.tasks);
       const index = doneNow.findIndex((t) => t.id === id);
       state.archivePage = index >= 0 ? Math.floor(index / 50) : 0;
     } else if (buckets.events.includes(task)) {
       state.timeRange = "all";
-      state.statusView = "events";
+      state.filters.kind = "events";
+      syncFilterInputs();
     } else if (buckets.review.includes(task)) {
       state.timeRange = "all";
       state.statusView = "review";
@@ -4599,7 +4575,6 @@
     const buckets = computeBuckets(data?.tasks || []);
     renderHeader(data, buckets);
     renderBriefing(data);
-    renderTabs(buckets);
     renderPriorities();
     renderOverview(buckets);
     if(monthView.active){monthView.listDirty=true;renderMonth()}
@@ -5111,10 +5086,9 @@
     setDesk(false);
     state.timeRange = "all";
     state.statusView = "all";
-    if (hasActiveFilters()) {
-      state.filters = { query: "", source: "" };
-      syncFilterInputs();
-    }
+    state.filters = { query: "", source: "" };
+    state.archivePage = 0;
+    syncFilterInputs();
     state.selectedTasks.clear();
     state.signature = "";
   }
@@ -5571,21 +5545,31 @@
   });
 
   function applyFilterInputs() {
+    state.timeRange = $("task-range").value;
     state.filters = {
-      category: state.filters.category || "",
+      category: $("category-filters").value,
+      kind: $("task-kind").value,
       query: els.taskSearch.value,
       source: els.filterSource.value,
     };
-    els.clearFilters.disabled = !hasActiveFilters();
-    state.archivePage=0;
+    state.archivePage = 0;
+    monthView.target = null;
     drawList();
   }
+  $("task-more").addEventListener("click", () => {
+    const panel = $("task-refine");
+    panel.hidden = !panel.hidden;
+    $("task-more").setAttribute("aria-expanded", String(!panel.hidden));
+    if (!panel.hidden) arrive(panel);
+  });
   function filterAfterComposition(event) {
     if(!event.isComposing && state.filters.query!==els.taskSearch.value)applyFilterInputs();
   }
   els.taskSearch.addEventListener("input",filterAfterComposition);
   els.taskSearch.addEventListener("compositionend",filterAfterComposition);
-  els.filterSource.addEventListener("change", applyFilterInputs);
+  for (const id of ["task-range", "category-filters", "filter-source", "task-kind"]) {
+    $(id).addEventListener("change", applyFilterInputs);
+  }
   els.clearFilters.addEventListener("click", clearFilters);
   els.taskSearch.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && hasActiveFilters()) {
@@ -5638,15 +5622,9 @@
   });
 
   els.tabs.addEventListener("click", (event) => {
-    const tab = event.target.closest(".tab[data-time], .tab[data-status]");
-    if (!tab) return;
-    if (tab.dataset.time) {
-      if (tab.dataset.time === state.timeRange) return;
-      state.timeRange = tab.dataset.time;
-    } else {
-      if (tab.dataset.status === state.statusView) return;
-      state.statusView = tab.dataset.status;
-    }
+    const tab = event.target.closest("button[data-status]");
+    if (!tab || tab.dataset.status === state.statusView) return;
+    state.statusView = tab.dataset.status;
     monthView.target = null;
     state.archivePage = 0;
     state.openProofs = new Set();

@@ -36,15 +36,25 @@ def inbox(store,tasks,now):
         or t.get("series_state") in {"paused","ended","past_end","past_event"}
     }
     box=read(store,"local_box",[])
+    titles = {t["id"]: t.get("title", "") for t in tasks}
+    visible = []
     for row in box:
-        items=row["items"]
+        items = [item for item in row["items"] if states.get(item[0]) != "dismissed"]
+        if len(items) != len(row["items"]):
+            if not items:
+                continue
+            # A saved digest is free text. Rebuild the visible part from the
+            # remaining IDs instead of guessing which line contained the title.
+            body = "\n".join(dict.fromkeys(titles.get(tid, "") for tid, _ in items))
+            row = dict(row, items=items, title="事项提醒", body=body)
+        visible.append(row)
         # Occurrences hidden by a paused/ended series or a passed end/exam cap
         # are no longer pending: keep their old reminders out of the unread
         # count, but come back once the series is resumed/restored.
         done=items and all(states.get(tid) in ("done","dismissed") or tid in hidden for tid,_ in items)
         expired=any(dt and datetime.fromisoformat(dt)<now and states.get(tid)=="open" and tid not in hidden for tid,dt in items)
         row["status"]="已处理" if done else "已查看" if row["seen"] else "已过期未查看" if expired else "未查看"
-    return box
+    return visible
 
 
 def feedback(store,payload):

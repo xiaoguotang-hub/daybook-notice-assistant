@@ -56,6 +56,75 @@ class SearchGuard(unittest.TestCase):
             image.paste("black", (111,98,119,119))
             self.assertIsNone(check())
 
+    def test_clipped_label_requires_verified_geometry_and_visible_tail(self):
+        name = "教学工作通知办公室实验报告预约提醒第一组"
+        prefix = name[:-2]
+        bounds = (0, 0, 552, 290)
+        img = Image.new("RGB", (560, 360), "white")
+        for x in range(60, 100):
+            img.paste((x, 50, 120), (x, 87, x+1, 130))
+        img.paste((0, 170, 80), (120, 98, 430, 119))
+        top = w.OcrLine("最常使用", 54, 28, 125, 46)
+        group = w.OcrLine("群聊", 54, 28, 94, 46)
+        end = w.OcrLine("聊天记录", 54, 170, 125, 189)
+        with patch("notice_app.line_ocr.recognize", return_value=(prefix+"…", .99)) as rec:
+            check = lambda: w._clipped_label(img, [top, end], bounds, name)
+            hit = check()
+            self.assertEqual(hit.row.text, prefix)
+            self.assertIsNone(w._clipped_label(img, [top, end], None, name))
+            self.assertIsNone(w._clipped_label(img, [top, group, end], bounds, name))
+            self.assertIsNone(w._clipped_label(img, [top], bounds, name))
+            self.assertIsNone(w._clipped_label(img, [top, w.OcrLine("另一行", 121, 129, 240, 148), end], bounds, name))
+            for text, confidence in [(prefix, .99), (prefix+"...", .94), ("错"+prefix+"...", 1)]:
+                rec.return_value = (text, confidence)
+                self.assertIsNone(check())
+            rec.return_value = (prefix+"...", .99)
+            tail_check = lambda: w._clipped_label(img, [group, end], bounds, name, suffix=True)
+            self.assertIsNone(tail_check())  # stale full-name search
+            img.paste("black", (120, 98, 211, 119))
+            self.assertIsNone(w._clipped_label(img, [top, end], bounds, name, suffix=True))
+            self.assertIsNone(tail_check())  # green part does not match
+            rec.side_effect = [(prefix+"...", .99), (prefix[7:]+"..", .98)]
+            self.assertEqual(tail_check(), hit)
+
+    def test_clipped_result_rejects_changed_avatar_and_moving_rows(self):
+        s = self.s
+        s._sleep = Mock()
+        s._popup_rows = lambda rows: (rows, (0, 0, 300, 200))
+        s._result_window = Mock(return_value=20)
+        s._multi_result = Mock(return_value=(None, []))
+        old = w._ClippedHit(w.OcrLine("visible", 120, 98, 430, 118), b"one")
+        other = w._ClippedHit(old.row, b"two")
+        moved = w._ClippedHit(w.OcrLine("visible", 120, 116, 430, 136), b"one")
+        for pair in [[other], [old, moved], [old, None]]:
+            with patch.object(w, "_clipped_label", side_effect=pair):
+                with self.assertRaises(w.VisualError) as err:
+                    s._read_clipped_pair("name", old)
+                self.assertEqual(err.exception.code, "visual_group_not_found")
+
+    def test_clipped_result_needs_two_complete_titles_before_reading(self):
+        name = "教学工作通知办公室实验报告预约提醒第一组"
+        s = self.s
+        for method in ("_prepare", "_restore_read_width", "_sleep", "_ctrl_combo",
+                       "_tap", "_type_text", "_click_line", "_settle_result_click", "dump_header_debug"):
+            setattr(s, method, Mock())
+        s._wait_for_search_popup = Mock(return_value=True)
+        s._truncated_result = True
+        s._wait_for_group_result = Mock(return_value=None)
+        row = w.OcrLine(name[:-2], 100, 100, 240, 123)
+        s._read_clipped_pair = Mock(return_value=(w._ClippedHit(row, b"avatar"), 20))
+        s._result_window = Mock(return_value=20)
+        s._wait_for_header = Mock(return_value=True)
+        s._verified_page_header = Mock(return_value=False)
+        with self.assertRaises(w.VisualError) as err:
+            s._open_checked_group(name)
+        self.assertEqual(err.exception.code, "visual_title_mismatch")
+        self.assertEqual([args[0] for args, _ in s._type_text.call_args_list], [name, name[7:]])
+        s._click_line.assert_called_once_with(row)
+        s._wait_for_header.assert_called_once_with(name, timeout=10.0)
+        s._verified_page_header.assert_called_once_with(s._screen.return_value, name)
+        self.assertTrue(s._aborted)
+
     def test_switch_during_ocr(self):
         with patch.object(w.win32gui, "GetForegroundWindow", side_effect=[21,21,20]):
             with self.assertRaises(w.Interrupted):

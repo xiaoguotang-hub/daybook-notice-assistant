@@ -644,23 +644,70 @@ dialog.dialog::backdrop,#month-day::backdrop,#planner-dialog::backdrop {backgrou
   #location-overview {padding:3px 6px}
 }
 
-/* Task views: separate time scope from quick views so the row is not a flat mix. */
-#desk-tasks > .tabs.tabs--grouped {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 9px 22px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
+/* One status switcher. Date, search and refinements narrow that view. */
+#desk-tasks #task-filters {container-type:inline-size;padding:0;border:0;margin:0 0 12px;background:none;box-shadow:none}
+.task-toolbar,#desk-tasks #tabs,.task-tools,.task-query,#task-more,#task-refine,#task-refine label,.task-filter-note {
+  display:flex;align-items:center;min-width:0
 }
-.tabs-group {display: flex; align-items: center; flex-wrap: wrap; gap: 7px; min-width: 0}
-.tabs-group + .tabs-group {padding-left: 18px; border-left: 1px solid var(--line)}
-.tabs-group__label {color: var(--muted); font-size: 11px; font-weight: 650; letter-spacing: .08em; white-space: nowrap}
-.tabs-group__items {display: flex; align-items: center; flex-wrap: wrap; gap: 3px}
-@media (max-width: 700px) {
-  .tabs-group + .tabs-group {padding-left: 0; border-left: 0}
-  #desk-tasks > .tabs.tabs--grouped {gap: 6px 12px}
+.task-toolbar {justify-content:space-between;gap:10px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#desk-tasks #tabs {gap:clamp(14px,2.2cqw,32px);padding:0;margin:0;scroll-margin-top:100px}
+#desk-tasks #tabs button,#task-more,#clear-filters,#bulk-select-all {
+  position:relative;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  color:var(--muted);border:0;background:none;padding:0;border-radius:0;box-shadow:none;
+  font:inherit;line-height:1.4;white-space:nowrap;cursor:pointer
 }
+#desk-tasks #tabs button {height:52px;font-weight:550;font-size:15px}
+#desk-tasks #tabs button::after {
+  content:"";position:absolute;inset:auto 0 -1px;height:2px;transform:scaleX(0);
+  background:currentColor;transition:transform 160ms ease
+}
+#desk-tasks #tabs button[aria-pressed=true]::after {transform:scaleX(1)}
+#desk-tasks #tabs button:is([aria-pressed=true],:hover),#task-more:is([aria-expanded=true],:hover) {color:var(--ink)}
+#desk-tasks #tabs button[aria-pressed=true] {font-weight:750}
+#desk-tasks #tabs .tab-count,#task-more-count {background:none;color:inherit;font-size:12px;font-weight:500;
+  line-height:1.3;min-width:0;height:auto;padding:0;font-variant-numeric:tabular-nums}
+#task-more-count:empty {display:none}
+.task-tools {gap:16px}
+#bulk-select-all {font-size:13px;border-inline-end:1px solid var(--line);padding-inline-end:14px}
+#bulk-select-all:hover {color:var(--ink)}
+.task-tools svg {width:16px;height:16px;stroke:currentColor;stroke-width:1.8;fill:none;flex:none}
+#task-more {font-size:14px;color:var(--ink);min-height:36px}
+#desk-tasks #task-range,#desk-tasks #task-search,#desk-tasks #task-refine select {
+  margin:0;box-shadow:none;border:0;border-radius:0;background:transparent;color:var(--ink);
+  height:34px;min-height:0;font-size:14px;padding:0 3px;min-width:0;width:auto;flex:none
+}
+#desk-tasks #task-range,#task-refine select {cursor:pointer}
+#desk-tasks select option {color:var(--ink);background:var(--paper)}
+.task-query {gap:5px;color:var(--muted);padding:0 10px;width:clamp(136px,16cqw,215px);background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:4px}
+.task-query:focus-within {outline:1px solid var(--ink)}
+#desk-tasks #task-search {width:100%;flex:1;outline:0}
+#desk-tasks #task-search::placeholder {color:var(--muted);opacity:1}
+#task-refine {flex-wrap:wrap;gap:7px 26px;padding:10px 0 3px}
+#task-refine[hidden],#task-filters [hidden] {display:none}
+#task-refine label {gap:8px;color:var(--muted);font-size:13px}
+#desk-tasks #task-refine select {display:block;border-bottom:1px solid var(--line);max-width:180px}
+.task-filter-note {gap:12px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.task-filter-note:has(#filter-summary:not([hidden])) {padding:10px 0 4px}
+#clear-filters {color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+@container (max-width: 830px) {
+  .task-toolbar {gap:0}
+  #desk-tasks #tabs,.task-tools {width:100%;justify-content:space-between}
+  #desk-tasks #tabs {border-bottom:1px solid var(--line);gap:6px}
+  .task-tools {padding:7px 0;gap:10px}
+  .task-query {flex:1}
+  #desk-tasks #tabs button {height:42px;font-size:14px;gap:4px}
+}
+@container (max-width: 410px) {
+  #bulk-select-all {font-size:12px;padding-inline-end:6px}
+  .task-tools {gap:6px}
+  .task-query {padding:0 4px}
+  #desk-tasks #tabs .tab-count {display:none}
+  #desk-tasks #tabs button {font-size:13px}
+  #task-refine {gap:4px 12px}
+  #task-refine label {justify-content:space-between;flex:1 1 100%}
+  #desk-tasks #task-refine select {width:65%;max-width:none}
+}
+@media (prefers-reduced-motion:reduce) {#desk-tasks #tabs button::after {transition:none}}
 #open-wechat-top {white-space: nowrap}
 @media (max-width: 480px) {
   /* The narrow topbar has no room for another text action; the overview's

@@ -212,70 +212,54 @@
     </section>
     </div>
     <div id="desk-tasks" class="shell" hidden>
-    <nav class="tabs tabs--grouped" aria-label="任务视图" id="tabs">
-      <div class="tabs-group" role="group" aria-label="按时间范围看">
-        <span class="tabs-group__label">时间范围</span>
-        <div class="tabs-group__items" role="tablist" aria-label="时间范围">
-          <button class="tab" type="button" role="tab" data-time="all" aria-selected="true">
-            全部日期<span class="tab-count" data-count="all"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-time="today" aria-selected="false">
-            今天<span class="tab-count" data-count="today"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-time="week" aria-selected="false">
-            近 7 天<span class="tab-count" data-count="week"></span>
-          </button>
-        </div>
-      </div>
-      <div class="tabs-group" role="group" aria-label="日程状态">
-        <span class="tabs-group__label">日程状态</span>
-        <div class="tabs-group__items" role="tablist" aria-label="按日程状态筛选">
-          <button class="tab" type="button" role="tab" data-status="all" aria-selected="true">
-            全部日程<span class="tab-count" data-count="all"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-status="review" aria-selected="false">
-            待确认<span class="tab-count" data-count="review"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-status="events" aria-selected="false">
-            仅日程<span class="tab-count" data-count="events"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-status="open" aria-selected="false">
-            未完成<span class="tab-count" data-count="open"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-status="overdue" aria-selected="false">
-            已逾期<span class="tab-count" data-count="overdue"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-status="recurring" aria-selected="false">
-            重复中<span class="tab-count" data-count="recurring"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-status="done" aria-selected="false">
-            已完成<span class="tab-count" data-count="done"></span>
-          </button>
-          <button class="tab" type="button" role="tab" data-status="dismissed" aria-selected="false">
-            已忽略<span class="tab-count" data-count="dismissed"></span>
+    <section id="task-filters" class="task-filters" aria-label="任务视图与筛选">
+      <div class="task-toolbar">
+        <nav id="tabs" aria-label="任务状态">
+          <button type="button" data-status="all" aria-pressed="true">全部<span class="tab-count"></span></button>
+          <button type="button" data-status="open" aria-pressed="false">未完成<span class="tab-count"></span></button>
+          <button type="button" data-status="review" aria-pressed="false">待确认<span class="tab-count"></span></button>
+          <button type="button" data-status="overdue" aria-pressed="false">已逾期<span class="tab-count"></span></button>
+          <button type="button" data-status="done" aria-pressed="false">已完成<span class="tab-count"></span></button>
+        </nav>
+        <div class="task-tools">
+          <button id="bulk-select-all" type="button" title="选择当前列表中的未完成任务">全选当前</button>
+          <select id="task-range" aria-label="日期范围">
+            <option value="all">全部日期</option>
+            <option value="today">今天</option>
+            <option value="week">近 7 天</option>
+          </select>
+          <label class="task-query">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+            <input id="task-search" type="search" autocomplete="off" aria-label="搜索任务标题、步骤和原文" placeholder="搜索任务" aria-keyshortcuts="/">
+          </label>
+          <button type="button" id="task-more" aria-controls="task-refine" aria-expanded="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 7h5m5 0h10M2 17h10m5 0h5"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
+            筛选<span id="task-more-count"></span>
           </button>
         </div>
       </div>
-    </nav>
-
-    <section id="task-filters" class="task-filters" aria-label="搜索与筛选">
-      <div id="category-filters" role="group" aria-label="按分类筛选"></div>
-      <div class="task-filters__row">
-        <input id="task-search" type="search" autocomplete="off" aria-label="在当前视图中搜索任务" placeholder="在当前视图内搜索标题、步骤、原文…（按 / 聚焦）">
-        <select id="filter-source" aria-label="按来源筛选">
+      <div id="task-refine" hidden>
+        <label>分类<select id="category-filters"><option value="">全部分类</option></select></label>
+        <label>来源<select id="filter-source">
           <option value="">全部来源</option>
           <option value="manual">手动</option>
           <option value="wechat">微信群</option>
           <option value="qq">QQ 群</option>
-        </select>
-        <button id="clear-filters" class="btn btn-quiet btn-compact" type="button" disabled>清除筛选</button>
+        </select></label>
+        <label>类型<select id="task-kind">
+          <option value="">全部类型</option>
+          <option value="events">仅日程</option>
+          <option value="recurring">重复事项</option>
+        </select></label>
       </div>
-      <p id="filter-summary" class="filter-summary muted" role="status" hidden></p>
+      <div class="task-filter-note">
+        <span id="filter-summary" role="status" hidden></span>
+        <button id="clear-filters" type="button" hidden>清除筛选</button>
+      </div>
     </section>
 
     <section id="bulk-bar" class="bulk-bar" aria-label="批量操作" hidden>
       <span id="bulk-count"></span>
-      <button id="bulk-select-all" class="btn btn-quiet btn-compact" type="button">全选当前</button>
       <button id="bulk-done" class="btn btn-primary btn-compact" type="button">完成所选</button>
       <button id="bulk-snooze" class="btn btn-outline btn-compact" type="button">稍后所选…</button>
       <button id="bulk-dismiss" class="btn btn-outline btn-compact" type="button">忽略所选</button>

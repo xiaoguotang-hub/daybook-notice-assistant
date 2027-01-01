@@ -306,6 +306,21 @@ class TestServer(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(payload["task"]["user_status"], "open")
 
+    def test_dismissed_records_stay_in_store_only_and_mixed_reminders_are_redacted(self):
+        from notice_app import journal
+        journal.push(self.store, "个人提醒", "不再显示", True, [["t_done", None]])
+        journal.push(self.store, "汇总", "不再显示", True, [["t_done", None], ["t_review", None]])
+        self.store.set_meta("last_digest", "汇总\n不再显示")
+        self.assertEqual(self.request("POST", "/api/tasks/t_done/status", {"status": "dismissed"})[0], 200)
+        for _ in range(2):
+            state = self.state()
+            self.assertNotIn("t_done", [t["id"] for t in state["tasks"]])
+            self.assertNotIn("不再显示", str(state["reminders"]))
+            self.assertEqual(state["reminders"]["inbox"][0]["items"], [["t_review", None]])
+        self.assertEqual(self.store.get_task("t_done")["user_status"], "dismissed")
+        self.assertEqual(self.request("POST", "/api/tasks/t_done/status", {"status": "open"})[0], 200)
+        self.assertIn("t_done", [t["id"] for t in self.state()["tasks"]])
+
     def test_read_briefing_only_acknowledges_listed_tokens(self):
         self.store.override_deadline("t_done", (datetime.now(SHANGHAI) + timedelta(hours=2)).isoformat())
         brief = self.state()["briefing"]

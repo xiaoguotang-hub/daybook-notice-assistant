@@ -316,12 +316,15 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
                 task_id=prep["id"], task_title=prep.get("title") or "",
                 user_status=prep.get("user_status") or "open", series_hidden=False,
             )
-    active_tasks = [task for task in tasks if not task.get("series_hidden")]
+    # Keep dismissed rows in storage for deduplication and explicit undo.
+    # The reminder journal still needs their IDs to redact old notifications.
+    visible_tasks = [task for task in tasks if task["user_status"] != "dismissed"]
+    active_tasks = [task for task in visible_tasks if not task.get("series_hidden")]
     from .reliability import stats,associate
     counters=stats(ctx.store)
     counters["linked"]=associate(active_tasks)
     counts = ctx.store.history_counts()
-    for task in tasks:
+    for task in visible_tasks:
         task["history_count"] = counts.get(task["id"],0)
         if include_history:
             task["history"] = ctx.store.task_history(task["id"])
@@ -386,11 +389,17 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
     }
     from .journal import inbox
     changes = notice_changes.inbox(ctx.store)
+    notifications = inbox(ctx.store, tasks, now)
+    last_digest = ctx.store.get_meta("last_digest")
+    if last_digest and not any(
+        last_digest == entry["title"] + "\n" + entry["body"] for entry in notifications
+    ):
+        last_digest = None
     return {
         "ok": True,
         "generated_at": now.isoformat(timespec="seconds"),
         "now": now.isoformat(timespec="seconds"),
-        "tasks": tasks,
+        "tasks": visible_tasks,
         "category_rules": categories.RULES,
         "event_prep_templates": event_prep.public_templates(),
         "notice_changes": changes,
@@ -405,8 +414,8 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
             "enabled": ctx.store.get_meta("reminders_enabled", "1") != "0",
             "lead_hours": [24, 1],
             "event_minutes": [120, 30], "plan_at_start": True,
-            "inbox":inbox(ctx.store,tasks,now),
-            "last_digest":ctx.store.get_meta("last_digest"),
+            "inbox": notifications,
+            "last_digest": last_digest,
             "quiet_hours": "23:00-08:00",
         },
         "sources": sources,
