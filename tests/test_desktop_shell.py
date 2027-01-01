@@ -70,10 +70,10 @@ class DesktopPreferencesTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "config" / "desktop-preferences.json"
             self.assertEqual(desktop_preferences.load_preferences(path),
-                             {"close_action": "ask", "show_tray": True, "planner_enabled": False})
+                             {"close_action": "ask", "show_tray": True, "planner_enabled": False, "tutorial_finished": False})
             saved = desktop_preferences.save_preferences(
                 {"close_action": "tray", "show_tray": False}, path)
-            self.assertEqual(saved, {"close_action": "tray", "show_tray": False, "planner_enabled": False})
+            self.assertEqual(saved, {"close_action": "tray", "show_tray": False, "planner_enabled": False, "tutorial_finished": False})
             self.assertEqual(desktop_preferences.load_preferences(path), saved)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), saved)
 
@@ -85,10 +85,10 @@ class DesktopPreferencesTests(unittest.TestCase):
                     desktop_preferences.save_preferences(updates, path)
             path.write_text('{"planner_enabled":"yes","show_tray":false}', encoding="utf-8")
             self.assertEqual(desktop_preferences.load_preferences(path),
-                             {"close_action": "ask", "show_tray": False, "planner_enabled": False})
+                             {"close_action": "ask", "show_tray": False, "planner_enabled": False, "tutorial_finished": False})
             path.write_text("{broken", encoding="utf-8")
             self.assertEqual(desktop_preferences.load_preferences(path),
-                             {"close_action": "ask", "show_tray": True, "planner_enabled": False})
+                             {"close_action": "ask", "show_tray": True, "planner_enabled": False, "tutorial_finished": False})
 
 
 class DesktopPreferencesApi(unittest.TestCase):
@@ -108,22 +108,31 @@ class DesktopPreferencesApi(unittest.TestCase):
         status, result = self.request("POST", endpoint, {"planner_enabled": True})
         self.assertEqual(status, 200, result)
         self.assertEqual(result["preferences"], {
-            "close_action": "exit", "show_tray": False, "planner_enabled": True,
+            "close_action": "exit", "show_tray": False, "planner_enabled": True, "tutorial_finished": False,
         })
         for invalid in ("false", 0, 1, None):
             self.assertEqual(self.request("POST", endpoint, {"planner_enabled": invalid})[0], 400)
         self.assertEqual(self.request("POST", endpoint, {"show_tray": True})[0], 200)
         self.assertTrue(self.state()["desktop_preferences"]["planner_enabled"])
-        self.assertEqual(self.request("POST", endpoint, {"planner_enabled": False})[0], 200)
+        self.assertEqual(self.request("POST", endpoint, {"planner_enabled": False, "tutorial_finished": False})[0], 200)
         self.assertFalse(self.state()["desktop_preferences"]["planner_enabled"])
+
+    def test_tutorial_completion_is_local_and_survives_other_preference_edits(self):
+        endpoint = "/api/desktop/preferences"
+        self.assertFalse(self.state()["desktop_preferences"]["tutorial_finished"])
+        self.assertEqual(self.request("POST", endpoint, {"tutorial_finished": "true"})[0], 400)
+        self.assertEqual(self.request("POST", endpoint, {"tutorial_finished": True})[0], 200)
+        self.assertEqual(self.request("POST", endpoint, {"show_tray": False})[0], 200)
+        self.assertTrue(self.state()["desktop_preferences"]["tutorial_finished"])
+        self.assertTrue(desktop_preferences.load_preferences(self.prefs_path)["tutorial_finished"])
 
     def test_preferences_persist_and_validate_through_http(self):
         status, result = self.request("POST", "/api/desktop/preferences",
                                       {"close_action": "tray", "show_tray": False})
         self.assertEqual(status, 200, result)
-        self.assertEqual(result["preferences"], {"close_action": "tray", "show_tray": False, "planner_enabled": False})
+        self.assertEqual(result["preferences"], {"close_action": "tray", "show_tray": False, "planner_enabled": False, "tutorial_finished": False})
         self.assertEqual(self.state()["desktop_preferences"],
-                         {"close_action": "tray", "show_tray": False, "planner_enabled": False})
+                         {"close_action": "tray", "show_tray": False, "planner_enabled": False, "tutorial_finished": False})
         self.assertEqual(desktop_preferences.load_preferences(self.prefs_path)["close_action"], "tray")
         status, result = self.request("POST", "/api/desktop/preferences", {"close_action": "bad"})
         self.assertEqual(status, 400)

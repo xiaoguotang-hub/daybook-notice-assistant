@@ -463,6 +463,61 @@
     <div class="dialog__head"><h2 id="local-title">本地记录</h2><button class="icon-button" id="local-close" aria-label="关闭" type="button">×</button></div>
     <div class="dialog__content" id="local-body"></div>
   </dialog>
+  <dialog id="intro" aria-labelledby="intro-title" aria-describedby="intro-lead">
+    <aside class="intro-rail">
+      <div class="intro-brand"><svg viewBox="0 0 512 512" aria-hidden="true">
+        <path fill="currentColor" d="M156 144h76l-76 224H80z M256 144h76l-76 224h-76z M356 144h76l-76 224h-76z"/>
+      </svg>DAYBOOK</div>
+      <ol aria-label="新手引导进度">
+        <li>连接模型</li><li>选择群聊</li><li>开始同步</li>
+      </ol>
+      <div class="intro-art" aria-hidden="true">
+        <svg viewBox="0 0 244 190" fill="none" stroke="currentColor">
+          <g class="intro-rhine">
+            <path d="M0 8 244 176M244 8 0 176M0 52H244M0 132H244M82 0V190M162 0V190" opacity=".34"/>
+            <path d="M82 52h80v80H82z" fill="currentColor" stroke="none"/>
+            <path d="M101 92l14 14 29-31" stroke="var(--ink)" stroke-width="7"/>
+            <path d="M151 41h22v22h-22z" stroke="#ff9516" stroke-width="6"/>
+            <path d="M35 116v20m-10-10h20m153-58v24m-12-12h24"/>
+          </g>
+          <g class="intro-orbit" transform="rotate(-28 122 94)">
+            <circle cx="122" cy="94" r="81" stroke-dasharray="1 5"/><circle cx="122" cy="94" r="67" opacity=".5"/>
+            <circle cx="122" cy="94" r="52" stroke-width="5" stroke-dasharray="1 3"/>
+            <ellipse cx="122" cy="94" rx="132" ry="30"/><circle cx="223" cy="113" r="6" fill="currentColor"/>
+            <circle cx="60" cy="68" r="3" fill="currentColor"/>
+          </g>
+          <g class="intro-folio" stroke="none">
+            <circle cx="141" cy="87" r="65" fill="var(--accent)"/>
+            <path d="M0 77 40 68 92 119 136 105 169 124 244 78V190H0" fill="#b4b39b"/>
+            <path d="M0 119 66 96 134 138 187 126 244 105V190H0" fill="#63837b"/>
+            <path d="M0 127 73 162 130 151 168 163 244 127V190H0" fill="#244744"/>
+            <path d="M35 42q10 1 14 6 3-8 12-11m6 24q7 0 11 4 0-5 6-9" stroke="var(--ink)" stroke-width="2"/>
+          </g>
+          <g class="intro-blue"></g>
+          <g class="intro-tide"></g>
+          <g class="intro-farwave" stroke-width="15">
+            <path d="M-10 17H35Q104 17 104 86T173 155H254" stroke="#ff5934"/>
+            <path d="M-10 34H35Q87 34 87 86T173 172H254" stroke="#ffad32"/>
+            <path d="M-10 51H35Q70 51 70 86T173 189H254" stroke="#49a995"/>
+            <circle cx="175" cy="79" r="38" fill="#f34c2e" stroke="none"/>
+          </g>
+        </svg>
+      </div>
+    </aside>
+    <form id="intro-form" autocomplete="off">
+      <div class="intro-sheet">
+        <h2 id="intro-title" tabindex="-1"></h2>
+        <p id="intro-lead"></p>
+        <div id="intro-fields"></div>
+        <p id="intro-status" role="status"></p>
+      </div>
+      <footer>
+        <button type="button" id="intro-skip">跳过引导</button>
+        <button type="button" id="intro-back">上一步</button>
+        <button type="submit" id="intro-next"></button>
+      </footer>
+    </form>
+  </dialog>
   <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">
     <div class="dialog__head">
       <button type="button" id="settings-back" aria-label="返回设置" hidden><svg class="op-icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
@@ -632,6 +687,7 @@
   <noscript>
     <div class="noscript">这个页面需要 JavaScript 才能显示事务；请启用浏览器的 JavaScript。</div>
   </noscript>
+  <script src="/assets/intro.js"></script>
   <script src="/assets/app.js"></script>
   <script src="/assets/planner-tools.js"></script>
   <script src="/assets/planner-actions.js"></script>

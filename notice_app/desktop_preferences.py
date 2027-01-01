@@ -14,9 +14,9 @@ from typing import Any
 from .paths import PROJECT_ROOT
 
 PREFS_PATH = PROJECT_ROOT / "config" / "desktop-preferences.json"
-DEFAULT: dict[str, Any] = {"close_action": "ask", "show_tray": True, "planner_enabled": False}
+DEFAULT: dict[str, Any] = {"close_action": "ask", "show_tray": True, "planner_enabled": False, "tutorial_finished": False}
 CLOSE_ACTIONS = ("ask", "tray", "exit")
-BOOLEAN_OPTIONS = ("show_tray", "planner_enabled")
+BOOLEAN_OPTIONS = ("show_tray", "planner_enabled", "tutorial_finished")
 ALLOWED = frozenset(DEFAULT)
 _LOCK = threading.Lock()
 

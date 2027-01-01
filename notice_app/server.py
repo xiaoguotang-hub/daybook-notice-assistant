@@ -616,6 +616,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._serve_static("ops.css", "text/css; charset=utf-8")
         if path == "/assets/app.css":
             return self._serve_static("app.css", "text/css; charset=utf-8")
+        if path == "/assets/intro.js":
+            return self._serve_static("intro.js", "text/javascript; charset=utf-8")
         if path == "/assets/app.js":
             return self._serve_static("app.js", "text/javascript; charset=utf-8")
         if path == "/assets/theme.css":
@@ -809,7 +811,7 @@ class Handler(BaseHTTPRequestHandler):
     def _serve_static(self, name: str, content_type: str) -> None:
         # Only a fixed allow-list of files is served; no path traversal surface.
         allowed = {
-            "index.html", "app.css", "app.js", "theme.css", "theme.js", "ops.css",
+            "index.html", "app.css", "app.js", "intro.js", "theme.css", "theme.js", "ops.css",
             "planner.css", "planner.js", "planner-actions.js", "planner-tools.js",
             "desktop-shell.js", "assets/daybook.ico", "assets/garden.jpg", "assets/garden-moon.png",
         }

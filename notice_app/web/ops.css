@@ -988,3 +988,91 @@ dialog.dialog::backdrop,#month-day::backdrop,#planner-dialog::backdrop {backgrou
 @media(max-width:740px) {
   #settings-dialog #wechat-selected {grid-template-columns:minmax(0,1fr);gap:22px}
 }
+
+/* First-run tutorial. Reuse the seven palettes and native dialog focus handling. */
+#intro {
+  width:min(784px,calc(100vw - 32px)); max-width:none; max-height:calc(100dvh - 42px);
+  border:0; padding:0; margin:auto; overflow:hidden;
+  font:15px/1.55 var(--font-sans); background:var(--paper); color:var(--ink);
+  box-shadow:0 24px 96px #0004;
+}
+#intro[open] {display:grid; grid-template-columns:30% 1fr}
+#intro::backdrop {background:rgba(10,14,20,.42);backdrop-filter:blur(7px)}
+#intro [hidden] {display:none!important}
+.intro-rail {
+  display:flex;flex-direction:column;gap:44px;min-width:0;isolation:isolate;
+  background:var(--paper-2);padding:32px 0 0;color:var(--ink)
+}
+.intro-brand {display:flex;align-items:center;gap:10px;margin-left:13%;font:800 20px/1 Arial;letter-spacing:-.04em}
+.intro-brand svg {width:35px;background:var(--ink);color:var(--paper);border-radius:7px}
+.intro-rail ol{margin:0 0 0 13%;padding:0;list-style:none;counter-reset:step}
+.intro-rail li {
+  display:flex;align-items:center;gap:15px;min-height:51px;counter-increment:step;
+  color:color-mix(in srgb,currentColor 72%,transparent);font-size:15px
+}
+.intro-rail li:before {content:counter(step,decimal-leading-zero);font:500 15px/1.5 monospace;text-align:center;width:32px;border-bottom:2px solid transparent}
+.intro-rail li[aria-current] {color:inherit;font-weight:700}
+.intro-rail li[aria-current]:before {border-color:var(--rail-accent,var(--accent));color:var(--rail-accent,var(--accent-strong))}
+.intro-rail li[data-done=true]:before {content:"✓"}
+.intro-art {margin-top:auto;overflow:hidden;position:relative;min-height:130px;flex:1}
+.intro-art svg {display:block;width:100%;position:absolute;inset:auto 0 0}
+.intro-art g {display:none}
+[data-theme=rhine] .intro-rail {background:var(--ink);color:var(--paper);--rail-accent:var(--accent)}
+[data-theme=rhine] .intro-brand svg {color:var(--ink);background:var(--accent)}
+[data-theme=rhine] .intro-rhine,[data-theme=blue] .intro-blue,[data-theme=orbit] .intro-orbit,
+[data-theme=folio] .intro-folio,[data-theme=farwave] .intro-farwave,[data-theme=tide] .intro-tide {display:block}
+:is([data-theme=orbit],[data-theme=tide]) .intro-art {color:var(--accent)}
+:is([data-theme=orbit],[data-theme=tide]) .intro-brand svg {background:var(--accent);color:var(--paper)}
+[data-theme=blue] .intro-rail {background:var(--brand-bg);color:white;--rail-accent:white}
+[data-theme=blue] .intro-brand svg {background:white;color:var(--brand-bg)}
+[data-theme=garden] .intro-art {background:linear-gradient(var(--paper-2),transparent 30%),url(/assets/garden.jpg) 50% 56%/cover}
+:is([data-theme=garden],[data-theme=folio]) .intro-brand svg {background:var(--accent);color:var(--paper)}
+:is([data-theme=garden],[data-theme=folio]) #intro-title {font-family:"Songti SC","SimSun",serif}
+#intro-form {margin:0;min-width:0;min-height:0;display:flex;flex-direction:column;max-height:calc(100dvh - 42px);--ip:clamp(22px,4vw,42px)}
+.intro-sheet {min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--ip) var(--ip) 18px;flex:1}
+#intro-title {margin:0;line-height:1.3;font-size:clamp(24px,3vw,30px);letter-spacing:.01em;outline:none}
+#intro-lead {color:var(--ink-soft);margin:10px 0 26px;font-size:15px;line-height:1.65}
+#intro-fields {display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}
+#intro .intro-field {display:grid;gap:6px;font-weight:600;font-size:14px;min-width:0;line-height:1.5}
+#intro :is(input,select) {
+  box-sizing:border-box;font:400 15px/1.4 var(--font-sans);width:100%;min-width:0;height:42px;
+  padding:7px 12px;color:var(--ink);background:var(--paper);border:1px solid var(--line-strong);border-radius:4px
+}
+#intro :is(input,select,button,a):focus-visible {outline:2px solid var(--accent-strong);outline-offset:2px}
+#intro input::placeholder {color:var(--muted);opacity:.85}
+.intro-key {position:relative}
+#intro .intro-key a {position:absolute;right:0;top:0;color:var(--accent-strong);font-size:13px;font-weight:600}
+.intro-model-row,.intro-numbers {display:grid;gap:10px;grid-template-columns:minmax(0,1fr) auto;align-items:end}
+.intro-numbers {grid-template-columns:1fr 1fr}
+#intro .intro-note,#intro-status {color:var(--muted);font-size:13px;margin:0;line-height:1.7;overflow-wrap:anywhere}
+#intro-status:not(:empty) {margin-top:10px;color:var(--red)}
+#intro-form[aria-busy] #intro-status {color:var(--ink)}
+#intro .intro-tips,#intro .intro-groups {margin:0;padding-left:21px;overflow-wrap:anywhere}
+#intro li::marker {color:var(--accent-strong)}
+.intro-tips li {margin-bottom:16px}
+#intro-form footer {display:flex;gap:10px;align-items:center;margin-inline:var(--ip);border-top:1px solid var(--line);padding:20px 0 25px}
+#intro button {background:transparent;cursor:pointer;border:none;font:600 14px/1.3 var(--font-sans);min-height:42px;padding:0 8px;color:var(--ink);border-radius:4px}
+#intro button:hover {background:var(--paper-2)}
+#intro #intro-fetch {border:1px solid var(--line-strong);padding-inline:14px}
+#intro #intro-skip {margin-right:auto;color:var(--muted);padding-left:0;font-weight:500}
+#intro #intro-next {background:var(--primary-bg);color:var(--primary-ink);padding-inline:22px;font-size:15px}
+#intro #intro-next:hover {background:var(--primary-bg-hover)}
+#intro button:disabled,#intro-form[aria-busy] button {opacity:.6;cursor:default}
+@media(max-width:680px),(max-height:530px) {
+  #intro[open] {grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr);width:min(540px,calc(100vw - 18px));max-height:calc(100dvh - 22px)}
+  #intro .intro-rail {padding:0 14px}
+  #intro .intro-rail ol {display:flex;justify-content:space-between;margin:0;gap:4px}
+  #intro .intro-rail li {gap:5px;font-size:13px;min-height:46px}
+  #intro .intro-rail li:before {font-size:12px;width:18px}
+  #intro .intro-brand,#intro .intro-art {display:none}
+  #intro-form {--ip:17px;max-height:calc(100dvh - 68px)}
+  #intro-form footer {padding:12px 0;gap:3px}
+  #intro #intro-next {padding-inline:12px}
+  #intro #intro-skip,#intro #intro-back {font-size:13px}
+  #intro-lead {margin-bottom:16px;font-size:14px}
+}
+@media (prefers-reduced-motion:no-preference) {
+  #intro[open] {animation:intro-arrive .27s ease-out}
+  #intro-fields>* {animation:intro-arrive .22s ease-out}
+  @keyframes intro-arrive {from {opacity:0;transform:translateY(9px)}}
+}

@@ -809,9 +809,25 @@
   function setupModel() {
     openProviderEditor(state.data?.settings?.provider_profiles?.find(p => p.active)?.id);
   }
+  const intro = window.createDaybookIntro({
+    state, el, needsModel, postJson, toast:showToast,
+    async reload() {
+      // Invalidate any poll started before saving a model or adding a group.
+      state.preferenceRevision++;
+      state.etag = null;
+      while (state.fetching) await new Promise(resolve=>setTimeout(resolve,40));
+      await refreshState();
+      if (state.connectionError) throw new Error("已提交，请检查本地服务连接后重新打开引导。");
+    }
+  });
   let dismissedStep = 0;
   function renderGuide(data) {
+    intro.onFirstLoad(data);
     const guide = $("setup-guide");
+    if ($("intro").open || data?.desktop_preferences?.tutorial_finished) {
+      guide.hidden = true;
+      return;
+    }
     const sources = data?.sources?.filter(s => s.enabled) || [];
     const stage = !data || data.runtime?.syncing || state.connectionError ? 0
       : needsModel(data) ? 1 : !sources.length ? 2
@@ -3738,8 +3754,9 @@
   function settingsMenu() {
     const menu = el("nav", {class:"setting-menu","aria-label":"常规配置"});
     const groups = { general:"使用偏好", model:"账号与服务", backup:"系统管理" };
+    const entries = {...settingPages, intro:["重新体验新手引导", "M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"]};
     let group;
-    for (const [id, [name, path]] of Object.entries(settingPages)) {
+    for (const [id, [name, path]] of Object.entries(entries)) {
       if (groups[id]) {
         group = el("div",{class:"setting-group",role:"group","aria-label":groups[id]},
           el("span",{"aria-hidden":"true"},groups[id]));
@@ -3751,8 +3768,14 @@
       const line = document.createElementNS(icon.namespaceURI,"path");
       line.setAttribute("d", path);
       icon.append(line);
-      const row = el("button",{type:"button",dataset:{settingsPane:id}},icon,name);
-      row.onclick = () => openSettings(id);
+      const attrs = id === "intro" ? {id:"intro-replay"} : {dataset:{settingsPane:id}};
+      const row = el("button",{type:"button",...attrs},icon,name);
+      row.onclick = () => {
+        if (id !== "intro") return openSettings(id);
+        if (!state.data) return showToast("请等待本地服务连接。");
+        closeSettings();
+        intro.open();
+      };
       group.append(row);
     }
     return menu;
