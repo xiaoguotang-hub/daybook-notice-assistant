@@ -338,7 +338,46 @@ def _tail_query(name):
     return name[cut:].lstrip()
 
 
-def _clipped_label(image, rows, popup, name, *, suffix=False):
+def _popup_label_rows(image, rows, popup):
+    """Keep OCR on the first result separate from the Qt shadow and action icon.
+
+    Only the single-row layout has this geometry. Qt includes the translucent
+    shadow in GetWindowRect, so an OCR box can straddle the underlying chat.
+    Retain every box touching the label, even a lone digit beside the name.
+    """
+    if not popup:
+        return rows
+    x, y, right, bottom = popup
+    k = (right-x) / 552
+    if not (0 <= x < right <= image.width and 0 <= y < bottom <= image.height and k >= .5):
+        return rows
+    end = min((r.top for r in rows if _search_end(normalize(r.text))), default=0)
+    if not 154*k <= end-y <= 190*k or not any(
+        normalize(r.text) in GROUP_SECTION_HEADINGS and 38*k <= r.left-x <= 70*k
+        and 16*k <= r.top-y <= 40*k for r in rows
+    ):
+        return rows
+
+    def uniform_gutter(left, right):
+        band = image.crop((x+round(left*k), y+round(80*k), x+round(right*k), y+round(136*k)))
+        return all(hi-lo < 30 for lo, hi in band.convert("RGB").getextrema())
+
+    avatar_gap = uniform_gutter(111, 116)
+    action_gap = uniform_gutter(444, 461)
+    kept = []
+    for r in rows:
+        left, top = (r.left-x)/k, (r.top-y)/k
+        if 70 <= top <= 158:
+            if avatar_gap and 44 <= left <= 90 and r.right-x <= 110*k and r.bottom-y <= 139*k:
+                continue
+            if action_gap and (left >= 511 or (464 <= left <= 475 and 90 <= top <= 104
+                                               and r.bottom-y <= 125*k)):
+                continue
+        kept.append(r)
+    return kept
+
+
+def _clipped_label(image, rows, popup, name, *, suffix=False, reference=None):
     """Read a single clipped label within an owned search popup, excluding chat history."""
     import numpy as np
     from .line_ocr import recognize
@@ -352,12 +391,15 @@ def _clipped_label(image, rows, popup, name, *, suffix=False):
     # Qt search results scale with DPI. Only accept the one-row layout bounded
     # by a section caption and the next (history or web) section.
     scale = (right - x) / 552
+    rows = _popup_label_rows(image, rows, popup)
     captions = [r for r in rows if normalize(r.text) in GROUP_SECTION_HEADINGS]
     end = min((r.top for r in rows if _search_end(normalize(r.text))), default=0)
     if not captions or not 154*scale <= end-y <= 190*scale:
         return None
     first = captions[0]
-    if suffix and normalize(first.text) != "群聊":
+    # Opening a result can promote both queries to Most Frequent. This section
+    # alone is never enough to authorize a clipped suffix lookup.
+    if suffix and normalize(first.text) != "群聊" and reference is None:
         return None
     if any(normalize(r.text) != normalize(first.text) or not _same_baseline(first, r)
            or not 16*scale <= r.top-y <= 40*scale or not 38*scale <= r.left-x <= 70*scale
@@ -414,7 +456,10 @@ def _clipped_label(image, rows, popup, name, *, suffix=False):
     avatar = image.crop(bounds(58, 88, 102, 129)).convert("RGB").resize((12, 12))
     if len(avatar.getcolors(144)) < 4:
         return None
-    return _ClippedHit(OcrLine(visible, full.left, full.top, full.right, full.bottom), avatar.tobytes())
+    hit = _ClippedHit(OcrLine(visible, full.left, full.top, full.right, full.bottom), avatar.tobytes())
+    if reference and (hit.avatar != reference.avatar or hit.row.text != reference.row.text):
+        return None
+    return hit
 
 
 def _result_name_matches(text: str, name: str) -> bool:
@@ -1614,6 +1659,7 @@ class WeChatScreen:
 
         # Mixed results need a bounded single row and an independent local OCR vote.
         rows, popup = self._popup_rows(rows)
+        rows = _popup_label_rows(image, rows, popup)
         labels = [(row, normalize(row.text)) for row in rows if row.bottom > row.top]
         captions = [r for r, label in labels if label == "群聊"]
         frequent = not captions
@@ -1680,8 +1726,14 @@ class WeChatScreen:
         # At 150% DPI the last few avatar columns enter the left margin.
         # Only ignore pixels on the avatar side of a clear gutter. A black
         # prefix or suffix touching the name still invalidates the result.
-        if popup and 3.4*h <= l - heading.left <= 4.1*h and not other[:, h//3:h].any():
-            other = other[:, h//3:]
+        if popup:
+            scale = (popup[2]-popup[0]) / 552
+            # A 1 px change in caption height must not move the avatar gutter.
+            if 114*scale <= l-popup[0] <= 135*scale and 90*scale <= t-popup[1] <= 115*scale:
+                gutter = max(0, min(h-1, popup[0]+round(111*scale) - (l-h)))
+                other = other[:, gutter:]
+            elif 3.4*h <= l - heading.left <= 4.1*h and not other[:, h//3:h].any():
+                other = other[:, h//3:]
         if other.any():
             return None
         cols = np.unique(xs)
@@ -1830,13 +1882,19 @@ class WeChatScreen:
     def _read_clipped_pair(self, name, reference=None):
         """Check two fresh frames for each query. A click still requires full header verification."""
         previous = None
-        for attempt in range(2):
-            self._sleep(.55 if reference and not attempt else .12)
+        # The popup can expose the caption and label before its lower half
+        # has repainted. Retry incomplete initial frames, never a moving pair.
+        for attempt in range(4):
+            self._sleep(.7 if reference and not attempt else .15)
             self._check_foreground()
             image = self._screen()
             exact, lines = self._multi_result(image, name)
             rows, popup = self._popup_rows(lines + self._search_lines(image))
-            hit = _clipped_label(image, rows, popup, name, suffix=reference is not None)
+            if not previous and not exact and (
+                not popup or not any(_search_end(normalize(r.text)) for r in rows)
+            ):
+                continue
+            hit = _clipped_label(image, rows, popup, name, suffix=reference is not None, reference=reference)
             if (exact or not hit or (reference and
                     (hit.avatar != reference.avatar or hit.row.text != reference.row.text))):
                 raise VisualError("长群名的两次搜索无法确认同一条结果，请打开目标群后选择「读取当前群」",
@@ -1844,8 +1902,10 @@ class WeChatScreen:
             current = hit, self._result_window(hit.row.center)
             if previous and current != previous:
                 raise VisualError("搜索结果发生变化，已停止打开群聊", "visual_group_not_found")
+            if previous:
+                return current
             previous = current
-        return previous
+        raise VisualError("等待搜索结果稳定超时", "visual_group_not_found")
 
     def _wait_for_group_result(self, name: str, timeout: float = 5.0) -> OcrLine | None:
         self._truncated_result = False
@@ -1862,7 +1922,8 @@ class WeChatScreen:
             region = self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM)
             pixels = image.crop(region).tobytes()
             now = time.monotonic()
-            if (pixels == previous_crop and now < deadline
+            pixels_changed = pixels != previous_crop
+            if (not pixels_changed and now < deadline
                     and (tried_large or now - started < .5)):
                 self._sleep(.20)
                 continue
@@ -1872,7 +1933,7 @@ class WeChatScreen:
             if result is not None:
                 return result
             now = time.monotonic()
-            if now >= deadline or (not tried_large and now - started >= .5):
+            if now >= deadline or (now - started >= .5 and (not tried_large or pixels_changed)):
                 tried_large = True
                 result, large = self._multi_result(image, name)
                 if result is not None:
@@ -1885,7 +1946,9 @@ class WeChatScreen:
                     self._truncated_result = True
                     self._last_search_hint = "群名显示不全，请打开目标群后选择「读取当前群」"
                     return None
-                if time.monotonic() >= deadline:
+                # A slow OCR pass may itself cross the deadline while the
+                # panel is still painting. Inspect a final, newly captured frame.
+                if now >= deadline:
                     break
             self._sleep(0.25)
         # Some highlighted / very short names are skipped entirely by OCR

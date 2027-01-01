@@ -56,6 +56,30 @@ class SearchGuard(unittest.TestCase):
             image.paste("black", (111,98,119,119))
             self.assertIsNone(check())
 
+    def test_owned_popup_ignores_separated_icon_shadow_and_avatar_only(self):
+        s = self.s
+        img = Image.new("RGB", (800, 450), "white")
+        name = "通知群聊"
+        img.paste((0, 170, 80), (120, 98, 190, 118))
+        img.paste("black", (54, 82, 109, 129))
+        img.paste("grey", (470, 98, 490, 118))
+        s._popup_rows = lambda rows: (rows, (0, 0, 552, 291))
+        rows = [w.OcrLine("最常使用", 54, 28, 124, 45),
+                w.OcrLine("图", 54, 84, 106, 99),
+                w.OcrLine(name, 120, 97, 190, 118),
+                w.OcrLine("图标", 469, 97, 490, 118),
+                w.OcrLine("框外", 469, 95, 597, 118),
+                w.OcrLine("背景", 515, 140, 582, 160),
+                w.OcrLine("搜索网络结果", 92, 171, 200, 190)]
+        with patch("notice_app.line_ocr.recognize",return_value=(name,.999)):
+            self.assertEqual(s._highlighted_result(img, rows, name).text, name)
+            for other in (w.OcrLine("2", 192, 98, 202, 118),
+                          w.OcrLine("同名", 121, 129, 223, 149)):
+                self.assertIsNone(s._highlighted_result(img, rows+[other], name))
+            img.paste("black", (448, 100, 479, 117))
+            self.assertIsNone(s._highlighted_result(img, rows, name))
+        self.assertEqual(w._popup_label_rows(img, rows, None), rows)
+
     def test_clipped_label_requires_verified_geometry_and_visible_tail(self):
         name = "教学工作通知办公室实验报告预约提醒第一组"
         prefix = name[:-2]
@@ -71,6 +95,8 @@ class SearchGuard(unittest.TestCase):
             check = lambda: w._clipped_label(img, [top, end], bounds, name)
             hit = check()
             self.assertEqual(hit.row.text, prefix)
+            behind = w.OcrLine("背景", 515, 140, 582, 160)
+            self.assertEqual(w._clipped_label(img, [top, behind, end], bounds, name), hit)
             self.assertIsNone(w._clipped_label(img, [top, end], None, name))
             self.assertIsNone(w._clipped_label(img, [top, group, end], bounds, name))
             self.assertIsNone(w._clipped_label(img, [top], bounds, name))
@@ -86,13 +112,19 @@ class SearchGuard(unittest.TestCase):
             self.assertIsNone(tail_check())  # green part does not match
             rec.side_effect = [(prefix+"...", .99), (prefix[7:]+"..", .98)]
             self.assertEqual(tail_check(), hit)
+            # WeChat promotes previously opened groups even for a suffix query.
+            frequent = lambda: w._clipped_label(img, [top, end], bounds, name, suffix=True, reference=hit)
+            rec.side_effect = [(prefix+"...", .99), (prefix[7:]+"..", .98)] * 2
+            self.assertEqual(frequent(), hit)
+            img.paste((0, 10, 20), (60, 87, 73, 130))
+            self.assertIsNone(frequent())
 
     def test_clipped_result_rejects_changed_avatar_and_moving_rows(self):
         s = self.s
         s._sleep = Mock()
         s._popup_rows = lambda rows: (rows, (0, 0, 300, 200))
         s._result_window = Mock(return_value=20)
-        s._multi_result = Mock(return_value=(None, []))
+        s._multi_result = Mock(return_value=(None, [w.OcrLine("聊天记录", 40, 172, 128, 191)]))
         old = w._ClippedHit(w.OcrLine("visible", 120, 98, 430, 118), b"one")
         other = w._ClippedHit(old.row, b"two")
         moved = w._ClippedHit(w.OcrLine("visible", 120, 116, 430, 136), b"one")
@@ -101,6 +133,35 @@ class SearchGuard(unittest.TestCase):
                 with self.assertRaises(w.VisualError) as err:
                     s._read_clipped_pair("name", old)
                 self.assertEqual(err.exception.code, "visual_group_not_found")
+
+    def test_late_popup_boundary_does_not_count_towards_two_frames(self):
+        s = self.s
+        s._sleep = Mock()
+        s._popup_rows = lambda rows: (rows, (0, 0, 552, 291))
+        s._result_window = Mock(return_value=20)
+        end = w.OcrLine("搜索网络结果", 92, 171, 201, 190)
+        first = w.OcrLine("最常使用", 54, 28, 124, 46)
+        s._multi_result = Mock(side_effect=[(None,[first]), (None,[first,end]), (None,[first,end])])
+        old = w._ClippedHit(w.OcrLine("visible",120,98,430,118), b"one")
+        with patch.object(w, "_clipped_label", return_value=old) as recognize:
+            self.assertEqual(s._read_clipped_pair("name", old), (old,20))
+        self.assertEqual(recognize.call_count, 2)
+        self.assertEqual(s._screen.call_count, 3)
+
+    def test_frequent_repaint_gets_fresh_multiscale_pass(self):
+        s = self.s
+        s._sleep = Mock()
+        row = w._FrequentHit("目标群名", 120, 98, 207, 120)
+        s._multi_result = Mock(return_value=(None, []))
+        s._highlighted_result = Mock(side_effect=[None, row])
+        old = s._screen.return_value
+        new = old.copy()
+        new.putpixel((121, 170), (255,255,255))
+        s._box = Mock(return_value=(0,0,400,300))
+        s._screen.side_effect = [old, new]
+        with patch.object(w.time, "monotonic", side_effect=[0, .6, .7, .95, 1.0]):
+            self.assertEqual(s._wait_for_group_result(row.text), row)
+        self.assertEqual(s._multi_result.call_count, 2)
 
     def test_clipped_result_needs_two_complete_titles_before_reading(self):
         name = "教学工作通知办公室实验报告预约提醒第一组"
