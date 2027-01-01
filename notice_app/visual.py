@@ -27,9 +27,10 @@ MAX_GROUP_NAME = 80
 class VisualError(Exception):
     """A short, safe message for the dashboard."""
 
-    def __init__(self, message: str, code: str = "visual_error"):
+    def __init__(self, message: str, code: str = "visual_error", *, search_reason: str | None = None):
         super().__init__(message)
         self.code = code
+        self.search_reason = search_reason
 
 
 class Interrupted(VisualError):
@@ -868,7 +869,11 @@ def read_group(
                 raise VisualError("翻页停滞且未确认旧位置，保留原进度", "visual_anchor_missing")
             warnings.append("未找到上次的位置，已按最近 7 天重新读取")
     finally:
-        screen.bottom_if_safe()
+        try:
+            screen.bottom_if_safe()
+        except Interrupted:
+            diagnostic["stage"] = "群聊收尾"
+            raise
     from .coverage import inspect_lines
     coverage = inspect_lines(lines, start or 0, now)
     if report is not None:

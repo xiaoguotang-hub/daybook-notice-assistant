@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 import unittest
 from dataclasses import replace
@@ -314,6 +315,24 @@ class ProfileImportAndModelSettingsApi(unittest.TestCase):
         self.assertEqual(client.settings.api_key, secret)
         self.assertEqual(client.settings.provider, "deepseek")
         self.assertEqual(client.settings.max_retries, 0)
+
+    def test_connection_probe_explicitly_requests_json_in_sent_messages(self):
+        # Exercise the actual request body. JSON mode providers can reject
+        # prompts that don't mention JSON, even with a valid API key.
+        reply = {"choices": [{"message": {"content": '{"ok":true}'}, "finish_reason": "stop"}]}
+        with patch("notice_parser.client.urllib.request.urlopen",
+                   return_value=io.BytesIO(json.dumps(reply).encode())) as send:
+            status, result = self.request("POST", "/api/settings/providers/test", {
+                "provider": "deepseek", "model": "deepseek-flash", "api_key": "mock-test-key",
+            })
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["ok"], result)
+        send.assert_called_once()
+        payload = json.loads(send.call_args.args[0].data)
+        self.assertEqual(payload["response_format"], {"type": "json_object"})
+        prompt = " ".join(message["content"] for message in payload["messages"])
+        self.assertIn("json", prompt.lower())
+        self.assertIn('{"ok":true}', prompt)
 
     def test_connection_test_distinguishes_saved_and_new_key(self):
         secret = "sk-test-1234567890abcdef"

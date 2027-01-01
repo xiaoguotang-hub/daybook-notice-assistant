@@ -1,6 +1,6 @@
 """Read-only Windows desktop adapter for the whitelist WeChat groups.
 
-Automatic: Ctrl+F → type a whitelist name → verify a candidate twice → click.
+Automatic: Ctrl+F → type a whitelist name → check a 群聊 / 最常使用 result twice → click.
 Manual: verify the already open group twice, without searching or clicking.
 
 Every page is taken from the foreground WeChat window and cropped to the
@@ -19,6 +19,7 @@ import re
 import tempfile
 import threading
 import time
+import unicodedata
 from ctypes import wintypes
 from dataclasses import dataclass
 from difflib import SequenceMatcher
@@ -166,6 +167,11 @@ def _work_area_for(hwnd: int) -> tuple[int, int, int, int]:
 
 def _strict_title(lines: list[OcrLine], name: str) -> OcrLine | None:
     """Match a whole title, ignoring distant controls but never a nearby suffix."""
+    return _title_line(lines, name, partial_count=False)
+
+
+def _title_line(lines: list[OcrLine], name: str, *, partial_count: bool) -> OcrLine | None:
+    """A partial count can locate a crop, but can never authorize a page."""
     key = group_key(name)
     if not key:
         return None
@@ -188,7 +194,7 @@ def _strict_title(lines: list[OcrLine], name: str) -> OcrLine | None:
         if len(cluster) > 4 or any(b.left < a.right - 2 for a,b in zip(cluster, cluster[1:])):
             continue
         label = "".join(r.text for r in cluster)
-        if re.fullmatch(pattern, group_key(label)):
+        if re.fullmatch(pattern, group_key(label)) or (partial_count and valid_title(label, name)):
             matches.append(OcrLine(label, first.left, min(r.top for r in cluster),
                                    cluster[-1].right, max(r.bottom for r in cluster)))
     return matches[0] if len(matches) == 1 else None
@@ -322,147 +328,6 @@ def has_search_popup(lines: list[OcrLine]) -> bool:
 GROUP_SECTION_HEADINGS = ("群聊", "最常使用")
 
 
-class _FrequentHit(OcrLine):
-    """A provisional C-local candidate, never a verified group identity."""
-
-
-@dataclass(frozen=True)
-class _ClippedHit:
-    """Ephemeral row evidence, never an identity or a readable chat."""
-    row: OcrLine
-    avatar: bytes
-
-
-def _tail_query(name):
-    # Leave a long overlap with the visible prefix and retain the actual ending.
-    cut = min(7, len(name) // 3 + 1)
-    return name[cut:].lstrip()
-
-
-def _popup_label_rows(image, rows, popup):
-    """Keep OCR on the first result separate from the Qt shadow and action icon.
-
-    Only the single-row layout has this geometry. Qt includes the translucent
-    shadow in GetWindowRect, so an OCR box can straddle the underlying chat.
-    Retain every box touching the label, even a lone digit beside the name.
-    """
-    if not popup:
-        return rows
-    x, y, right, bottom = popup
-    k = (right-x) / 552
-    if not (0 <= x < right <= image.width and 0 <= y < bottom <= image.height and k >= .5):
-        return rows
-    end = min((r.top for r in rows if _search_end(normalize(r.text))), default=0)
-    if not 154*k <= end-y <= 190*k or not any(
-        normalize(r.text) in GROUP_SECTION_HEADINGS and 38*k <= r.left-x <= 70*k
-        and 16*k <= r.top-y <= 40*k for r in rows
-    ):
-        return rows
-
-    def uniform_gutter(left, right):
-        band = image.crop((x+round(left*k), y+round(80*k), x+round(right*k), y+round(136*k)))
-        return all(hi-lo < 30 for lo, hi in band.convert("RGB").getextrema())
-
-    avatar_gap = uniform_gutter(111, 116)
-    action_gap = uniform_gutter(444, 461)
-    kept = []
-    for r in rows:
-        left, top = (r.left-x)/k, (r.top-y)/k
-        if 70 <= top <= 158:
-            if avatar_gap and 44 <= left <= 90 and r.right-x <= 110*k and r.bottom-y <= 139*k:
-                continue
-            if action_gap and (left >= 511 or (464 <= left <= 475 and 90 <= top <= 104
-                                               and r.bottom-y <= 125*k)):
-                continue
-        kept.append(r)
-    return kept
-
-
-def _clipped_label(image, rows, popup, name, *, suffix=False, reference=None):
-    """Read a single clipped label within an owned search popup, excluding chat history."""
-    import numpy as np
-    from .line_ocr import recognize
-
-    target = group_key(name)
-    if not popup or len(target) < 13:
-        return None
-    x, y, right, bottom = popup
-    if not (0 <= x < right <= image.width and 0 <= y < bottom <= image.height):
-        return None
-    # Qt search results scale with DPI. Only accept the one-row layout bounded
-    # by a section caption and the next (history or web) section.
-    scale = (right - x) / 552
-    rows = _popup_label_rows(image, rows, popup)
-    captions = [r for r in rows if normalize(r.text) in GROUP_SECTION_HEADINGS]
-    end = min((r.top for r in rows if _search_end(normalize(r.text))), default=0)
-    if not captions or not 154*scale <= end-y <= 190*scale:
-        return None
-    first = captions[0]
-    # Opening a result can promote both queries to Most Frequent. This section
-    # alone is never enough to authorize a clipped suffix lookup.
-    if suffix and normalize(first.text) != "群聊" and reference is None:
-        return None
-    if any(normalize(r.text) != normalize(first.text) or not _same_baseline(first, r)
-           or not 16*scale <= r.top-y <= 40*scale or not 38*scale <= r.left-x <= 70*scale
-           for r in captions):
-        return None
-    for r in rows:
-        if first.bottom < r.center[1] < end and normalize(r.text):
-            if normalize(r.text).startswith(("联系人", "公众号", "小程序", "文件")):
-                return None
-            if r.right > x + 112*scale and not 90*scale <= r.center[1]-y <= 128*scale:
-                return None
-
-    def bounds(l, t, r, b):
-        return (x + round(l*scale), y + round(t*scale), x + round(r*scale), y + round(b*scale))
-
-    region = bounds(112, 72, 454, 145)
-    rgb = np.asarray(image.crop(region).convert("RGB"), dtype=np.int16)
-    green = (rgb[:, :, 1] - rgb[:, :, 0] > 26) & (rgb[:, :, 1] - rgb[:, :, 2] > 10)
-    if not green.any():
-        return None
-    ink = np.max(abs(rgb - np.median(rgb, axis=(0, 1))), axis=2) > 55
-
-    def box(mask):
-        ys, xs = np.where(mask)
-        if not len(xs):
-            return None
-        return OcrLine("", region[0]+int(xs.min()), region[1]+int(ys.min()),
-                       region[0]+int(xs.max())+1, region[1]+int(ys.max())+1)
-
-    full, color = box(ink), box(green)
-    if (not full or not color or not 114*scale <= full.left-x <= 135*scale
-            or not 385*scale <= full.right-x <= 451*scale
-            or not 11*scale <= full.bottom-full.top <= 28*scale
-            or abs(full.right-color.right) > 6*scale):
-        return None
-    offset = color.left - full.left
-    if (suffix and offset < 30*scale) or (not suffix and abs(offset) > 3*scale):
-        return None
-
-    def prefix(row):
-        pad = max(1, round(2*scale))
-        text, score = recognize(image, (row.left-pad, row.top-pad, row.right+pad, row.bottom+pad))
-        match = re.fullmatch(r"(.+?)[.。]{2,}", group_key(text))
-        return match[1] if match and .95 <= score <= 1 else ""
-
-    visible = prefix(full)
-    if not (12 <= len(visible) < len(target) and target.startswith(visible)):
-        return None
-    if suffix:
-        tail = group_key(_tail_query(name))
-        overlap = len(visible) - (len(target) - len(tail))
-        if not target.endswith(tail) or overlap < 5 or prefix(color) != tail[:overlap]:
-            return None
-    avatar = image.crop(bounds(58, 88, 102, 129)).convert("RGB").resize((12, 12))
-    if len(avatar.getcolors(144)) < 4:
-        return None
-    hit = _ClippedHit(OcrLine(visible, full.left, full.top, full.right, full.bottom), avatar.tobytes())
-    if reference and (hit.avatar != reference.avatar or hit.row.text != reference.row.text):
-        return None
-    return hit
-
-
 def _result_name_matches(text: str, name: str) -> bool:
     """Match a search result row; WeChat truncates long names with an ellipsis."""
 
@@ -471,8 +336,6 @@ def _result_name_matches(text: str, name: str) -> bool:
     if target and target == candidate:
         return True
     candidate = re.sub(r"\(\d{1,5}(?:人)?\)$", "", candidate).rstrip()
-    if target and target == candidate:
-        return True
     candidate = re.sub(r"^[\W_]+|[\W_]+$", "", candidate)
     if not candidate:
         return False
@@ -522,10 +385,34 @@ def _same_baseline(a: OcrLine, b: OcrLine) -> bool:
     return overlap * 2 >= max(2, min(a.bottom - a.top, b.bottom - b.top))
 
 
-def group_result_from_ocr(lines: list[OcrLine], name: str, *, require_unique=False) -> OcrLine | None:
-    """Only exact, unique names in an explicit group section authorize a click.
+def _verified_label(text: str, name: str) -> bool:
+    """Accept a full name or V08's long, visibly truncated prefix.
 
-    The default fuzzy mode is retained for diagnostics, never for selection.
+    Do not interpret a different class number, a plain substring or a
+    one-character OCR substitution as proof of identity.
+    """
+    label, key = group_key(text), group_key(name)
+    if not key:
+        return False
+    if label == key:
+        return True
+    prefix = label.rstrip(".")
+    return (label.endswith("...") and 12 <= len(prefix) < len(key)
+            and key.startswith(prefix))
+
+
+class _AmbiguousLabel(VisualError):
+    def __init__(self, row):
+        super().__init__("候选群名的前后缀或编号有歧义，请手动打开目标群后选择「读取当前群」",
+                         "visual_group_not_found", search_reason="ambiguous_suffix")
+        self.bounds = row.left, row.top, row.right, row.bottom
+
+
+def group_result_from_ocr(lines: list[OcrLine], name: str, *, require_unique=False) -> OcrLine | None:
+    """V08 search sections with strict boundaries for automatic clicks.
+
+    Prefer the explicit group section when WeChat repeats the same result.
+    A candidate still needs a fresh frame and the opened group's title.
     """
     target = group_key(name)
     if not target:
@@ -544,48 +431,47 @@ def group_result_from_ocr(lines: list[OcrLine], name: str, *, require_unique=Fal
     separators.extend(s.top for s in headings)
     sizes = sorted(r.bottom - r.top for r, _ in labels)
     typical = sizes[len(sizes) // 2]
-    candidates = []
-    exact_matches = []
+    matches = []
+    frequent = []
     for section in headings:
-        if require_unique and normalize(section.text) != "群聊":
-            continue
         h = section.bottom - section.top
-        section_end = min((y for y in separators if section.bottom <= y < terminal), default=terminal)
-        # A lower row in the same section can rule out uniqueness, but it
-        # must never extend the range in which we allow a click.
-        click_limit = section.bottom + max(h * 4, typical * 6)
+        limit = min(terminal, section.bottom + max(h * 4, typical * 6),
+                    min((y for y in separators if y >= section.bottom), default=terminal))
         for row, _ in labels:
-            if not section.bottom <= row.top < section_end:
+            if not section.bottom <= row.top < limit:
                 continue
             if require_unique:
                 if not section.left - h <= row.left <= section.left + 8 * max(h, 8):
                     continue
-                if group_key(row.text) == target:
-                    exact_matches.append(row)
-                    if row.top < click_limit:
-                        candidates.append(row)
-            elif row.top < click_limit and _result_name_matches(row.text, name):
-                candidates.append(row)
-    if not candidates:
+                if _verified_label(row.text, name):
+                    if normalize(section.text) == "群聊":
+                        matches.append(row)
+                    else:
+                        frequent.append(row)
+            elif _result_name_matches(row.text, name):
+                matches.append(row)
+    if not matches:
+        matches = frequent
+    if not matches:
         return None
-    first = min(candidates, key=lambda row: (row.top, row.left))
+    first = min(matches, key=lambda row: (row.top, row.left))
     if not require_unique:
         return first
-    for row in exact_matches:
+    for row in matches:
         if not _same_baseline(first, row) or min(first.right, row.right) <= max(first.left, row.left):
-            raise VisualError("搜索结果存在多个匹配群，已停止选择", "visual_group_not_found")
+            raise VisualError("搜索结果存在多个匹配群，已停止选择", "visual_group_not_found",
+                              search_reason="multiple_rows")
     # Windows can put an extra digit in its own box, or one OCR pass may
     # see a suffix the other pass omitted. A substring isn't a unique name.
     for row, label in labels:
-        if not label or not _same_baseline(row, first) or group_key(row.text) == target:
+        if not label or not _same_baseline(row, first) or _verified_label(row.text, name):
             continue
         gap = max(row.left - first.right, first.left - row.right)
         digits = re.findall(r"\d+", label)
         if (-2 <= gap <= max(3, (first.bottom - first.top) // 2)
                 or (gap < 0 and (target in group_key(row.text)
                                  or (digits and digits != re.findall(r"\d+", target))))):
-            raise VisualError("候选群名的前后缀或编号有歧义，请手动打开目标群后选择「读取当前群」",
-                              "visual_group_not_found")
+            raise _AmbiguousLabel(first)
     return first
 
 
@@ -738,6 +624,8 @@ class WeChatScreen:
         self._ready_timeout = ready_timeout
         self._notice = ReadingNotice()
         self._main = 0
+        self._query_hwnd: int | None = None
+        self._search_active = False
         self._previous_foreground = 0
         self._saved_cursor: tuple[int, int] | None = None
         self._focus_taken = False
@@ -779,17 +667,30 @@ class WeChatScreen:
             raise Interrupted("已按要求停止微信读取", cause="主动停止")
 
     @staticmethod
-    def _move_at(pos, tick):
+    def _move_at(pos, tick, *, previous_tick=None, origin=None):
         # Require a Windows cursor history entry for the actual last input.
         # A wheel, click or keystroke alone must never qualify as pointer drift.
         class Point(ctypes.Structure):
             _fields_ = [("x", ctypes.c_int), ("y", ctypes.c_int),
                         ("time", wintypes.DWORD), ("extra", ctypes.c_size_t)]
-        point = Point(pos[0] & 65535, pos[1] & 65535, 0, 0)
-        entry = Point()
+        point = Point(pos[0] & 65535, pos[1] & 65535, tick, 0)
+        history = (Point * (1 if previous_tick is None else 64))()
         count = ctypes.windll.user32.GetMouseMovePointsEx(
-            ctypes.sizeof(Point), ctypes.byref(point), ctypes.byref(entry), 1, 1)
-        return count == 1 and entry.time == tick
+            ctypes.sizeof(Point), ctypes.byref(point), history, len(history), 1)
+        if count < 1 or history[0].time != tick:
+            return False
+        if previous_tick is None:
+            return True
+        # The cursor moved between reading the clock and the coordinates.
+        # Require evidence for BOTH samples; a key followed by a move is not drift.
+        for entry in history[:count]:
+            dx = ctypes.c_short(entry.x - origin[0]).value
+            dy = ctypes.c_short(entry.y - origin[1]).value
+            if dx*dx + dy*dy > 96**2:
+                return False
+            if entry.time == previous_tick:
+                return True
+        return False
 
     @staticmethod
     def _mouse_button():
@@ -809,6 +710,7 @@ class WeChatScreen:
             return
         start = time.monotonic()
         cause = "输入来源未确认"
+        unconfirmed = None
         while tick >= 0 and self._input_pos is not None:
             if self._mouse_button():
                 cause = "鼠标按键"
@@ -821,9 +723,22 @@ class WeChatScreen:
             if dx*dx + dy*dy > 96**2:
                 cause = "大幅移动鼠标"
                 break
-            if not self._move_at(pos, tick):
+            if unconfirmed is not None and unconfirmed != tick:
+                moved = self._move_at(pos, tick, previous_tick=unconfirmed, origin=self._input_pos)
+            else:
+                moved = self._move_at(pos, tick)
+            if not moved:
+                if unconfirmed is None:
+                    # One bounded retry for a racing cursor sample or late
+                    # motion history. Never adopt a new baseline on a timer.
+                    unconfirmed = tick
+                    self._sleep(.02)
+                    self._check_stop()
+                    tick = self._last_input_tick()
+                    continue
                 cause = "非移动输入或无法验证"
                 break
+            unconfirmed = None
             if time.monotonic() - start > 1.2:
                 cause = "持续移动鼠标"
                 break
@@ -908,8 +823,8 @@ class WeChatScreen:
         self._aborted = True
         raise Interrupted("群聊切换后微信主窗口未恢复，已停止读取", cause="窗口切换")
 
-    def _owned_search(self, hwnd):
-        if not hwnd or not (getattr(self, "_search_active", False) or getattr(self, "_inline_search", False)):
+    def _owned_search(self, hwnd, *, result=False):
+        if not hwnd or not (result or getattr(self, "_search_active", False)):
             return False
         try:
             if not (win32gui.IsWindowVisible(hwnd)
@@ -1031,7 +946,7 @@ class WeChatScreen:
         tick = self._last_input_tick()
         if tick < 0:
             return 999.0
-        return max(0.0, (ctypes.windll.kernel32.GetTickCount() - tick) / 1000.0)
+        return ((ctypes.windll.kernel32.GetTickCount() - tick) & 0xffffffff) / 1000.0
 
     def _note_own_input(self) -> None:
         # Sample our own input promptly, then keep the rest of the settle
@@ -1042,14 +957,15 @@ class WeChatScreen:
         self._check_stop()
         self._check_input()
 
-    def _wait_for_user_quiet(self, seconds: float = 0.25, timeout: float = 1.5) -> None:
+    def _wait_for_user_quiet(self, seconds: float = 0.25, timeout: float = 4.0) -> None:
         deadline = time.monotonic() + timeout
         while True:
             self._check_stop()
             if self._user_idle_seconds() >= seconds:
                 return
             if time.monotonic() >= deadline:
-                raise Interrupted("检测到键鼠仍在操作，未开始读取微信；请停止操作后再点「立即同步」")
+                raise Interrupted("键鼠仍在操作，未开始读取微信。请点同步后松开键鼠，等待提示消失。",
+                                  cause="启动时键鼠未静止")
             self._sleep(0.15)
 
     def _show_main(self) -> None:
@@ -1145,6 +1061,7 @@ class WeChatScreen:
     def _prepare(self) -> None:
         if self._prepared:
             return
+        self._notice.waiting()
         self._main = self._find_waiting_main()
         self._previous_foreground = win32gui.GetForegroundWindow()
         self._saved_cursor = win32gui.GetCursorPos()
@@ -1272,7 +1189,7 @@ class WeChatScreen:
         )
         self._last_header_lines = [line.text for line in lines]
         self._last_header_ocr_lines = lines
-        return _strict_title(lines, name) is not None
+        return header_is_group(self._last_header_lines, name)
 
     def _header_ok_enhanced(self, image: Image.Image, name: str) -> bool:
         lay = self._layout
@@ -1284,7 +1201,7 @@ class WeChatScreen:
         )
         texts = [line.text for line in lines]
         self._last_header_ocr_lines = lines
-        if _strict_title(lines, name) is not None:
+        if header_is_group(texts, name):
             self._last_header_lines = texts
             return True
         if not self._last_header_lines:
@@ -1414,8 +1331,8 @@ class WeChatScreen:
             # Do not mistake the chat list at the left for the open chat.
             lines = [l for l in lines if l.left >= left + width * .08
                      and l.bottom <= top + band and l.top >= top + band * .18]
-            title = _strict_title(lines, name)
-            if title and title.bottom - title.top <= max(38, band * .4):
+            anchor = _header_anchor_box(lines, name)
+            if anchor and anchor[3] - anchor[1] <= max(38, band * .4):
                 self._last_header_lines = [l.text for l in lines]
                 self._last_header_ocr_lines = lines
                 return True
@@ -1583,8 +1500,7 @@ class WeChatScreen:
                 or (hwnd != self._main and not self._owned_search(hwnd))):
             self._aborted = True
             raise Interrupted("搜索识别期间窗口已切换，未输入群名", cause="窗口切换")
-        self._inline_search = hwnd == self._main
-        if self._inline_search:
+        if hwnd == self._main:
             self._search_active = False
         else:
             self._query_hwnd = hwnd
@@ -1625,178 +1541,18 @@ class WeChatScreen:
         # Kept for the existing 2.75x offline replay.
         return self._scaled_result_lines(image, ImageOps.autocontrast(ImageOps.grayscale(image)), 2.75)
 
-    def _result_window(self, point):
-        """Some WeChat builds keep keyboard focus on the main window while
-        painting the results in a non-activating owned Qt tool window."""
-        self._check_foreground()
-        hwnd = win32gui.GetAncestor(win32gui.WindowFromPoint(point), 2)
-        query = getattr(self, "_query_hwnd", None)
-        if query:
-            valid = hwnd == query and self._owned_search(hwnd)
-        else:
-            valid = hwnd == self._main or (
-                getattr(self, "_inline_search", False) and self._owned_search(hwnd)
-                and win32gui.GetForegroundWindow() == self._main)
-        if not valid or not hwnd:
-            raise Interrupted("搜索结果不在当前搜索框内", cause="窗口切换")
-        return hwnd
-
-    def _popup_rows(self, rows):
-        """Use the verified popup bounds to exclude the underlying chat."""
-        if not getattr(self, "_inline_search", False) and not getattr(self, "_query_hwnd", None):
-            return rows, None
-        for row in rows:
-            if normalize(row.text) not in GROUP_SECTION_HEADINGS:
-                continue
-            root = win32gui.GetAncestor(win32gui.WindowFromPoint(row.center), 2)
-            if not self._owned_search(root):
-                continue
-            left, top, right, bottom = win32gui.GetWindowRect(root)
-            if not (left <= row.left < right and top <= row.top < bottom):
-                continue
-            inside = [q for q in rows if left <= q.center[0] < right and top <= q.center[1] < bottom]
-            return inside, (left, top, right, bottom)
-        return rows, None
-
-    def _highlighted_result(self, image, rows, name):
-        """Recover a single green result skipped entirely by Windows OCR."""
-        import numpy as np
-        from .line_ocr import recognize
-
-        # Mixed results need a bounded single row and an independent local OCR vote.
-        rows, popup = self._popup_rows(rows)
-        rows = _popup_label_rows(image, rows, popup)
-        labels = [(row, normalize(row.text)) for row in rows if row.bottom > row.top]
-        captions = [r for r, label in labels if label == "群聊"]
-        frequent = not captions
-        if frequent:
-            captions = [r for r, label in labels if label == "最常使用"]
-        if not captions or not group_key(name):
-            return None
-        heading = min(captions, key=lambda r: r.top)
-        h = max(8, heading.bottom - heading.top)
-        bottom = min((r.top for r, label in labels if _search_end(label)), default=0)
-        web_only = False
-        if frequent:
-            if not all(_same_baseline(heading, r) for r in captions):
-                return None
-            if not any(r.top == bottom and (label == "聊天记录" or label.startswith("聊天记录("))
-                       for r, label in labels):
-                # A recent group with no matching history ends at web search.
-                # Require a real owned popup and a second full Windows OCR vote.
-                web_only = True
-                if not popup or not any(r.top == bottom and "搜索网络结果" in label
-                                        for r, label in labels):
-                    return None
-        if not 5*h <= bottom - heading.bottom <= 10*h:
-            return None
-        between = [row for row, label in labels if heading.bottom <= row.top < bottom and label]
-        if any(normalize(row.text).startswith(("联系人", "公众号", "小程序", "最常使用"))
-               or (not frequent and group_key(row.text) == group_key(name)) for row in between):
-            return None
-        # A single row between captions. Exclude the avatar and search box.
-        x, y = heading.left + round(3.5*h), heading.bottom + h
-        right = min(popup[2] - h, x + 28*h) if popup else x + 11*h
-        if right <= x + h:
-            return None
-
-        def ink(left):
-            area = image.crop((left, y, right, bottom - h)).convert("RGB")
-            rgb = np.asarray(area, dtype=np.int16)
-            ys, xs = np.where((rgb[:, :, 1] - rgb[:, :, 0] > 26)
-                              & (rgb[:, :, 1] - rgb[:, :, 2] > 10))
-            return rgb, ys, xs
-
-        rgb, ys, xs = ink(x)
-        if not len(xs):
-            return None
-        if xs.min() == 0:
-            # A one-pixel truncation can move the score below the threshold.
-            # Re-sample just the gutter, never expand into the avatar column.
-            x -= max(1, h // 3)
-            rgb, ys, xs = ink(x)
-        if (not len(xs) or xs.min() == 0 or xs.max() == rgb.shape[1]-1
-                or ys.min() == 0 or ys.max() == rgb.shape[0]-1):
-            return None
-        l, t = x + int(xs.min()), y + int(ys.min())
-        r, b = x + int(xs.max()) + 1, y + int(ys.max()) + 1
-        if not (0.7*h <= b-t <= 1.8*h and h <= r-l <= (27 if popup else 10)*h):
-            return None
-        # A colored substring (e.g. a class name followed by a black digit)
-        # is not proof of the whole label. Reject ink beside or within it.
-        band = np.asarray(image.crop((max(0, l-h), t, min(image.width, r+2*h), b))
-                          .convert("RGB"), dtype=np.int16)
-        background = np.median(rgb, axis=(0, 1))
-        contrast = np.abs(band - background).max(axis=2)
-        other = (contrast > 60) & (band[:, :, 1]-band[:, :, 0] <= 26)
-        # At 150% DPI the last few avatar columns enter the left margin.
-        # Only ignore pixels on the avatar side of a clear gutter. A black
-        # prefix or suffix touching the name still invalidates the result.
-        if popup:
-            scale = (popup[2]-popup[0]) / 552
-            # A 1 px change in caption height must not move the avatar gutter.
-            if 114*scale <= l-popup[0] <= 135*scale and 90*scale <= t-popup[1] <= 115*scale:
-                gutter = max(0, min(h-1, popup[0]+round(111*scale) - (l-h)))
-                other = other[:, gutter:]
-            elif 3.4*h <= l - heading.left <= 4.1*h and not other[:, h//3:h].any():
-                other = other[:, h//3:]
-        if other.any():
-            return None
-        cols = np.unique(xs)
-        if len(cols) < 2 or np.diff(cols).max() > h:
-            return None
-        pad = max(2, round((b-t)*(.12 if popup else .18)))
-        text, score = recognize(image, (l-pad, t-pad, r+pad, b+pad))
-        if not .95 <= score <= 1 or group_key(text) != group_key(name):
-            if score >= .95 and re.search(r"[.。…]{2,}$", normalize(text)):
-                prefix = normalize(text).rstrip(".。…")
-                if len(prefix) >= 6 and normalize(name).startswith(prefix):
-                    self._truncated_result = True
-            return None
-        if frequent:
-            # Reject a second row, a split digit, or an OCR label on a different
-            # baseline. Repeated passes over the same centered name are harmless.
-            hit = _FrequentHit(text, l, t, r, b)
-            cx, cy = hit.center
-            exact = False
-            alternate = False
-            for row in between:
-                if popup and row.right <= min(l - round(.6*h), heading.left + 3*h) and row.left <= heading.left + h:
-                    # Windows OCR sometimes reports the avatar as a text row.
-                    continue
-                if row.right <= x - h or row.left >= right + h:
-                    continue
-                if not _same_baseline(hit, row) or not (
-                        row.left <= cx < row.right and row.top <= cy < row.bottom):
-                    return None
-                if group_key(row.text) == group_key(name):
-                    exact = True
-                elif (not popup or row.left < l - 2*h
-                      or abs(row.right-r) > h//2 or row.left > l+h//2):
-                    return None
-                else:
-                    alternate = True
-                # A different reading of the very same pixels (occasionally
-                # including part of the avatar) cannot supply an exact vote.
-            return hit if exact or not (web_only or alternate) else None
-        hit = OcrLine(text, l, t, r, b)
-        return group_result_from_ocr([hit, *rows], name, require_unique=True)
-
     def _line_result(self, image, rows, name):
         """Re-read plausible group rows, retaining the original section boundaries."""
         from .line_ocr import recognize
         captions = [l for l in rows if normalize(l.text) in GROUP_SECTION_HEADINGS]
         if not captions:
             return None
-        captions.sort(key=lambda l: l.top, reverse=True)
+        heading = min(captions, key=lambda l: l.top)
+        unit = max(8, heading.bottom-heading.top)
         checked = set()
         extra = []
         for row in sorted(rows, key=lambda l: -l.left):
-            heading = next((c for c in captions if c.bottom < row.top), None)
-            if heading is None or normalize(heading.text) != "群聊":
-                continue
-            unit = max(8, heading.bottom-heading.top)
-            if not (row.top < heading.bottom+7*unit and
+            if not (heading.bottom < row.top < heading.bottom+7*unit and
                     heading.left <= row.left < heading.left+8*unit):
                 continue
             key = (row.left,row.top,row.right,row.bottom)
@@ -1809,7 +1565,11 @@ class WeChatScreen:
                 self._check_foreground()
             pad = max(3,round((row.bottom-row.top)*.3))
             txt, score = recognize(image, (row.left-pad,row.top-pad,row.right+pad,row.bottom+pad))
-            if .93 <= score <= 1 and group_key(txt) == group_key(name):
+            recognized = group_key(txt)
+            visible = recognized.rstrip(".")
+            if score >= .93 and (recognized == group_key(name) or
+                    (recognized.endswith("...") and len(visible)>=12
+                     and group_key(name).startswith(visible))):
                 extra.append(OcrLine(txt,*key))
                 continue
             # Wide OCR boxes sometimes include the avatar. Locate the first
@@ -1830,10 +1590,19 @@ class WeChatScreen:
                 continue
             pad = max(6,pad)
             txt,score = recognize(image,(cut-4,row.top-pad,row.right+pad,row.bottom+pad))
-            if .93 <= score <= 1 and group_key(txt) == group_key(name):
-                extra.append(OcrLine(txt, cut, row.top, row.right, row.bottom))
+            keytext = group_key(txt)
+            prefix = keytext.rstrip(".")
+            if score >= .93 and (keytext == group_key(name) or
+                    (keytext.endswith("...") and len(prefix)>=12 and group_key(name).startswith(prefix))):
+                extra.append(OcrLine(txt,cut,row.top,row.right,row.bottom))
         if extra:
-            return group_result_from_ocr(extra + rows, name, require_unique=True)
+            # Preserve all section boundaries, including chat history counts.
+            hit = self._checked_result(image, extra + rows, name)
+            if hit:
+                for line in extra:
+                    if (min(hit.bottom,line.bottom) > max(hit.top,line.top)
+                            and min(hit.right,line.right) > max(hit.left,line.left)):
+                        return line
         return None
 
     def _recover_section(self, image, rows):
@@ -1860,6 +1629,153 @@ class WeChatScreen:
                 return [OcrLine(txt,*k)]+rows
         return rows
 
+    def _inside_avatar(self, image, rows, first, left):
+        """Require a heading-aligned, textured icon taller than the name."""
+        if not getattr(self, "_main", None):
+            return False
+        unit = (ctypes.windll.user32.GetDpiForWindow(self._main) or 96) / 96
+        x, cy = first.left, first.center[1]
+        if not any(normalize(r.text) in GROUP_SECTION_HEADINGS and
+                   abs(x - r.left - 44*unit) <= 3*unit and
+                   abs(cy - r.center[1] - 47*unit) <= 6*unit for r in rows):
+            return False
+        # A true prefix begins inside the label. An avatar fragment is
+        # left of the gutter and part of an image extending above and below it.
+        if not x - 43*unit <= left < x - 9*unit:
+            return False
+        top, bottom = cy - round(16*unit), cy + round(16*unit)
+        right = x - round(9*unit)
+        if top < 0 or right-left < 4 or bottom > image.height:
+            return False
+        for a,b in ((top, first.top), (first.bottom, bottom)):
+            if b-a < 3 or image.crop((left,a,right,b)).convert("RGB").getcolors(12) is not None:
+                return False
+        return True
+
+    def _checked_result(self, image, rows, name):
+        """Resolve conflicting OCR of the same pixels, never two distinct names."""
+        try:
+            return group_result_from_ocr(rows, name, require_unique=True)
+        except _AmbiguousLabel as exc:
+            target = group_key(name)
+            anchor = OcrLine("", *exc.bounds)
+            exact = [r for r in rows if group_key(r.text) == target and _same_baseline(anchor, r)
+                     and min(anchor.right, r.right) > max(anchor.left, r.left)]
+            if not exact:
+                raise
+            x = min(r.left for r in exact)
+            top = min(r.top for r in exact)
+            right = max(r.right for r in exact)
+            bottom = max(r.bottom for r in exact)
+            h = bottom - top
+            if h < 8 or h > 64:
+                raise
+            # Some scales include punctuation from the avatar, or substitute
+            # a digit + punctuation for the last two Chinese glyphs. A real
+            # extra suffix, a different class number or separate box stays.
+            noise = set()
+            tol = max(2, h // 5)
+            for row in rows:
+                label = group_key(row.text)
+                if not label or not _same_baseline(row, anchor) or abs(row.right - right) > tol:
+                    continue
+                avatar = (label[1:] == target and h // 2 <= x - row.left <= 2*h
+                          and (unicodedata.category(label[0])[0] in "PS"
+                               or (not label[0].isdigit()
+                                   and self._inside_avatar(image, rows, anchor, row.left))))
+                tail = (abs(row.left - x) <= tol and len(target) >= 6
+                        and re.fullmatch(r"[一-鿿]{2}", target[-2:])
+                        and label[:-2] == target[:-2] and label[-2].isdigit()
+                        and unicodedata.category(label[-1]).startswith("P"))
+                inserted = (abs(row.left-x) <= tol and len(target) >= 6 and len(label) == len(target)+2
+                            and any(label[i].isdigit() and unicodedata.category(label[i+1]).startswith("P")
+                                    and re.fullmatch("[一-鿿]{2}", target[i-1:i+1])
+                                    and label[:i] == target[:i]
+                                    and (label[i+2:] == target[i:] or
+                                         (i >= 8 and re.fullmatch("[一-鿿]", label[i+2])
+                                          and label[i+3:] == target[i+1:]))
+                                    for i in range(1, len(target))))
+                # Digit + separator + digit may lose its last digit at one
+                # scale. Never override a *different* digit in that position.
+                decimal = (abs(row.left-x) <= tol and len(target) == len(label)
+                           and any(target[i-1].isdigit() and target[i+1].isdigit()
+                                   and unicodedata.category(target[i]).startswith("P")
+                                   and unicodedata.category(label[i])[0] in "PS"
+                                   and label[i+1].isalpha() and label[:i] == target[:i]
+                                   and label[i+2:] == target[i+2:]
+                                   for i in range(1, len(target)-1)))
+                if avatar or tail or inserted or decimal:
+                    noise.add(row)
+            if not noise:
+                raise
+            clean = [r for r in rows if r not in noise]
+            hit = group_result_from_ocr(clean, name, require_unique=True)
+            if not hit or group_key(hit.text) != target:
+                raise
+            # Require visible whitespace on both sides, and include a full
+            # extra character to the right so a genuine suffix cannot be cut.
+            gutter = max(4, round(h*.35))
+            if x < gutter or right+h > image.width or top < h//2 or bottom+h//2 > image.height:
+                raise
+            sides = [image.crop((a, top, b, bottom)).convert("RGB").getextrema()
+                     for a,b in ((x-gutter, x-1), (right+2, right+gutter+2))]
+            if any(max(a[1], b[1]) - min(a[0], b[0]) > 22 for a,b in zip(*sides)):
+                raise
+            from .line_ocr import recognize
+            for pad in (round(h*.25), round(h*.4)):
+                if self._prepared:
+                    self._check_foreground()
+                text, score = recognize(image, (x-gutter, top-pad, right+h, bottom+pad))
+                if not (score >= .96 and group_key(text) == target):
+                    raise
+            return hit
+
+    def _long_row(self, image, rows, name):
+        """Read a split, truncated result as one line after the avatar gutter."""
+        if len(group_key(name)) <= 12 or not self._main:
+            return None
+        from .line_ocr import recognize
+        unit = (ctypes.windll.user32.GetDpiForWindow(self._main) or 96) / 96
+        recovered, seen = [], set()
+        for heading in rows:
+            if normalize(heading.text) not in GROUP_SECTION_HEADINGS:
+                continue
+            x = heading.left + round(44*unit)
+            mid = heading.center[1] + round(47*unit)
+            if any(abs(x-a) < 4 and abs(mid-b) < 4 for a,b in seen):
+                continue
+            seen.add((x, mid))
+            band = sorted((r for r in rows if abs(r.center[1]-mid) < 8*unit and
+                          x-25*unit <= r.left < x+265*unit and 6*unit <= r.bottom-r.top <= 22*unit),
+                          key=lambda r: r.left)
+            right = x
+            merged = []
+            for r in band:
+                if r.left > right+12*unit:
+                    break
+                right = max(right, r.right)
+                merged.append(r)
+            if right-x < 95*unit or right+16*unit >= image.width:
+                continue
+            top, bottom = min(r.top for r in merged), max(r.bottom for r in merged)
+            gutter = round(5*unit)
+            margins = [image.crop((a,top,b,bottom)).convert("RGB").getextrema()
+                       for a,b in ((x-gutter,x-2), (right+2,right+gutter+2))]
+            if any(max(a[1],b[1])-min(a[0],b[0]) > 22 for a,b in zip(*margins)):
+                continue
+            votes = []
+            for pad in (round(3*unit),round(5*unit),round(7*unit)):
+                if self._prepared:
+                    self._check_foreground()
+                txt,score = recognize(image,(x-gutter,top-pad,right+round(9*unit),bottom+pad))
+                if score >= .93 and _verified_label(txt, name):
+                    votes.append(group_key(txt))
+            if len(votes) >= 2 and len(set(votes)) == 1:
+                recovered.append(OcrLine(votes[0],x,top,right,bottom))
+        if recovered:
+            return self._checked_result(image, rows+recovered, name)
+        return None
+
     def _multi_result(self, image, name):
         # Same frame, independent evidence: a heading and a candidate must
         # coexist at one scale. Disagreeing rows are not a safe click target.
@@ -1868,7 +1784,7 @@ class WeChatScreen:
         self._result_scales = []
         for scale in (2.75, 1.5):
             rows = self._scaled_result_lines(image, gray, scale)
-            hit = group_result_from_ocr(rows, name, require_unique=True)
+            hit = self._checked_result(image, rows, name)
             self._result_scales.append((scale, len(rows), hit is not None))
             evidence.extend(rows)
             if hit is not None:
@@ -1878,43 +1794,16 @@ class WeChatScreen:
             shared = min(a.bottom,b.bottom) - max(a.top,b.top)
             if (2*shared < max(2,min(a.bottom-a.top,b.bottom-b.top))
                     or min(a.right,b.right) <= max(a.left,b.left)):
-                raise VisualError("不同倍率识别到不同群聊位置，已停止选择", "visual_group_not_found")
+                raise VisualError("不同倍率识别到不同群聊位置，已停止选择", "visual_group_not_found",
+                                  search_reason="scale_conflict")
         if hits:
             # One scale may have missed a separator or an adjacent digit.
-            return group_result_from_ocr(evidence, name, require_unique=True), evidence
+            return self._checked_result(image, evidence, name), evidence
         evidence = self._recover_section(image,evidence)
-        return self._line_result(image,evidence,name), evidence
-
-    def _read_clipped_pair(self, name, reference=None):
-        """Check two fresh frames for each query. A click still requires full header verification."""
-        previous = None
-        # The popup can expose the caption and label before its lower half
-        # has repainted. Retry incomplete initial frames, never a moving pair.
-        for attempt in range(4):
-            self._sleep(.7 if reference and not attempt else .15)
-            self._check_foreground()
-            image = self._screen()
-            exact, lines = self._multi_result(image, name)
-            rows, popup = self._popup_rows(lines + self._search_lines(image))
-            if not previous and not exact and (
-                not popup or not any(_search_end(normalize(r.text)) for r in rows)
-            ):
-                continue
-            hit = _clipped_label(image, rows, popup, name, suffix=reference is not None, reference=reference)
-            if (exact or not hit or (reference and
-                    (hit.avatar != reference.avatar or hit.row.text != reference.row.text))):
-                raise VisualError("长群名的两次搜索无法确认同一条结果，请打开目标群后选择「读取当前群」",
-                                  "visual_group_not_found")
-            current = hit, self._result_window(hit.row.center)
-            if previous and current != previous:
-                raise VisualError("搜索结果发生变化，已停止打开群聊", "visual_group_not_found")
-            if previous:
-                return current
-            previous = current
-        raise VisualError("等待搜索结果稳定超时", "visual_group_not_found")
+        return (self._long_row(image, evidence, name)
+                or self._line_result(image,evidence,name)), evidence
 
     def _wait_for_group_result(self, name: str, timeout: float = 5.0) -> OcrLine | None:
-        self._truncated_result = False
         started = time.monotonic()
         deadline = started + timeout
         tried_large = False
@@ -1928,33 +1817,22 @@ class WeChatScreen:
             region = self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM)
             pixels = image.crop(region).tobytes()
             now = time.monotonic()
-            pixels_changed = pixels != previous_crop
-            if (not pixels_changed and now < deadline
+            if (pixels == previous_crop and now < deadline
                     and (tried_large or now - started < .5)):
                 self._sleep(.20)
                 continue
             previous_crop = pixels
             lines = self._search_lines(image)
-            result = group_result_from_ocr(lines, name, require_unique=True)
+            result = self._checked_result(image, lines, name)
             if result is not None:
                 return result
             now = time.monotonic()
-            if now >= deadline or (now - started >= .5 and (not tried_large or pixels_changed)):
+            if now >= deadline or (not tried_large and now - started >= .5):
                 tried_large = True
                 result, large = self._multi_result(image, name)
                 if result is not None:
                     return result
-                first = self._highlighted_result(image, large + lines, name)
-                if first is not None:
-                    return first
-                if len(group_key(name)) >= 13 and (self._truncated_result or
-                        _clipped_label(image, *self._popup_rows(large + lines), name)):
-                    self._truncated_result = True
-                    self._last_search_hint = "群名显示不全，请打开目标群后选择「读取当前群」"
-                    return None
-                # A slow OCR pass may itself cross the deadline while the
-                # panel is still painting. Inspect a final, newly captured frame.
-                if now >= deadline:
+                if time.monotonic() >= deadline:
                     break
             self._sleep(0.25)
         # Some highlighted / very short names are skipped entirely by OCR
@@ -2000,16 +1878,11 @@ class WeChatScreen:
         if result is not None:
             return result
         self._check_foreground()
-        combined = lines + enhanced + sharp_lines + wide + wide_enhanced + wide_sharp + large
+        combined = lines + enhanced + sharp_lines + wide + wide_enhanced + wide_sharp + [l for l in large if any(h in normalize(l.text) for h in GROUP_SECTION_HEADINGS)]
         result = group_result_from_ocr(combined, name, require_unique=True)
         if result is not None:
             return result
         self._last_search_hint = group_search_hint(combined, name)
-        labels = {normalize(line.text) for line in combined}
-        if "最常使用" in labels and "群聊" not in labels:
-            self._last_search_hint = "最常使用分区未找到可复核的唯一完整群名。请手动打开目标群，在「微信同步完整度」中选「读取当前群」"
-        if self._truncated_result:
-            self._last_search_hint = "微信把长群名显示为省略号，无法核对全名。请手动打开目标群，选择「读取当前群」"
         self._last_search_lines = list(dict.fromkeys(line.text for line in combined))
         return None
 
@@ -2017,22 +1890,11 @@ class WeChatScreen:
 
     @staticmethod
     def _same_short_result(first, second, name):
-        key = group_key(name)
-        if isinstance(first, _FrequentHit) != isinstance(second, _FrequentHit):
-            return False
-        if isinstance(first, _FrequentHit):
-            # Each frame must put the click center inside the other frame’s label.
-            for a, b in ((first, second), (second, first)):
-                cx, cy = a.center
-                if not (b.left <= cx < b.right and b.top <= cy < b.bottom):
-                    return False
         if (min(first.right, second.right) <= max(first.left, second.left)
-            or abs(first.center[1]-second.center[1]) > max(3,(first.bottom-first.top)//2)):
+                or abs(first.center[1]-second.center[1]) > max(3,(first.bottom-first.top)//2)):
             return False
-        for row in (first,second):
-            if not key or group_key(row.text) != key:
-                return False
-        return True
+        return (group_key(first.text) == group_key(second.text)
+                and _verified_label(first.text, name))
 
     def _confirm_group_result(self, first, name):
         """All paths, including fast Windows OCR, must agree with a fresh frame."""
@@ -2045,13 +1907,12 @@ class WeChatScreen:
         rows = evidence + self._search_lines(frame)
         if hit is not None:
             rows.append(hit)
-        second = group_result_from_ocr(rows, name, require_unique=True)
-        if second is None:
-            second = self._highlighted_result(frame, rows, name)
+        second = self._checked_result(frame, rows, name)
         self._check_foreground()
         if not second or not self._same_short_result(first, second, name):
-            raise VisualError("搜索结果未通过两次完整群名核验，请手动打开群后选择「读取当前群」",
-                              "visual_group_not_found")
+            raise VisualError("两次搜索结果不一致，请手动打开群后选择「读取当前群」",
+                              "visual_group_not_found",
+                              search_reason="frame_disagreement" if second else "second_missing")
         return second
 
     def open_group(self, name: str) -> None:
@@ -2062,15 +1923,35 @@ class WeChatScreen:
         try:
             self._open_checked_group(name)
         finally:
-            self._inline_search = False
             self._search_active = False
             self._query_hwnd = None
+
+    def _retry_partial_count(self, image, name):
+        # The fast 2x path can find the exact name but drop a bracket or
+        # misread part of the count. Its loose match short-circuits the wide
+        # OCR paths. Re-read that same row before requesting another frame.
+        row = _title_line(self._last_header_ocr_lines, name, partial_count=True)
+        if row is None or re.fullmatch(r".+\([0-9]+\)", group_key(row.text)):
+            return None
+        left, top, width, height = geometry = self._client_geometry()
+        h = row.bottom - row.top
+        pad = max(4, round(.6 * h))
+        box = (max(left, row.left - h), max(top, row.top - pad),
+               min(left + width, row.right + 2*h), min(top + height, row.bottom + pad))
+        for scale in (1.0, 1.25, 1.5):
+            if self._probe_title(image, name, geometry, box, scale):
+                # _probe_title caches only the crop and scale. Every new
+                # frame still needs a fresh exact read and the session check.
+                return _strict_title(self._last_header_ocr_lines, name)
+        return None
 
     def _verified_page_header(self, image, name):
         """Keep all fragments on one baseline, including any prefix and suffix."""
         if not group_key(name) or not self._header_matches(image, name):
             return False
         title = _strict_title(self._last_header_ocr_lines, name)
+        if title is None:
+            title = self._retry_partial_count(image, name)
         if title is None:
             return False
         key = group_key(title.text)
@@ -2099,6 +1980,16 @@ class WeChatScreen:
                                   "visual_title_mismatch")
         self._check_foreground()
 
+    def _result_owner_matches(self, root):
+        if self._query_hwnd:
+            return root == self._query_hwnd
+        if root == self._main:
+            return True
+        # Some WeChat builds keep keyboard focus on the main window while
+        # the row belongs to its own Qt popup. Never allow a foreign window.
+        return (win32gui.GetForegroundWindow() == self._main
+                and self._owned_search(root, result=True))
+
     def _open_checked_group(self, name: str) -> None:
         self._prepare()
         self._restore_read_width()
@@ -2108,7 +1999,6 @@ class WeChatScreen:
         self._header_probes = []
         if self.current_only:
             return self._open_current(name)
-        clipped = None
         self._stage = f"搜索并打开「{name}」"
         self._check_foreground()
         for attempt in range(2):
@@ -2116,7 +2006,6 @@ class WeChatScreen:
                 self._stage = f"重试搜索「{name}」"
             self._search_active = False
             self._query_hwnd = None
-            self._inline_search = False
             self._ctrl_combo(VK_F)
             self._search_active = True
             if not self._wait_for_search_popup():
@@ -2137,46 +2026,31 @@ class WeChatScreen:
             # A punctuation-heavy full name can return only web suggestions.
             # Change only the search key; never the expected identity.
             query = name
-            if clipped:
-                query = _tail_query(name)
-            elif attempt and len(group_key(name)) >= 12:
+            if attempt and len(group_key(name)) >= 12:
                 parts = re.findall(r"[一-鿿]{4,}", name)
                 if parts:
                     query = max(parts, key=len)[-6:]
             self._type_text(query)
             try:
-                if clipped:
-                    hit, first_window = self._read_clipped_pair(name, clipped)
-                    result = hit.row
-                else:
-                    result = self._wait_for_group_result(name)
-                    if result is not None:
-                        first_window = self._result_window(result.center)
-                        result = self._confirm_group_result(result, name)
-                    elif not attempt and getattr(self, "_truncated_result", False) and len(group_key(name)) >= 13:
-                        clipped, _ = self._read_clipped_pair(name)
+                result = self._wait_for_group_result(name)
+                if result is not None:
+                    result = self._confirm_group_result(result, name)
             except VisualError as exc:
                 if exc.code == "visual_group_not_found":
                     self._tap(VK_ESCAPE)
                 raise
             if result is not None:
-                if self._result_window(result.center) != first_window:
+                root = win32gui.GetAncestor(win32gui.WindowFromPoint(result.center), 2)
+                if not self._result_owner_matches(root):
                     raise Interrupted("搜索结果不在当前搜索框内", cause="窗口切换")
                 self._check_foreground()
                 self._click_line(result)
-                self._inline_search = False
                 self._search_active = False
                 self._query_hwnd = None
                 self._stage = f"核对「{name}」的群聊标题"
                 self._sleep(0.45)
                 self._settle_result_click()
-                verified = self._wait_for_header(name, timeout=10.0)
-                if verified and clipped:
-                    self._sleep(.2)
-                    self._check_foreground()
-                    verified = self._verified_page_header(self._screen(), name)
-                    self._check_foreground()
-                if not verified:
+                if not self._wait_for_header(name, timeout=10.0):
                     self._aborted = True
                     self.dump_header_debug()
                     raise VisualError(
@@ -2186,11 +2060,8 @@ class WeChatScreen:
                 return
             # Search panel is still open here; a single Escape closes it.
             self._tap(VK_ESCAPE)
-            self._inline_search = False
             self._search_active = False
             self._query_hwnd = None
-            if not clipped and getattr(self, "_truncated_result", False):
-                raise VisualError(self._last_search_hint, "visual_group_not_found")
             self._stage = f"搜索不到「{name}」"
             if attempt == 0:
                 self._sleep(0.30)
@@ -2200,7 +2071,7 @@ class WeChatScreen:
             hint = self._last_search_hint or "没有可用的群聊候选"
             raise VisualError(
                 f"搜索中没有确认到唯一的「群聊」结果（OCR：{hint}）{debug_note}；可能群名变了或 OCR 不清晰，已跳过",
-                "visual_group_not_found",
+                "visual_group_not_found", search_reason="no_candidate",
             )
 
     cycle_deadline = float("inf")
@@ -2478,11 +2349,7 @@ class WeChatScreen:
         remaining = getattr(self, "_remaining_step", self._step)
         if remaining <= 1:
             return
-        # Two bridge attempts: halve the offset, then leave a one-notch
-        # overlap probe. Never cross the last verified page.
-        target = 1 if getattr(self, "_bridge_used", False) else remaining // 2
-        self._bridge_used = True
-        back = remaining - target
+        back = max(1, remaining // 3)
         self._remaining_step = remaining - back
         self._scroll(-back)
         self._distance -= back
@@ -2492,7 +2359,6 @@ class WeChatScreen:
         self._check_foreground()
         step = getattr(self, "_step", WHEEL_NOTCHES)
         self._verified_bottom = False
-        self._bridge_used = False
         self._remaining_step = step
         self._scroll(step)
         self._distance = getattr(self, "_distance", 0) + step
@@ -2514,6 +2380,9 @@ class WeChatScreen:
                 return
             for _ in range(1 + getattr(self, "_distance", 0) // 60):
                 self._scroll(-80)
+        except Interrupted:
+            self._aborted = True
+            raise
         except Exception:
             # The original failure/interruption is more useful; never mask it.
             return

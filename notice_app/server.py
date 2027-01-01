@@ -1050,8 +1050,8 @@ class Handler(BaseHTTPRequestHandler):
             started = time.monotonic()
             try:
                 completion = DeepSeekClient(probe).complete(
-                    "你是连接测试助手，只回复 OK。",
-                    "连接测试：请只回复 OK。",
+                    "你是连接测试助手，只输出一个 JSON 对象。",
+                    '连接测试，请只返回以下 JSON：{"ok":true}',
                 )
             except ConfigError as exc:
                 return self._json({"ok": False, "error": str(exc), "code": "config", "key_source": key_source})

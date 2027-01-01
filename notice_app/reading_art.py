@@ -141,7 +141,7 @@ def _art(theme):
     return art
 
 
-def render_notice(theme, number, total, retry=False, scale=1.0):
+def render_notice(theme, number, total, retry=False, scale=1.0, *, waiting=False):
     theme = theme if theme in PALETTES else "rhine"
     paper, ink, secondary, accent = PALETTES[theme]
     image = Image.new("RGB", (WIDTH*S,HEIGHT*S),paper)
@@ -154,15 +154,25 @@ def render_notice(theme, number, total, retry=False, scale=1.0):
             pen.line((112*S,y*S,372*S,y*S), "#907a5e",2)
     serif = theme in {"folio","garden"}
     face = "simsun.ttc" if serif else "msyhbd.ttc"
-    pen.text((112*S,30*S), "微信补读中" if retry else "正在读取微信", secondary,
-             font=_font(14,face),anchor="lm",stroke_width=int(serif))
+    title = "正在等待微信主窗口" if waiting else ("微信补读中" if retry else "正在读取微信")
+    message = "请打开并登录微信" if waiting else "请勿操作鼠标和键盘"
+    try:
+        heading, body = _font(14,face), _font(23,face)
+    except OSError:
+        # English Windows can lack the optional Simplified Chinese fonts.
+        title = "Waiting for WeChat" if waiting else "Reading WeChat"
+        message = "Open WeChat and sign in" if waiting else "Avoid mouse and keyboard"
+        heading, body = _font(14,"segoeui.ttf"), _font(19,"segoeuib.ttf")
+    pen.text((112*S,30*S),title,secondary,
+             font=heading,anchor="lm",stroke_width=int(serif))
     pen.text((372*S,30*S),f"{number:02d} / {total:02d}",secondary,
              font=_font(15,"consolab.ttf"),anchor="rm")
-    pen.text((111*S,59*S),"请勿操作鼠标和键盘",ink,
-             font=_font(23,face),anchor="lm",stroke_width=2 if serif else 0)
+    pen.text((111*S,59*S),message,ink,
+             font=body,anchor="lm",stroke_width=2 if serif else 0)
     start, end, y = 112*S,372*S,82*S
     pen.line((start,y,end,y),ink,1)
-    pen.line((start,y,start+round((end-start)*number/total),y),accent,3*S)
+    if not waiting:
+        pen.line((start,y,start+round((end-start)*number/total),y),accent,3*S)
     border = {"rhine":ink,"orbit":"#6b7857","tide":"#606071","blue":"#aabaff",
               "garden":"#ba805c","folio":"#a38d6f","farwave":ink}
     pen.rectangle((0,0,WIDTH*S-1,HEIGHT*S-1),outline=border[theme],width=S)

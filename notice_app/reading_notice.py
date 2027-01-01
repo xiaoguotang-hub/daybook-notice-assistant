@@ -23,6 +23,24 @@ def placement(work, dpi):
     return (x, y), scale
 
 
+def _geometry(target):
+    """Follow the work area of the target even after a display or DPI change."""
+    import win32api
+    import win32gui
+
+    main, work = target or (win32gui.GetForegroundWindow(), None)
+    try:
+        monitor = win32api.MonitorFromWindow(main, 2)  # MONITOR_DEFAULTTONEAREST
+        work = win32api.GetMonitorInfo(monitor)["Work"]
+    except win32api.error:
+        if not work:
+            primary = win32api.MonitorFromPoint((0, 0), 1)  # MONITOR_DEFAULTTOPRIMARY
+            work = win32api.GetMonitorInfo(primary)["Work"]
+    get_dpi = getattr(ctypes.windll.user32, "GetDpiForWindow", None)
+    dpi = get_dpi(wintypes.HWND(main)) if get_dpi else 96
+    return placement(work, dpi or 96)
+
+
 def _exclude(hwnd):
     # Earlier versions may replace an excluded window with an opaque black box.
     if sys.getwindowsversion().build < 19041:
@@ -73,28 +91,34 @@ class ReadingNotice:
         self._hwnd = None
         self._excluded = False
         self._progress = ("rhine", 1, 1, False)
-        self._last_seen = time.monotonic()
+        self._target = None
 
     def update(self, theme, number, total, retry):
         self._progress = (theme, number, total, retry)
         self._wake.set()
 
-    def show(self, main, work):
+    def waiting(self):
+        """Start a single window before the first WeChat lookup can time out."""
         if self._thread is not None:
             return
-        self._thread = threading.Thread(target=self._run, args=(main, work),
+        self._thread = threading.Thread(target=self._run, args=(threading.current_thread(),),
                                         name="DaybookReadingNotice", daemon=True)
         try:
             self._thread.start()
         except RuntimeError:
             logging.warning("reading_notice_thread_unavailable")
-            return
-        if not self._ready.wait(1.5):
+            self._ready.set()
+
+    def show(self, main, work):
+        self._target = (main, work)
+        self.waiting()
+        self._wake.set()
+        if not self._ready.wait(3):
+            logging.warning("reading_notice_start_timeout")
             self.close()
 
     def grab(self, capture):
         """For older Windows builds, briefly hide and flush before grabbing."""
-        self._last_seen = time.monotonic()
         if self._excluded or not self._hwnd:
             return capture()
         self._pause.set()
@@ -115,27 +139,34 @@ class ReadingNotice:
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.5)
 
-    def _run(self, main, work):
+    def _run(self, owner):
         try:
             import win32con as c
             import win32gui as gui
 
-            get_dpi = getattr(ctypes.windll.user32, "GetDpiForWindow", None)
-            dpi = get_dpi(wintypes.HWND(main)) if get_dpi else 96
-            point, scale = placement(work, dpi)
+            # Avoid flashing a login prompt if WeChat is already available.
+            self._wake.clear()
+            if self._target is None and not self._stop.is_set():
+                self._wake.wait(.25)
+            if self._stop.is_set():
+                return
             style = (c.WS_EX_LAYERED | c.WS_EX_TOPMOST | c.WS_EX_TOOLWINDOW
                      | c.WS_EX_NOACTIVATE | c.WS_EX_TRANSPARENT)
             hwnd = gui.CreateWindowEx(style, "STATIC", "DAYBOOK · 微信读取提示",
-                                      c.WS_POPUP, *point, 0, 0, 0, 0, 0, None)
+                                      c.WS_POPUP, 0, 0, 0, 0, 0, 0, 0, None)
             self._hwnd = hwnd
             try:
                 self._excluded = _exclude(hwnd)
             except (AttributeError, OSError):
                 self._excluded = False
             drawn = None
-            while not self._stop.is_set() and time.monotonic() - self._last_seen < 90:
+            refresh = 0
+            # Startup can wait 120 s for WeChat before the first capture.
+            # close() ends the overlay and a dead worker cannot strand it.
+            while not self._stop.is_set() and owner.is_alive():
                 self._wake.clear()
                 if gui.PumpWaitingMessages() or not gui.IsWindow(hwnd):
+                    logging.warning("reading_notice_window_closed")
                     break
                 if self._pause.is_set():
                     if not self._hidden.is_set():
@@ -148,14 +179,27 @@ class ReadingNotice:
                     self._hidden.clear()
                     if self._pause.is_set():
                         continue
-                    progress = self._progress
-                    if progress != drawn:
-                        _paint(hwnd, point, render_notice(*progress, scale=scale))
-                        drawn = progress
-                    if not self._stop.is_set() and not gui.IsWindowVisible(hwnd):
-                        gui.SetWindowPos(hwnd, c.HWND_TOPMOST, 0, 0, 0, 0,
-                                         c.SWP_NOMOVE | c.SWP_NOSIZE | c.SWP_NOACTIVATE | c.SWP_SHOWWINDOW)
-                    self._ready.set()
+                    target, progress = self._target, self._progress
+                    now = time.monotonic()
+                    if (now >= refresh or not gui.IsWindowVisible(hwnd)
+                            or not drawn or (target, progress) != drawn[:2]):
+                        point, scale = _geometry(target)
+                        frame = (target, progress, point, scale)
+                        if frame != drawn:
+                            image = render_notice(*progress, scale=scale, waiting=target is None)
+                            _paint(hwnd, point, image)
+                        if self._stop.is_set() or self._pause.is_set():
+                            continue
+                        # Another topmost popup can appear after WeChat takes focus.
+                        gui.SetWindowPos(hwnd, c.HWND_TOPMOST, *point, 0, 0,
+                                         c.SWP_NOSIZE | c.SWP_NOACTIVATE | c.SWP_SHOWWINDOW)
+                        if not drawn or drawn[0] != target:
+                            logging.info("reading_notice_shown waiting=%s excluded=%s",
+                                         target is None, self._excluded)
+                        drawn = frame
+                        refresh = now + 1
+                        if target is not None:
+                            self._ready.set()
                 self._wake.wait(.10)
         except Exception as exc:
             # The app's existing in-window banner remains available.

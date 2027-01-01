@@ -21,74 +21,28 @@ class ReadingGuard(unittest.TestCase):
             screen._check_foreground = Mock()
             screen._step = n
             screen.older()
-            screen.bridge()
-            screen.bridge()
+            # V08 bridges reduce the remaining offset by a third each step.
+            for _ in range(n):
+                screen.bridge()
+                self.assertGreaterEqual(screen._remaining_step, 1)
             self.assertEqual(screen._remaining_step, 1)
             self.assertEqual(sum(c.args[0] for c in screen._scroll.call_args_list), 1)
 
-    def test_missing_row_requires_group_section_and_stable_reread(self):
+    def test_v08_rereads_ocr_rows_in_both_local_sections(self):
         screen = WeChatScreen()
         img = Image.new("RGB", (320, 240), "white")
-        img.paste((0, 170, 80), (80, 86, 150, 103))
-        rows = [OcrLine("群聊", 24, 30, 54, 44), OcrLine("搜索网络结果", 56, 150, 145, 164)]
-        screen._sleep = screen._check_foreground = Mock()
-        screen._screen = Mock(return_value=img)
-        screen._box = Mock(return_value=(0, 0, 320, 240))
-        screen._search_lines = Mock(return_value=rows)
-        screen._multi_result = Mock(return_value=(None, rows))
-        with patch("notice_app.line_ocr.recognize", return_value=("示例群聊", .97)) as ocr:
-            first = screen._wait_for_group_result("示例群聊", 0)
-            self.assertEqual(screen._confirm_group_result(first, "示例群聊").top, 86)
-            self.assertEqual(ocr.call_count, 2)
-            frequent = [OcrLine("最常使用", 24, 30, 84, 44), rows[1]]
-            self.assertIsNone(screen._highlighted_result(img, frequent, "示例群聊"))
-            ocr.side_effect = [("示例群聊", .97), ("示例群聊2", .98)]
-            with self.assertRaises(VisualError):
-                first = screen._wait_for_group_result("示例群聊", 0)
-                screen._confirm_group_result(first, "示例群聊")
-            img.paste("black", (151, 87, 156, 102))
-            self.assertIsNone(screen._highlighted_result(img, rows, "示例群聊"))
-
-    def test_issue12_frequent_missing_green_row_two_frames(self):
-        # C-local fixture from #12, with no Windows OCR box for the label.
-        screen = WeChatScreen()
-        image = Image.new("RGB", (320, 240), "white")
-        image.paste((0, 170, 80), (80, 86, 150, 103))
-        rows = [OcrLine("最常使用", 24, 30, 84, 44),
-                OcrLine("聊天记录", 24, 150, 84, 164),
-                OcrLine("搜索网络结果", 56, 210, 145, 224)]
-        screen._sleep = screen._check_foreground = Mock()
-        screen._screen = Mock(return_value=image)
-        screen._box = Mock(return_value=(0, 0, 320, 240))
-        screen._search_lines = Mock(return_value=rows)
-        screen._scaled_result_lines = Mock(return_value=rows)
-        with patch("notice_app.line_ocr.recognize", return_value=("示例群聊", .965489)) as rec:
-            first = screen._wait_for_group_result("示例群聊", 0)
-            self.assertEqual(first.center, (115, 94))
-            self.assertEqual(screen._confirm_group_result(first, "示例群聊"), first)
-            self.assertEqual(rec.call_count, 2)
-            self.assertEqual(rec.call_args.args[1], (77, 83, 153, 106))
-            rec.return_value = ("示例群聊2", .99)
-            with self.assertRaises(VisualError):
-                screen._confirm_group_result(first, "示例群聊")
-            rec.return_value = ("示例群聊", .94)
-            self.assertIsNone(screen._highlighted_result(image, rows, "示例群聊"))
-            rec.return_value = ("示例群聊", .99)
-            for label in ("联系人(2)", "公众号", "小程序", "示例群聊", "2", "群聊"):
-                with self.subTest(label=label):
-                    other = OcrLine(label, 90, 112, 163, 127)
-                    self.assertIsNone(screen._highlighted_result(image, rows + [other], "示例群聊"))
-            image.paste("black", (151, 87, 156, 102))
-            self.assertIsNone(screen._highlighted_result(image, rows, "示例群聊"))
-            image.paste((0, 170, 80), (80, 111, 150, 128))
-            self.assertIsNone(screen._highlighted_result(image, rows, "示例群聊"))
-
-    def test_issue12_symbols_before_member_count(self):
-        for name in ("【班群】", "C++", "A(2)", "🐱群", "【示例学生会通知交流群2026】"):
-            heading = OcrLine("群聊", 20, 20, 50, 34)
-            row = OcrLine(name+"（32）", 72, 62, 178, 77)
-            self.assertIs(group_result_from_ocr([heading, row], name), row)
-            self.assertIsNone(group_result_from_ocr([heading, row], name, require_unique=True))
+        row = OcrLine("示例群聊", 80, 86, 150, 103)
+        noise = OcrLine("示例群瞭", 80, 86, 150, 103)
+        for label in ("最常使用", "群聊"):
+            rows = [OcrLine(label, 24, 30, 84, 44), noise,
+                    OcrLine("聊天记录", 56, 150, 145, 164)]
+            with patch("notice_app.line_ocr.recognize", return_value=(row.text, .97)) as ocr:
+                self.assertEqual(screen._line_result(img, rows, row.text), row)
+                ocr.return_value = (row.text, .85)
+                self.assertIsNone(screen._line_result(img, rows, row.text))
+                ocr.return_value = (row.text+"2", .98)
+                self.assertIsNone(screen._line_result(img, rows, row.text))
+                self.assertIsNone(screen._line_result(img, rows[1:], row.text))
 
     def test_contacts_and_similar_captions_are_not_group_results(self):
         hit = OcrLine("示例群", 50, 67, 110, 82)
@@ -97,26 +51,15 @@ class ReadingGuard(unittest.TestCase):
                     for i, label in enumerate(labels)]
             self.assertIsNone(group_result_from_ocr(rows + [hit], hit.text, require_unique=True))
 
-    def test_only_explicit_group_section_allows_click(self):
+    def test_frequent_supported_and_explicit_group_preferred(self):
         frequent = OcrLine("最常使用", 15, 10, 88, 22)
         first = OcrLine("示例群", 55, 40, 100, 55)
         group = OcrLine("群聊", 15, 117, 50, 130)
         second = OcrLine(first.text, 55, 155, 100, 170)
         select = lambda rows: group_result_from_ocr(rows, first.text, require_unique=True)
-        self.assertIsNone(select([frequent, first]))
+        self.assertEqual(select([frequent, first]), first)
         self.assertEqual(select([frequent, first, group, second]), second)
         self.assertIsNone(select([group, OcrLine("聊天记录", 15, 135, 85, 148), second]))
-
-    def test_distant_group_can_block_but_not_authorize_a_click(self):
-        heading = OcrLine("群聊", 95, 20, 127, 36)
-        first = OcrLine("示例群", 147, 51, 195, 67)
-        distant = OcrLine(first.text, 147, 175, 195, 191)
-        history = OcrLine("聊天记录", 95, 206, 159, 222)
-        rows = [heading, distant, history]
-        self.assertIsNone(group_result_from_ocr(rows, first.text, require_unique=True))
-        with self.assertRaises(VisualError) as error:
-            group_result_from_ocr([first, *rows], first.text, require_unique=True)
-        self.assertEqual(error.exception.code, "visual_group_not_found")
 
     def test_same_name_in_another_section_does_not_block_a_group(self):
         heading = OcrLine("群聊", 95, 20, 127, 36)
@@ -159,6 +102,49 @@ class ReadingGuard(unittest.TestCase):
                                              OcrLine("(29)", 268, top, 300, top+18)]
             self.assertEqual(screen._verified_page_header(None, "示例群"), top == 10)
 
+    def test_next_group_partial_count_is_rechecked_on_same_image_then_cached(self):
+        screen = WeChatScreen()
+        screen._client_geometry = lambda: (719, 314, 2561, 1529)
+        screen._prepare = screen._restore_read_width = screen._check_foreground = Mock()
+        screen._calibrate_layout_from_header = Mock(return_value=True)
+        screen._screen = Mock(side_effect=["first", "second"])
+        screen._open_checked_group = lambda name: self.assertTrue(screen._wait_for_header(name, timeout=0))
+        def read(frame, box, *, scale):
+            if frame == "first":
+                text = "示例一群(23)"
+            elif frame == "changed":
+                text = "示例 25 通知群(42)"
+            elif scale == 1.25:
+                text = "示例 25 通知群(41)"
+            else:
+                text = "示例 25 通知群(4"
+            return [OcrLine(text, 1192, 385, 1398, 408)]
+        screen._ocr_region = Mock(side_effect=read)
+        screen.open_group("示例一群")
+        name = "示例 25 通知群"
+        screen.open_group(name)
+        self.assertEqual(screen._screen.call_count, 2)
+        self.assertEqual([c.kwargs["scale"] for c in screen._ocr_region.call_args_list],
+                         [2.0, 2.0, 1.0, 1.25])
+        self.assertTrue(screen._verified_page_header("next", name))
+        self.assertEqual(screen._ocr_region.call_count, 5)
+        self.assertFalse(screen._verified_page_header("changed", name))
+
+    def test_reprobe_cannot_approve_extra_characters_or_invalid_counts(self):
+        screen = WeChatScreen()
+        screen._client_geometry = lambda: (0, 0, 1280, 720)
+        first = OcrLine("示例群(2", 230, 36, 320, 56)
+        for text in ("示例群(2", "示例群(0)", "示例群(2O)", "示例群2(29)", "大示例群(29)"):
+            with self.subTest(text=text):
+                screen._ocr_region = Mock(side_effect=[[first]] +
+                    [[OcrLine(text, 230, 36, 320, 56)]] * 3)
+                self.assertFalse(screen._verified_page_header("frame", "示例群"))
+                self.assertIsNone(screen._session_title)
+        screen._ocr_region = Mock(return_value=[
+            OcrLine("示例群(29)", 230, 36, 320, 56), OcrLine("2", 322, 36, 330, 56)])
+        self.assertFalse(screen._verified_page_header("frame", "示例群"))
+        screen._ocr_region.assert_called_once()
+
     def test_same_row_extra_text_and_cross_scale_disagreement(self):
         screen = WeChatScreen()
         screen._check_foreground = Mock()
@@ -197,15 +183,14 @@ class ReadingGuard(unittest.TestCase):
                 self.assertIsNone(group_result_from_ocr([title, other], name, require_unique=True))
                 self.assertFalse(WeChatScreen._same_short_result(row, other, name))
 
-    def test_highlight_edge_recovery_and_black_prefix(self):
-        screen = WeChatScreen()
-        rows = [OcrLine("群聊", 20, 20, 50, 34), OcrLine("聊天记录(1)", 20, 136, 112, 150)]
-        image = Image.new("RGB", (340, 220), "white")
-        image.paste((0, 175, 80), (68, 56, 127, 72))
-        with patch("notice_app.line_ocr.recognize", return_value=("目标群", .97)):
-            self.assertEqual(screen._highlighted_result(image, rows, "目标群").left, 68)
-            image.paste("black", (58, 56, 67, 72))
-            self.assertIsNone(screen._highlighted_result(image, rows, "目标群"))
+    def test_v08_frequent_does_not_cross_contacts_or_choose_two_rows(self):
+        heading = OcrLine("最常使用", 20, 20, 95, 34)
+        row = OcrLine("示例群", 72, 62, 134, 77)
+        def select(rows):
+            return group_result_from_ocr([heading, *rows], row.text, require_unique=True)
+        self.assertIsNone(select([OcrLine("联系人", 20, 42, 65, 56), row]))
+        with self.assertRaises(VisualError):
+            select([row, OcrLine(row.text, 72, 87, 134, 102)])
 
     def test_header_ignores_distant_controls_not_adjacent_prefix(self):
         screen = WeChatScreen()

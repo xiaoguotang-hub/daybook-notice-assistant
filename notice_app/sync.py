@@ -676,6 +676,15 @@ class SyncService:
         except Interrupted as exc:
             report.setdefault("diagnostic", {})["stop"] = exc.cause
             raise
+        except VisualError as exc:
+            # Keep only fixed branch identifiers. The display error may include OCR text.
+            reason = exc.search_reason
+            if exc.code == "visual_group_not_found" and type(reason) is str and reason in {
+                "multiple_rows", "ambiguous_suffix", "scale_conflict",
+                "second_missing", "frame_disagreement", "no_candidate",
+            }:
+                report.setdefault("diagnostic", {})["search_reason"] = reason
+            raise
         finally:
             report.setdefault("diagnostic", {})["read_ms"] = round((time.monotonic()-started)*1000)
             if report.get("checkpoint") == "discarded":
