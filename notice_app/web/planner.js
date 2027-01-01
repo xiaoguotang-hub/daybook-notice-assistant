@@ -724,46 +724,6 @@
     };
   }
 
-  function updateEntry(data) {
-    if (!enabled) return;
-    const entry = $("planner-entry");
-    if (!entry) return;
-    entry.hidden = false;
-    const cov = coverageSummary(data);
-    let summary = "";
-    if (cov.included > 0) {
-      summary = `按已确认的 ${cov.included} 项估算`;
-      if (cov.unknown) summary += ` · 另有 ${cov.unknown} 项资料不足未纳入`;
-      if (cov.overdue) summary += ` · ${cov.overdue} 项已逾期`;
-    } else if (cov.unknown > 0) {
-      summary = `还不能估今晚：${cov.unknown} 项待补时长或明确时间，先不替你猜`;
-    } else if (cov.overdue > 0) {
-      summary = `${cov.overdue} 项已超过原截止时间，需要重设个人目标`;
-    } else if (cov.pending > 0) {
-      summary = `按已确认的 0 项估算 · 另有 ${cov.pending} 项待核对`;
-    } else {
-      summary = "目前没有已确认、时间与估时齐全的必做事项";
-    }
-    const project = data.preparation?.find(p => p.left > 0);
-    if (project) summary = project.title + " · 还需准备 " + project.left + " 分钟" +
-      (cov.included ? " · 另有 " + cov.included + " 项待办" : "");
-    byId("planner-entry-summary").textContent = summary;
-    const health = (data && data.source_health) || {};
-    const bits = [`计算 ${isoDate(data.now).slice(5)} ${isoClock(data.now)}`];
-    bits.push(health.last_success_at ? `最近同步 ${displayDeadline(health.last_success_at)}` : "暂无同步记录");
-    bits.push("先试算，确认后只保存个人计划");
-    byId("planner-entry-meta").textContent = bits.join(" · ");
-  }
-
-  function entryError(message) {
-    if (!enabled) return;
-    const entry = $("planner-entry");
-    if (!entry) return;
-    entry.hidden = false;
-    byId("planner-entry-summary").textContent = "任务排程暂时读不到只读快照：" + message;
-    byId("planner-entry-meta").textContent = "没有改动任何正式数据；可稍后刷新重试。";
-  }
-
   function realDate() {
     return (context && context.horizon && context.horizon.start) || localToday();
   }
@@ -3521,7 +3481,6 @@
       const data = snapshot || await fetchContext();
       if (ticket !== contextLoadSeq) return;
       context = data;
-      updateEntry(data);
       if (!dialogOpen() || draft.mode !== "real") return;
       missingSignature = "";
       syncModeUI();
@@ -3541,13 +3500,12 @@
 
   async function refreshContextInBackground() {
     if (!enabled) return;
-    if (backgroundInFlight || refreshing || !context) return;
+    if (!dialogOpen() || backgroundInFlight || refreshing || !context) return;
     const ticket = contextLoadSeq;
     backgroundInFlight = true;
     try {
       const data = await fetchContext();
       if (ticket !== contextLoadSeq) return;
-      updateEntry(data);
       if (data.input_revision !== context.input_revision && dialogOpen() && draft.mode === "real") {
         await recompareFresh({background:true, snapshot:data});
       } else {
@@ -3623,12 +3581,7 @@
     });
     byId("planner-edit-time").addEventListener("click", () => showPage("time"));
     byId("planner-see-analysis").addEventListener("click", () => showPage("analysis"));
-    for (const id of ["open-planner", "planner-entry-open"]) {
-      const node = $(id);
-      if (node) node.addEventListener("click", () => openPlanner("real"));
-    }
-    const entrySample = $("planner-entry-sample");
-    if (entrySample) entrySample.addEventListener("click", () => openPlanner("sample"));
+    $("open-planner").addEventListener("click", () => openPlanner("real"));
     window.addEventListener("notice-leave-planner", leavePlanner);
     byId("planner-mode-real").addEventListener("click", () => {
       if (draft.mode === "real") return;
@@ -3753,7 +3706,7 @@
   }
 
   function init() {
-    if (!$("planner-dialog") || !$("planner-entry")) return;
+    if (!$("planner-dialog")) return;
     ensureTopOpenButton();
     window.addEventListener("notice-planner-visibility", syncVisibility);
     syncVisibility();
@@ -3774,7 +3727,6 @@
       refreshing = false;
       context = pendingContext = currentResult = null;
       window.PlannerActions?.invalidate();
-      $("planner-entry").hidden = true;
       return;
     }
     if (!bound) {
@@ -3785,20 +3737,6 @@
     syncModeUI();
     updateTimeControls();
     refreshInterval = setInterval(refreshIfVisible, 30000);
-    // Initial read-only entry summary. Failure leaves the entry hidden rather
-    // than showing a guessed conclusion.
-    (async () => {
-      const seq = ++contextLoadSeq;
-      try {
-        const data = await fetchContext();
-        if (seq !== contextLoadSeq) return;
-        context = data;
-        pendingContext = null;
-        updateEntry(data);
-      } catch (error) {
-        if (seq === contextLoadSeq) entryError(error.message);
-      }
-    })();
   }
 
   // Test seam for the dependency-free Node regression tests (never enabled by

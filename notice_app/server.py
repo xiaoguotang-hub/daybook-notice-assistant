@@ -35,7 +35,7 @@ from notice_parser.providers import (
 )
 from .paths import resource_root
 
-from . import __version__, autostart, briefing, coverage, daily_instances, desktop_preferences, event_prep, notice_changes, provider_profiles
+from . import __version__, autostart, briefing, coverage, daily_instances, desktop_preferences, event_prep, notice_changes, provider_profiles, reminders
 from .backup import BACKUP_NAME_RE, backup_dir_for, create_backup, list_backups
 from .editing import EditInterpretationError, MAX_EDIT_TEXT, parse_time_instruction
 from .insights import build_capacity, find_habit_suggestions, plan_details
@@ -422,11 +422,9 @@ def build_state(ctx: AppContext, *, include_history: bool = True) -> dict[str, A
         ),
         "reminders": {
             "enabled": ctx.store.get_meta("reminders_enabled", "1") != "0",
-            "lead_hours": [24, 1],
-            "event_minutes": [120, 30], "plan_at_start": True,
+            **reminders.schedule_state(ctx.store),
             "inbox": notifications,
             "last_digest": last_digest,
-            "quiet_hours": "23:00-08:00",
         },
         "sources": sources,
         "usage_today": {
@@ -1612,12 +1610,21 @@ class Handler(BaseHTTPRequestHandler):
                 LOG.exception("create backup failed")
                 return self._json({"ok": False, "error": "备份失败，请稍后再试"}, status=500)
             return self._json({"ok": True, "backup": target.name})
+        if path == "/api/reminders/schedule":
+            try:
+                reminders.ReminderSchedule.parse(payload.get("schedule"))
+            except ValueError as exc:
+                return self._json({"ok": False, "error": str(exc)}, status=400)
+            self.ctx.store.set_meta("reminder_schedule", json.dumps(payload["schedule"]))
+            self.server.light_cache = None
+            return self._json({"ok": True, **reminders.schedule_state(self.ctx.store)})
         if path == "/api/reminders/toggle":
             enabled = payload.get("enabled")
             if not isinstance(enabled, bool):
                 return self._json({"ok": False, "error": "enabled 必须是布尔值"}, status=400)
             self.ctx.store.set_meta("reminder_tick",now_iso())
             self.ctx.store.set_meta("reminders_enabled", "1" if enabled else "0")
+            self.server.light_cache = None
             return self._json({"ok": True, "enabled": enabled})
         if path == "/api/backups/restore":
             name = str(payload.get("name") or "")

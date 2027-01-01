@@ -57,14 +57,33 @@ async function run() {
     const click=s=>page.locator(s).first().click();
     const esc=()=>page.keyboard.press("Escape");
     const visible=s=>page.locator(s).first().waitFor({state:"visible"});
+    async function checkOverview(theme) {
+      for (const [width,height] of [[1366,768],[1024,600],[390,760]]) {
+        await page.setViewportSize({width,height});
+        await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+        const clipped = await page.evaluate(()=>{
+          const main=document.getElementById("main");
+          main.scrollTop=100;
+          const root=document.getElementById("db-home"),box=root.getBoundingClientRect();
+          const outside=[...root.querySelectorAll("button")].filter(button=>{
+            const r=button.getBoundingClientRect();
+            return r.width>0 && (r.bottom>innerHeight+2 || r.top<box.top-2 || r.right>innerWidth+2 || r.left< -2);
+          }).map(button=>button.className);
+          return [main.scrollTop,Math.max(0,main.scrollHeight-main.clientHeight),outside];
+        });
+        assert.deepEqual(clipped,[0,0,[]],theme+" single-screen "+width+" "+JSON.stringify(clipped));
+      }
+      await page.setViewportSize({width:1366,height:768});
+    }
     const choose=async name=>{
-      await click("#open-settings");
+      await click("#open-settings");await click('[data-settings-pane="theme"]');
       assert.equal(await page.locator("[data-theme-choice]").count(),7);
       await click('[data-theme-choice="'+name+'"]');
       assert.equal(await page.locator('[data-theme-choice][aria-pressed=true]').getAttribute("data-theme-choice"),name);
       await esc();
       await visible("#db-home > .home-"+name);
       assert.equal(await page.locator("#db-home > *").count(),1);
+      await checkOverview(name);
     };
     await page.goto("http://127.0.0.1:8765/");
     // Exercise onboarding offline. Opening the editor and picking a group
@@ -75,7 +94,13 @@ async function run() {
     await page.reload();
     await visible("#setup-next");
     await click("#setup-next");await visible("#llm-provider-key");await esc();
-    await click("#open-settings");await visible(".model-usage");
+    await click("#open-settings");
+    assert.equal(await page.locator("#settings-dialog .settings-section,#settings-dialog input").count(),0);
+    await click('[data-settings-pane="general"]');
+    await page.locator("#settings-content .hint-button").first().hover();
+    assert.equal(await page.locator("#settings-help").isVisible(),false);
+    await visible("#settings-help");await click("#settings-back");
+    await click('[data-settings-pane="model"]');await visible(".model-usage");
     assert.equal(await page.locator(".provider-manager + .model-usage").count(),1);
     await esc();
     state.settings.api_key_configured=true;
@@ -135,7 +160,7 @@ async function run() {
     }
     await checkPage("db-overview","db-work");
     async function togglePlanner(wasEnabled, expected){
-      await click("#open-settings");
+      await click("#open-settings");await click('[data-settings-pane="general"]');
       const box=page.getByRole("checkbox",{name:"开启任务排程"});
       assert.equal(await box.isChecked(),wasEnabled);
       await box.click();
@@ -162,14 +187,14 @@ async function run() {
       window.dispatchEvent(new Event("focus"));
     });
     await checkPage("db-overview","db-work");
-    assert.equal(await page.locator("#planner-entry").isVisible(),false);
+    assert.equal(await page.locator("#planner-dialog").isVisible(),false);
     assert.equal(plannerReads,before);
     await togglePlanner(false,true);
     await page.reload();await visible("#open-planner");
     console.log("Planner default, failed save, enable, disable, reopen and reload passed");
     assert.deepEqual(await page.locator(".db-nav button:visible").evaluateAll(nodes=>nodes.map(n=>n.id)),
       ["db-overview","desk-month","desk-list","open-planner"]);
-    await visible("#db-undated:not([hidden])");
+    assert.equal(await page.locator("#db-info,#db-work-title").count(),0);
     const editions=[
       ["garden",".gd-date",".gd-selected .gd-expand",".gd-month",".gd-today",".ed-landscape",".gd-scroll"],
       ["tide",".td-day",".td-expand",".td-month",".td-today",".ed-beacon",".td-wave"],
@@ -236,12 +261,13 @@ async function run() {
         await click(".month-back");await checkPage("db-overview","db-work");
       }
       await click(brief);
-      assert.equal(await page.evaluate(()=>document.activeElement.id),"db-work-title");
-      await click("#db-to-home");
+      await visible("#day-notices[open]");
+      await click('[data-notice-panel="notice-changes"]');
+      await visible("#notice-empty");await esc();
       if(bar) {
         await click(bar);await visible("#capacity-alert");
         await click("#capacity-alert [data-capacity-close]");
-        await click("#db-to-home");
+        await esc();
       }
       await click(date);
       await visible(".db-"+theme);
@@ -267,8 +293,8 @@ async function run() {
       assert.equal(await page.locator("#month-agenda .month-strip").count(),13);
       assert.match(await page.locator("#month-agenda").innerText(),/<b>未定时<\/b>/);
       await esc();
-      await click("#db-overview");await click("#db-undated");assert.equal(await page.locator("#month-agenda .month-strip").count(),1);await esc();
-      await click("#db-details");await visible("#month-panel");await click("#db-return");
+      await click("#calendar-tools");await click("#db-undated");assert.equal(await page.locator("#month-agenda .month-strip").count(),1);await esc();
+      await click("#calendar-tools");await click("#db-details");await visible("#month-panel");await click("#db-return");
       await click(month);await page.selectOption("#db-year","2038");await click("#db-pick-month button:nth-child(6)");
       await click(month);assert.equal(await page.inputValue("#db-year"),"2038");await esc();
       await click(now);
@@ -287,7 +313,7 @@ async function run() {
       console.log(theme+" passed");
     }
     await page.reload();await visible("#db-work");assert.equal(await page.locator("html").getAttribute("data-theme"),"blue");
-    await click("#desk-list");await click("#open-settings");await click('[data-theme-choice="folio"]');await esc();
+    await click("#desk-list");await click("#open-settings");await click('[data-settings-pane="theme"]');await click('[data-theme-choice="folio"]');await esc();
     await visible("#desk-tasks");await click("#desk-month");await visible(".db-folio");
     await togglePlanner(true,false);
     state.tasks=[];state.capacity=[];
@@ -303,7 +329,7 @@ async function run() {
     assert.equal(await page.locator("[data-motion=static]").count(),1);
     await page.emulateMedia({reducedMotion:"no-preference"});
     for(const [theme,day,expand,month,now,home,art] of editions){
-      await click("#open-settings");
+      await click("#open-settings");await click('[data-settings-pane="theme"]');
       await visible(".ed-preview-"+theme);
       await click('[data-theme-choice="'+theme+'"]');
       await page.waitForTimeout(150);
@@ -382,7 +408,7 @@ async function run() {
       }
       await click("#db-overview");
     }
-    await click("#open-settings");
+    await click("#open-settings");await click('[data-settings-pane="theme"]');
     await click('[data-motion-choice="light"]');
     // Folio now follows the system clock automatically.
     await click('[data-theme-choice="folio"]');
@@ -391,7 +417,7 @@ async function run() {
     assert.equal(await page.locator("html").getAttribute("data-daylight"),"day");
     await page.reload();
     await visible(".fh-print[data-playing][data-motion=light]");
-    await click("#open-settings");
+    await click("#open-settings");await click('[data-settings-pane="theme"]');
     assert.equal(await page.locator("html").getAttribute("data-daylight"),"day");
     await click('[data-motion-choice="static"]');
     await esc();
@@ -399,7 +425,7 @@ async function run() {
     assert.equal(await page.locator("[data-playing],.motion-out").count(),0);
     assert.equal(await page.locator(".fo-print").evaluate(n=>n.getAnimations({subtree:true}).length),0);
     await click("#db-overview");
-    await click("#open-settings");
+    await click("#open-settings");await click('[data-settings-pane="theme"]');
     await click('[data-motion-choice="full"]');
     await esc();
     await visible(".fh-print[data-playing]");

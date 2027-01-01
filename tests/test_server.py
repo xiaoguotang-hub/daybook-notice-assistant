@@ -375,6 +375,20 @@ class TestServer(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/tasks/t_done/status", {"status": "open"})[0], 200)
         self.assertIn("t_done", [t["id"] for t in self.state()["tasks"]])
 
+    def test_reminder_schedule_roundtrip_and_validation(self):
+        endpoint = "/api/reminders/schedule"
+        current = self.state()["reminders"]
+        self.assertEqual(current["defaults"], current["schedule"])
+        rule = dict(current["schedule"], deadline_minutes=[180, 15], event_minutes=[60, 10],
+                    plan_minutes=20, digest_time="18:25", quiet_start="21:20", quiet_end="06:40")
+        self.assertEqual(self.request("POST", endpoint, {"schedule": rule})[0], 200)
+        for bad in ({"digest_time": "22:00"}, {"quiet_start": "25:00"}, {"plan_minutes": True},
+                    {"deadline_minutes": [30, 30]}, {"event_minutes": [45, 60]}, {"quiet_end": "21:20"},
+                    {"day": 8}, {"digest_enabled": "yes"}, {"offline_minutes": 0}, {"lookback_hours": 73}):
+            self.assertEqual(self.request("POST", endpoint, {"schedule": {**rule, **bad}})[0], 400, bad)
+        self.assertEqual(self.state()["reminders"]["schedule"], rule)
+        self.assertEqual(self.state()["reminders"]["quiet_hours"], "21:20-06:40")
+
     def test_read_briefing_only_acknowledges_listed_tokens(self):
         self.store.override_deadline("t_done", (datetime.now(SHANGHAI) + timedelta(hours=2)).isoformat())
         brief = self.state()["briefing"]

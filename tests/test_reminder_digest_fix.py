@@ -122,6 +122,57 @@ class DigestWorker(unittest.TestCase):
     def worker(self, sender, now=NOW, **kwargs):
         return ReminderWorker(self.db, notifier=sender, now_fn=lambda: now, **kwargs)
 
+    def test_saved_schedule_changes_worker_without_restart_and_keeps_slot_keys(self):
+        import json
+        from dataclasses import asdict
+        self.db.save_manual_tasks(make_tasks(1, minutes=85))
+        sender = Mock(return_value=True)
+        worker = self.worker(sender)
+        rule = asdict(reminders.ReminderSchedule(deadline_minutes=(80, 5), digest_enabled=False))
+        self.db.set_meta("reminder_schedule", json.dumps(rule))
+        self.assertEqual(worker.tick(), [])
+        rule["deadline_minutes"] = [90, 5]
+        self.db.set_meta("reminder_schedule", json.dumps(rule))
+        self.assertIn("90 分钟内截止", worker.tick()[0]["message"])
+        rule["deadline_minutes"] = [120, 5]
+        self.db.set_meta("reminder_schedule", json.dumps(rule))
+        self.assertEqual(worker.tick(), [])
+        self.assertEqual(sender.call_count, 1)
+
+    def test_quiet_boundaries_and_custom_event_and_plan(self):
+        rule = reminders.ReminderSchedule(quiet_start="12:30", quiet_end="13:45", plan_minutes=100,
+                                           event_minutes=(50, 15))
+        self.assertTrue(reminders.is_quiet_time(NOW.replace(hour=12,minute=30), rule))
+        self.assertFalse(reminders.is_quiet_time(NOW.replace(hour=13,minute=45), rule))
+        self.assertFalse(reminders.is_quiet_time(NOW.replace(hour=0), rule))
+        task = make_events(1, minutes=10)[0]
+        task["plan"] = {"at": (NOW+timedelta(minutes=95)).isoformat()}
+        alerts = due_reminders([task], NOW, schedule=rule)
+        self.assertEqual([x["slot"] for x in alerts], ["event30","plan"])
+        self.assertIn("15 分钟", alerts[0]["message"])
+        self.assertIn("100 分钟", alerts[1]["message"])
+        self.assertFalse(due_reminders(make_events(1, minutes=51), NOW, schedule=rule))
+
+    def test_custom_digest_crosses_midnight_once_and_respects_horizon(self):
+        rule = reminders.ReminderSchedule(quiet_enabled=False, digest_time="23:50", digest_until="08:15")
+        tasks = make_tasks(1, minutes=180) + make_events(1, minutes=600)
+        start = NOW.replace(hour=23,minute=50)
+        self.assertFalse(digest_batches(tasks, start-timedelta(minutes=1), None, schedule=rule))
+        batch = digest_batches(tasks, start, None, schedule=rule)[0]
+        self.assertEqual(len(batch["refs"]),1)
+        self.assertTrue(batch["title"].startswith("每日汇总"))
+        after = start+timedelta(minutes=15)
+        self.assertFalse(digest_batches(tasks, after, None, batch["covered"], schedule=rule))
+        self.assertTrue(digest_batches(tasks, after, None, schedule=rule))
+        self.assertFalse(digest_batches(tasks, start+timedelta(minutes=30), None, schedule=rule))
+
+    def test_offline_uses_configured_lead_and_gap(self):
+        rule = reminders.ReminderSchedule(deadline_minutes=(80, 10), digest_enabled=False, offline_minutes=20)
+        tasks = make_tasks(1, minutes=75)
+        self.assertFalse(digest_batches(tasks, NOW, NOW-timedelta(minutes=10), schedule=rule))
+        batch = digest_batches(tasks, NOW, NOW-timedelta(minutes=21), schedule=rule)[0]
+        self.assertTrue(any(k.endswith(":24h") for k in batch["covered"]))
+
     def test_evening_digest_sends_every_batch_once_and_records_only_delivered(self):
         tasks = make_tasks(6, minutes=180, title_length=24)
         self.db.save_manual_tasks(tasks)

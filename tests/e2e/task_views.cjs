@@ -151,7 +151,7 @@ async function run() {
     await click("#desk-list");
     await find("#task-filters").waitFor();
     for (const theme of themes) {
-      await click("#open-settings");
+      await click("#open-settings");await click('[data-settings-pane="theme"]');
       assert.equal(await find("[data-theme-choice]").count(), themes.length);
       await click('[data-theme-choice="' + theme + '"]');
       await page.keyboard.press("Escape");

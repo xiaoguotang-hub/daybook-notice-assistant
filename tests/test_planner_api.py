@@ -504,7 +504,7 @@ class PlannerServiceTest(unittest.TestCase):
         self.assertEqual(self.worker.triggers, 0)
         self.assertEqual(self.worker.stop_calls, 0)
 
-        for path, snippet in [("/", b"planner-entry"), ("/assets/planner.js", b"planner-dialog"), ("/assets/planner.css", b".planner-dialog")]:
+        for path, snippet in [("/", b"open-planner"), ("/assets/planner.js", b"planner-dialog"), ("/assets/planner.css", b".planner-dialog")]:
             status, body = self.request("GET", path)
             self.assertEqual(status, 200, path)
             self.assertIn(snippet, body)

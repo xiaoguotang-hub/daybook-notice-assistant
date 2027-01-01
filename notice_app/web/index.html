@@ -55,6 +55,9 @@
           <span class="sync-dot" aria-hidden="true"></span>
           <span id="sync-text">正在连接本地服务…</span>
         </span>
+        <button type="button" id="calendar-tools" aria-label="日历工具" title="日历工具" popovertarget="calendar-menu" hidden>
+          <svg class="op-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4m8-4v4M7 15h5m-5 3h8"/></svg>
+        </button>
         <button type="button" id="db-search" title="搜索任务（/）" aria-label="搜索任务"><svg class="op-icon" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
         <button id="open-manual" class="btn btn-primary btn-compact" type="button" title="用自然语言记下自己的事情">
           <svg class="op-icon" aria-hidden="true"><use href="#i-plus"/></svg>手动录入
@@ -89,90 +92,8 @@
         <button type="button" class="btn btn-primary" id="setup-next"></button>
         <button type="button" id="setup-later" class="btn btn-quiet">稍后</button>
       </aside>
+      <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
       <section id="db-home" aria-label="今日概览" hidden></section>
-      <div id="db-info" class="shell">
-      <div class="db-workbar">
-        <h2 tabindex="-1" id="db-work-title">简报与详情</h2>
-        <div class="lookout-links">
-          <button type="button" data-jump="today">今天<b>–</b></button>
-          <button type="button" data-jump="all">全部待办<b>–</b></button>
-          <button type="button" data-jump="review">待确认<b>–</b></button>
-        </div>
-        <button type="button" id="db-undated" hidden></button>
-        <button type="button" id="db-details">明细月历</button>
-        <button type="button" id="db-to-home" hidden>回到顶部 ↑</button>
-      </div>
-    <div class="workspace">
-      <div class="workspace__side">
-    <section id="briefing" aria-label="今日简报" hidden></section>
-    <section id="priority-panel" aria-labelledby="priority-heading">
-      <h2 id="priority-heading"><svg class="priority-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#priority-shape"/></svg> 重大事项 <small id="priority-count">0</small></h2>
-      <div id="priority-list"></div>
-    </section>
-    <section id="planner-entry" class="planner-entry" aria-label="任务排程" hidden>
-      <div class="planner-entry__copy">
-        <h2><svg class="op-icon" aria-hidden="true"><use href="#i-sand"/></svg>任务排程 <small>PLANNER</small></h2>
-        <p id="planner-entry-summary" class="planner-entry__summary">正在读取可排事项…</p>
-        <p id="planner-entry-meta" class="planner-entry__meta">先试算，确认后可保存到个人计划</p>
-      </div>
-      <div class="planner-entry__actions">
-        <button id="planner-entry-open" class="btn btn-primary btn-compact" type="button">开始排程 ↗</button>
-        <button id="planner-entry-sample" class="btn btn-outline btn-compact" type="button">体验样例</button>
-      </div>
-    </section>
-    <button type="button" class="btn btn-outline btn-compact" id="box-link" hidden>提醒收件箱</button>
-    <section id="day-head" class="day-head">
-      <p id="date-line" class="kicker">正在读取今天…</p>
-      <h1 id="headline">今天要处理的事</h1>
-      <p id="headline-sub" class="lede"></p>
-    </section>
-
-    <section id="wechat-bar" class="wechat-bar" aria-label="微信连接" hidden>
-      <div><strong id="wechat-summary"></strong><span id="wechat-detail"></span></div>
-      <button id="open-wechat" class="btn btn-outline btn-compact" type="button">群聊监听</button>
-    </section>
-
-    <details class="review-panel" id="coverage" hidden>
-      <summary id="coverage-summary">微信同步完整度</summary>
-      <div class="review-actions" id="coverage-actions">
-        <button type="button" class="btn btn-outline btn-compact" data-scope="failed">仅补读失败的群</button>
-        <button type="button" class="btn btn-outline btn-compact" data-scope="wechat">仅同步微信</button>
-        <button type="button" class="btn btn-outline btn-compact" data-scope="suspect">重新识别可疑消息</button>
-      </div>
-      <p class="muted">自动搜索失败？请在微信主窗口打开目标群，关闭搜索框，再点对应群的「读取当前群」。核验标题和人数后只读取该群。读取期间请勿操作键鼠。</p>
-      <p class="muted">补读包含中断后未读的群。重新识别会打开有疑点的群，增强识别近 7 天内可见内容。</p>
-      <div id="coverage-rows"></div>
-      <p class="muted">无时间线索仅存本机。识别出发送时间后，相关段落才会交给 AI。图片或文件只根据可见文字提示，请回群查看原件。</p>
-    </details>
-
-    <div id="banner" class="banner" role="status" aria-live="polite" hidden></div>
-
-    <section id="notice-changes" class="review-panel" aria-label="通知变更" hidden></section>
-
-    <section id="habit-panel" class="habit-panel" aria-label="习惯探测器" hidden></section>
-
-      </div>
-      <div class="workspace__main">
-    <section id="capacity-panel" class="capacity-panel" aria-label="今日天气与未来七天容量预报" hidden>
-      <div class="capacity-head">
-        <span class="load-label">任务负荷 <small>FORECAST</small></span>
-        <button type="button" class="capacity-today" id="capacity-today-button" aria-controls="capacity-alert" aria-pressed="false" aria-label="查看今日天气与今日安排">
-          <span class="kicker" id="capacity-kicker">今日</span>
-          <strong id="capacity-title">今日天气</strong>
-          <span class="muted" id="capacity-today-meta"></span>
-        </button>
-
-      </div>
-      <div id="capacity-grid" class="capacity-grid" role="list" aria-label="未来七天容量预报"></div>
-      <div id="capacity-alert" class="capacity-alert capacity-detail" hidden></div>
-    </section>
-
-    <footer class="footer">
-      事务保存在本机 · 已选群的消息和相关档案会发送给 DeepSeek 分析 · 重要事项请核对原文
-    </footer>
-      </div>
-    </div>
-    </div>
     </div>
     <section id="design-calendar" aria-label="日历" hidden></section>
     <div id="month-detail" class="shell" hidden>
@@ -434,6 +355,56 @@
       <div id="db-pick-month"></div>
     </div>
   </dialog>
+  <div id="calendar-menu" popover aria-label="日历工具">
+    <button type="button" id="db-details">明细月历</button>
+    <button type="button" id="db-undated" hidden></button>
+    <button type="button" id="calendar-stars">重要倒计时</button>
+    <button type="button" id="calendar-load">七日负荷</button>
+    <button type="button" id="calendar-brief">今日简报</button>
+  </div>
+  <dialog id="day-notices" class="dialog" aria-labelledby="notices-title">
+    <div class="dialog__head">
+      <h2 id="notices-title">消息中心</h2>
+      <form method="dialog"><button class="icon-button" aria-label="关闭消息中心">×</button></form>
+    </div>
+    <div class="dialog__content">
+      <nav class="notice-switch" aria-label="消息类型">
+        <button type="button" data-notice-panel="briefing">今日简报</button>
+        <button type="button" data-notice-panel="notice-changes">通知变更</button>
+        <button type="button" data-notice-panel="habit-panel">习惯建议</button>
+        <button type="button" id="box-link">提醒收件箱</button>
+      </nav>
+      <section id="briefing" aria-label="今日简报" hidden></section>
+    <section id="notice-changes" class="review-panel" aria-label="通知变更" hidden></section>
+
+    <section id="habit-panel" class="habit-panel" aria-label="习惯探测器" hidden></section>
+
+      <p id="notice-empty" class="muted" hidden></p>
+    </div>
+  </dialog>
+  <dialog id="day-load" class="dialog" aria-labelledby="load-title">
+    <div class="dialog__head">
+      <h2 id="load-title">七日负荷</h2>
+      <form method="dialog"><button class="icon-button" aria-label="关闭七日负荷">×</button></form>
+    </div>
+    <div class="dialog__content">
+    <section id="capacity-panel" class="capacity-panel" aria-label="今日天气与未来七天容量预报" hidden>
+      <div class="capacity-head">
+        <span class="load-label">任务负荷 <small>FORECAST</small></span>
+        <button type="button" class="capacity-today" id="capacity-today-button" aria-controls="capacity-alert" aria-pressed="false" aria-label="查看今日天气与今日安排">
+          <span class="kicker" id="capacity-kicker">今日</span>
+          <strong id="capacity-title">今日天气</strong>
+          <span class="muted" id="capacity-today-meta"></span>
+        </button>
+
+      </div>
+      <div id="capacity-grid" class="capacity-grid" role="list" aria-label="未来七天容量预报"></div>
+      <div id="capacity-alert" class="capacity-alert capacity-detail" hidden></div>
+    </section>
+
+      <p id="load-empty" class="muted" hidden>近七天暂无负荷数据</p>
+    </div>
+  </dialog>
   <dialog id="db-pinned" class="dialog" aria-labelledby="db-pinned-title">
     <div class="dialog__head"><h2 id="db-pinned-title">重要倒计时</h2><form method="dialog"><button class="icon-button" aria-label="关闭">×</button></form></div>
     <div class="dialog__content" id="db-pinned-body"></div>
@@ -463,6 +434,25 @@
         </div>
       </label>
       <p id="qq-note" class="muted" hidden>请先配置本机 QQ 数据源。按账号和群号读取，群名仅用于显示。</p>
+      <div id="group-health">
+    <section id="wechat-bar" class="wechat-bar" aria-label="微信连接" hidden>
+      <div><strong id="wechat-summary"></strong><span id="wechat-detail"></span></div>
+    </section>
+
+    <details class="review-panel" id="coverage" hidden>
+      <summary id="coverage-summary">微信同步完整度</summary>
+      <div class="review-actions" id="coverage-actions">
+        <button type="button" class="btn btn-outline btn-compact" data-scope="failed">仅补读失败的群</button>
+        <button type="button" class="btn btn-outline btn-compact" data-scope="wechat">仅同步微信</button>
+        <button type="button" class="btn btn-outline btn-compact" data-scope="suspect">重新识别可疑消息</button>
+      </div>
+      <p class="muted">自动搜索失败？请在微信主窗口打开目标群，关闭搜索框，再点对应群的「读取当前群」。核验标题和人数后只读取该群。读取期间请勿操作键鼠。</p>
+      <p class="muted">补读包含中断后未读的群。重新识别会打开有疑点的群，增强识别近 7 天内可见内容。</p>
+      <div id="coverage-rows"></div>
+      <p class="muted">无时间线索仅存本机。识别出发送时间后，相关段落才会交给 AI。图片或文件只根据可见文字提示，请回群查看原件。</p>
+    </details>
+
+      </div>
       <p id="wx-note" class="muted">同步时微信会切到前台，消息可能变为已读。请暂时不要操作键盘和鼠标。</p>
       <p class="muted">仅在手动同步或登录后自动同步时读取已启用的群，相关消息会交给所选模型分析。移除群不会退出群聊。</p>
       <div class="dialog__actions">
@@ -478,10 +468,12 @@
   </dialog>
   <dialog id="settings-dialog" class="dialog" aria-labelledby="settings-title">
     <div class="dialog__head">
+      <button type="button" id="settings-back" aria-label="返回设置" hidden><svg class="op-icon" viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
       <h2 id="settings-title">设置</h2>
       <button id="close-settings" class="icon-button" type="button" aria-label="关闭设置">×</button>
     </div>
     <div id="settings-content" class="dialog__content"></div>
+    <div id="settings-help" role="tooltip" hidden></div>
   </dialog>
   <dialog id="llm-provider-dialog" class="dialog dialog--small" aria-labelledby="llm-provider-title">
     <div class="dialog__head">

@@ -1,7 +1,10 @@
 """Windows deadline reminders: pure candidate selection plus a small worker."""
 from __future__ import annotations
 
+import json
 import logging
+import re
+from dataclasses import asdict, dataclass
 import time
 import os
 import subprocess
@@ -13,10 +16,100 @@ from typing import Any, Callable
 
 from .store import SHANGHAI, Store
 
-SLOT_1H = 3600
-SLOT_24H = 86400
-QUIET_START = 23
-QUIET_END = 8
+@dataclass(frozen=True)
+class ReminderSchedule:
+    deadline_minutes: tuple[int, int] = (1440, 60)
+    event_minutes: tuple[int, int] = (120, 30)
+    plan_minutes: int = 0
+    digest_enabled: bool = True
+    digest_time: str = "22:30"
+    digest_until: str = "12:00"
+    quiet_enabled: bool = True
+    quiet_start: str = "23:00"
+    quiet_end: str = "08:00"
+    offline_minutes: int = 5
+    lookback_hours: int = 36
+
+    def quiet(self, clock: str) -> bool:
+        if not self.quiet_enabled:
+            return False
+        if self.quiet_start < self.quiet_end:
+            return self.quiet_start <= clock < self.quiet_end
+        return clock >= self.quiet_start or clock < self.quiet_end
+
+    @classmethod
+    def parse(cls, raw):
+        if not isinstance(raw, dict) or set(raw) != set(asdict(cls())):
+            raise ValueError("提醒设置不完整，请刷新后重试")
+        values = dict(raw)
+        for name in ("quiet_enabled", "digest_enabled"):
+            if not isinstance(values[name], bool):
+                raise ValueError("提醒开关无效")
+        for name in ("digest_time", "digest_until", "quiet_start", "quiet_end"):
+            if not isinstance(values[name], str) or not re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", values[name]):
+                raise ValueError("请选择有效的时刻")
+        for name, label in (("deadline_minutes", "待办"), ("event_minutes", "日程")):
+            pair = values[name]
+            if (not isinstance(pair, (list, tuple)) or len(pair) != 2
+                    or any(type(m) is not int or not 1 <= m <= 10080 for m in pair)):
+                raise ValueError(label + "的提前时间须在 1 分钟到 7 天之间")
+            if pair[0] <= pair[1]:
+                raise ValueError(label + "的首次提醒需要早于第二次提醒")
+            values[name] = tuple(pair)
+        for name, low, high, title in (("plan_minutes", 0, 10080, "计划提前分钟数"),
+                                       ("offline_minutes", 1, 60, "离线分钟数"),
+                                       ("lookback_hours", 1, 72, "回看小时数")):
+            if type(values[name]) is not int or not low <= values[name] <= high:
+                raise ValueError(f"{title}须为 {low} 到 {high} 的整数")
+        result = cls(**values)
+        if result.quiet_enabled and result.quiet_start == result.quiet_end:
+            raise ValueError("免打扰的开始和结束时间不能相同")
+        if result.digest_enabled and result.quiet(result.digest_time):
+            raise ValueError("每日汇总在免打扰时段内，请调整时间或关闭其中一项")
+        return result
+
+    def slots(self, kind):
+        # Slot IDs identify first/second deliveries. Keep historical sent keys
+        # valid even if the user changes the lead time after the first alert.
+        if kind == "plan":
+            return [(self.plan_minutes * 60, "plan")]
+        minutes, keys = ((self.deadline_minutes, ("24h", "1h")) if kind == "deadline"
+                         else (self.event_minutes, ("event120", "event30")))
+        return [(minutes[1] * 60, keys[1]), (minutes[0] * 60, keys[0])]
+
+    def digest_start(self, now):
+        hour, minute = map(int, self.digest_time.split(":"))
+        start = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+        if start > now:
+            start -= timedelta(days=1)
+        return start if self.digest_enabled and now - start < timedelta(minutes=30) else None
+
+
+DEFAULT_SCHEDULE = ReminderSchedule()
+
+
+def load_schedule(store):
+    raw = store.get_meta("reminder_schedule")
+    if raw:
+        try:
+            return ReminderSchedule.parse(json.loads(raw))
+        except (ValueError, TypeError):
+            logging.warning("invalid_reminder_schedule")
+    return DEFAULT_SCHEDULE
+
+
+def schedule_state(store):
+    rule = load_schedule(store)
+    return {
+        "schedule": asdict(rule),
+        "defaults": asdict(DEFAULT_SCHEDULE),
+        "lead_hours": [m / 60 for m in rule.deadline_minutes],
+        "event_minutes": list(rule.event_minutes),
+        "plan_at_start": rule.plan_minutes == 0,
+        "quiet_hours": f"{rule.quiet_start}-{rule.quiet_end}" if rule.quiet_enabled else "",
+    }
+
+
 # Windows balloon notifications are cut to these lengths by windows_notify.
 # Digest batches must fit the body budget before anything is marked as sent.
 BALLOON_TITLE_LIMIT = 64
@@ -37,9 +130,8 @@ def _parse(value: Any) -> datetime | None:
     return parsed.astimezone(SHANGHAI)
 
 
-def is_quiet_time(now: datetime) -> bool:
-    hour = now.astimezone(SHANGHAI).hour
-    return hour >= QUIET_START or hour < QUIET_END
+def is_quiet_time(now: datetime, schedule=DEFAULT_SCHEDULE) -> bool:
+    return schedule.quiet(now.astimezone(SHANGHAI).strftime("%H:%M"))
 
 
 def _series_inactive(task: dict[str, Any]) -> bool:
@@ -72,10 +164,11 @@ def _points(task):
 
 
 def due_reminders(
-    tasks: list[dict[str, Any]], now: datetime, sent_keys: set[str] | None = None
+    tasks: list[dict[str, Any]], now: datetime, sent_keys: set[str] | None = None,
+    schedule: ReminderSchedule = DEFAULT_SCHEDULE,
 ) -> list[dict[str, Any]]:
     """Select distinct reminder slots across deadlines, plans and events."""
-    if is_quiet_time(now):
+    if is_quiet_time(now, schedule):
         return []
     sent = sent_keys or set()
     result: list[dict[str, Any]] = []
@@ -92,24 +185,27 @@ def due_reminders(
         if status not in {"must_do", "event"} and not (status == "needs_review" and task.get("review_confirmed")):
             continue
         for kind, point, description in _points(task):
-            slots = {"deadline": [(3600,"1h","1 小时内截止"),(86400,"24h","24 小时内截止")],
-                     "event_start": [(1800,"event30","30 分钟内开始"),(7200,"event120","2 小时内开始")],
-                     "plan": [(0,"plan",description+"时间已到")]}[kind]
+            slots = schedule.slots(kind)
             due = _parse(point)
             if not due:
                 continue
             left = (due-now).total_seconds()
             if kind == "plan":
-                if left > 0 or due.date() != now.astimezone(SHANGHAI).date():
+                if left <= 0 and due.date() != now.astimezone(SHANGHAI).date():
                     continue
             elif left <= 0:
                 continue
-            for seconds, slot, label in slots:
+            for seconds, slot in slots:
                 if left > seconds:
                     continue
                 key = f"reminder_sent:{task['id']}:{due.isoformat()}:{slot}"
                 if key not in sent:
                     title = task.get("title") or "事项"
+                    lead = f"{seconds // 3600} 小时" if seconds % 3600 == 0 else f"{seconds // 60} 分钟"
+                    if kind == "plan":
+                        label = description + (f"{lead}内开始" if left > 0 else "时间已到")
+                    else:
+                        label = lead + "内" + description
                     result.append(dict(key=key, task_id=task["id"], slot=slot, title=title, at=point,
                                        message=f"{title} · {label}（{due:%m月%d日 %H:%M}）"))
                 break
@@ -181,14 +277,16 @@ def _digest_entry_text(task, at, field, label, extra, now):
     return prefix + clipped + tail
 
 
-def _digest_entries(tasks, now, last, sent):
-    evening = (22,30) <= (now.hour,now.minute) < (23,0)
-    missed = last and now-last >= timedelta(minutes=5)
-    if is_quiet_time(now) or not (evening or missed):
-        return [], evening
-    key = "reminder_sent:evening:"+str(now.date())
+def _digest_entries(tasks, now, last, sent, schedule):
+    now = now.astimezone(SHANGHAI)
+    start = schedule.digest_start(now)
+    missed = last and now-last >= timedelta(minutes=schedule.offline_minutes)
+    if is_quiet_time(now, schedule) or not (start or missed):
+        return [], start
+    key = "reminder_sent:evening:"+str((start or now).date())
     entries = []
-    tomorrow = (now+timedelta(days=1)).replace(hour=0,minute=0,second=0,microsecond=0)
+    hour, minute = map(int, schedule.digest_until.split(":"))
+    until = ((start or now) + timedelta(days=1)).replace(hour=hour, minute=minute, second=0, microsecond=0)
     for task in tasks:
         if task.get("user_status")!="open" or (task.get("ai_status")=="needs_review" and not task.get("review_confirmed")):
             continue
@@ -198,22 +296,20 @@ def _digest_entries(tasks, now, last, sent):
         if snoozed and snoozed>now:
             continue
         for field, point, label in _points(task):
-            slots = {"deadline":[(86400,"24h"),(3600,"1h")],
-                     "event_start":[(7200,"event120"),(1800,"event30")],
-                     "plan":[(0,"plan")]}[field]
+            slots = schedule.slots(field)
             at=_parse(point)
             if not at:
                 continue
             revision=repr((task["id"],field,at.isoformat(),task["title"],task.get("action"),task.get("steps")))
             digest_hash=hashlib.sha256(revision.encode()).hexdigest()[:24]
             slot_key=key+":"+digest_hash
-            upcoming=evening and slot_key not in sent and now < at <= tomorrow+timedelta(hours=12)
+            upcoming=start and slot_key not in sent and now < at <= until
             lost=[]
             if missed:
                 for seconds,slot in slots:
                     moment=at-timedelta(seconds=seconds)
                     marker=f"reminder_sent:{task['id']}:{at.isoformat()}:{slot}"
-                    if max(last,now-timedelta(hours=36))<moment<=now and marker not in sent and (not snoozed or snoozed<=moment):
+                    if max(last,now-timedelta(hours=schedule.lookback_hours))<moment<=now and marker not in sent and (not snoozed or snoozed<=moment):
                         lost.append((slot,marker))
             seen_key=None
             if lost:
@@ -231,7 +327,7 @@ def _digest_entries(tasks, now, last, sent):
             if lost:
                 covered.add(seen_key)
             for slot,marker in lost:
-                # Keep the independent 1h / 30 min reminder for an item that
+                # Keep the independent near reminder for an item that
                 # is still actionable now. Only the wider slots are covered.
                 if slot not in NEAR_SLOTS:
                     covered.add(marker)
@@ -248,13 +344,13 @@ def _digest_entries(tasks, now, last, sent):
             entries.append({"at":at, "text":text, "covered":covered,
                             "refs":[[task["id"],at.isoformat()]]})
     entries.sort(key=lambda entry: entry["at"])
-    return entries, evening
+    return entries, start
 
 
-def digest_batches(tasks, now, last, sent=None, refs=None):
+def digest_batches(tasks, now, last, sent=None, refs=None, schedule=DEFAULT_SCHEDULE):
     """Return complete-item digest batches; each batch carries its own keys."""
     sent = sent or set()
-    entries, evening = _digest_entries(tasks, now, last, sent)
+    entries, start = _digest_entries(tasks, now, last, sent, schedule)
     if not entries:
         return []
     groups = []
@@ -270,8 +366,9 @@ def digest_batches(tasks, now, last, sent=None, refs=None):
         current.append(entry)
     if current:
         groups.append(current)
-    base = "今晚与明早" if evening else "离线及免打扰期间"
-    key = "reminder_sent:evening:"+str(now.date())
+    base = "离线及免打扰期间"
+    if start:
+        base = "今晚与明早" if schedule.digest_time == "22:30" and schedule.digest_until == "12:00" else "每日汇总"
     batches = []
     for index, group in enumerate(groups, 1):
         title = base + (f"（{index}/{len(groups)}）" if len(groups)>1 else "") + f" · {len(group)} 项"
@@ -283,8 +380,8 @@ def digest_batches(tasks, now, last, sent=None, refs=None):
         text = "\n".join(entry["text"] for entry in group)
         batches.append({"title": title[:BALLOON_TITLE_LIMIT], "text": text,
                         "covered": covered, "refs": batch_refs})
-    if evening and batches:
-        batches[0]["covered"].add(key)
+    if start and batches:
+        batches[0]["covered"].add("reminder_sent:evening:"+str(start.date()))
     if refs is not None:
         for batch in batches:
             refs.extend(batch["refs"])
@@ -357,12 +454,13 @@ class ReminderWorker(threading.Thread):
         active_tasks = [task for task in tasks if not _series_inactive(task)]
         keys = self.store.reminder_sent_keys()
         last = _parse(self.store.get_meta("reminder_tick"))
-        if is_quiet_time(now):
+        schedule = load_schedule(self.store)
+        if is_quiet_time(now, schedule):
             if last is None:
                 self.store.set_meta("reminder_tick",now.isoformat())
             return []
         from .journal import push
-        batches = digest_batches(active_tasks,now,last,keys)
+        batches = digest_batches(active_tasks,now,last,keys,schedule=schedule)
         hold_tick=False
         if batches:
             attempt=getattr(self,"digest_attempt",0)
@@ -372,6 +470,8 @@ class ReminderWorker(threading.Thread):
                 failed=None
                 for batch in batches:
                     title,text,covered,batch_refs=(batch["title"],batch["text"],batch["covered"],batch["refs"])
+                    if self.store.get_meta("reminders_enabled", "1") != "1" or load_schedule(self.store) != schedule:
+                        return []
                     if not self.deliver(title,text):
                         failed=batch
                         break
@@ -398,7 +498,7 @@ class ReminderWorker(threading.Thread):
                         self.store.conn.execute("DELETE FROM app_meta WHERE key='reminder_digest_failure'")
         if not hold_tick and (not last or abs((now-last).total_seconds())>=60 or batches):
             self.store.set_meta("reminder_tick",now.isoformat())
-        pending = due_reminders(active_tasks, now, keys)
+        pending = due_reminders(active_tasks, now, keys, schedule)
         sent: list[dict[str, Any]] = []
         active = {item["key"] for item in pending}
         self.failures = {k:v for k,v in self.failures.items() if k in active}
@@ -421,7 +521,7 @@ class ReminderWorker(threading.Thread):
                 daily_instances.annotate_series_state(self.store, [latest], now=latest_now)
             latest_active = latest if latest and not _series_inactive(latest) else None
             if (not latest_active or self.store.get_meta("reminders_enabled","1") != "1"
-                    or key not in {r["key"] for r in due_reminders([latest_active], latest_now)}):
+                    or key not in {r["key"] for r in due_reminders([latest_active], latest_now, schedule=load_schedule(self.store))}):
                 continue
             try:
                 ok = self.deliver("通知助手 · 事项提醒", candidate["message"])

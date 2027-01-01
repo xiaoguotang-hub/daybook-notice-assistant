@@ -204,20 +204,8 @@ html[data-theme=orbit] #month-agenda button.month-strip {background:var(--paper-
 html[data-theme=blue] .db-top #sync-pill .sync-dot{background:#d7fb80}
 html[data-theme=blue] .db-top #sync-pill:is(.is-danger,.is-warn) .sync-dot{background:#ffc177}
 #db-work {scroll-margin-block-start:0}
-#db-work .workspace{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) minmax(0,1fr);column-gap:3vw;row-gap:1.4em}
-#db-work :is(.workspace__side,.workspace__main){display:contents}
-#db-work .workspace__side::before{content:none}
-#db-work :is(#banner,#notice-changes,#habit-panel,#capacity-panel,#coverage,.footer){grid-column:1/-1}
-#db-work #day-head{display:none}
-#db-work #capacity-panel{order:1}
-#db-work #banner{order:-3}
-#db-work .db-workbar h2:focus{outline:none}
 #month-detail #desk-caption:not(:empty){display:block;padding-bottom:10px;color:var(--ink-soft);overflow-wrap:anywhere}
-@media(max-width:1080px){
-#db-work .workspace{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
 @media(max-width:760px){
-#db-work .workspace{grid-template-columns:minmax(0,1fr);row-gap:.45em}
 .db-top #sync-pill[class]{order:0}
 }
 @media(min-width:761px) {
@@ -244,10 +232,6 @@ html[data-theme=blue] .db-top #sync-pill:is(.is-danger,.is-warn) .sync-dot{backg
 }
 
 #main > .shell {width:100%;max-width:2100px;padding-inline:var(--db-pad)}
-#db-work :is(#briefing,#priority-panel,#planner-entry){order:-2}
-#db-work .footer{order:5}
-#db-work #box-link,#db-work #wechat-bar,#db-work #coverage{order:3}
-#db-work .workspace {align-items:start}
 #main #planner-dialog {width:100%;max-width:2100px;margin:0 auto;border:0;background:transparent;--planner-gutter:var(--db-pad)}
 #main #planner-dialog,#main #planner-dialog .planner-shell{max-height:none;height:auto;overflow:visible}
 #main #planner-dialog .planner-head{top:0;background:var(--bg)}

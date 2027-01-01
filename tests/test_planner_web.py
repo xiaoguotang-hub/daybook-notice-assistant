@@ -22,11 +22,9 @@ class TestPlannerWebStatic(unittest.TestCase):
         self.assertIn('<link rel="stylesheet" href="/assets/planner.css">', self.index)
         self.assertIn('<script src="/assets/planner.js"></script>', self.index)
         self.assertLess(self.index.index('/assets/app.js'), self.index.index('/assets/planner.js'))
-        self.assertIn('id="planner-entry"', self.index)
+        self.assertNotIn('id="planner-entry"', self.index)
         self.assertIn('id="planner-dialog"', self.index)
         for required_id in (
-            "planner-entry-open",
-            "planner-entry-sample",
             "planner-mode-real",
             "planner-mode-sample",
             "planner-stop-range",

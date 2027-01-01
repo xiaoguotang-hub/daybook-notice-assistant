@@ -9,9 +9,6 @@
   const STATUS_LABELS = {
     all: "全部任务", open: "未完成", review: "待确认", overdue: "已逾期", done: "已完成",
   };
-  function taskViewLabel() {
-    return `${TIME_LABELS[state.timeRange] || TIME_LABELS.all} · ${STATUS_LABELS[state.statusView] || STATUS_LABELS.all}`;
-  }
   const RUNTIME_LABELS = {
     starting: "正在启动",
     syncing: "正在同步",
@@ -48,7 +45,7 @@
     backups: null,
     backupsLoading: false,
     settingsRendered: "",
-    settingsPane: "settings",
+    settingsPane: null,
     settingsBusy: false,
     preferenceRevision: 0,
     llmModels: [],
@@ -60,9 +57,6 @@
     syncPill: $("sync-pill"),
     syncText: $("sync-text"),
     syncNow: $("sync-now"),
-    dateLine: $("date-line"),
-    headline: $("headline"),
-    headlineSub: $("headline-sub"),
     banner: $("banner"),
     habitPanel: $("habit-panel"),
     capacityPanel: $("capacity-panel"),
@@ -521,7 +515,7 @@
 
   function makeSettingsActionButton(label) {
     const button = el("button", { class: "banner__action", type: "button" }, label);
-    button.addEventListener("click", openSettings);
+    button.addEventListener("click", () => openSettings(label === "前往模型设置" ? "model" : "sync"));
     return button;
   }
 
@@ -675,6 +669,7 @@
       $(id).setAttribute("aria-pressed",String(active));
     }
     $("qq-fields").hidden = $("qq-note").hidden = !qq;
+    $("group-health").hidden = qq;
     $("wx-note").hidden = wxStop.hidden = qq;
     $("group-label").textContent = qq ? "QQ 群名称" : "微信群全名（不含人数）";
     wxSearch.placeholder = qq ? "例如：课程交流群" : "例如：示例通知群";
@@ -803,7 +798,6 @@
     selectPlatform(false);
     wxDialog.showModal();
   }
-  $("open-wechat").addEventListener("click", openWechatDialog);
   $("group-api").onclick = () => { wxDialog.close(); setupModel(); };
   $("group-done").onclick = () => wxDialog.close();
   $("open-wechat-top").addEventListener("click", openWechatDialog);
@@ -834,6 +828,7 @@
     const stage = !data || data.runtime?.syncing || state.connectionError ? 0
       : needsModel(data) ? 1 : !sources.length ? 2
       : sources.every(s => s.status === "new") && data.runtime?.worker_running ? 3 : 0;
+    guide.dataset.step = stage;
     guide.hidden = !stage || stage === dismissedStep;
     if (guide.hidden) return;
     const [title, hint, action, next] = [
@@ -916,10 +911,8 @@
     const strongest = messages.some((message) => message.level === "danger") ? "danger" : messages[0].level;
     els.banner.hidden = false;
     els.banner.classList.add(`banner--${strongest}`);
-    messages.forEach((message, index) => {
-      if (index) els.banner.append(document.createTextNode(" "));
-      els.banner.append(document.createTextNode(message.text));
-    });
+    const summary = messages.map(message => message.text).join(" ");
+    els.banner.prepend(el("span",{class:"banner-text",title:summary},summary));
     if (!runtime.syncing && enabled.some(s=>s.platform==="qq" && (s.gap_count || s.status==="error"))) {
       els.banner.append(" ",localButton("仅补读异常 QQ 群",async()=>{
         await postJson("/api/sync",{scope:"qq_review"});
@@ -1188,21 +1181,38 @@
     }));
   }
 
+  const noticeDialog = $("day-notices");
+  let currentNotice = "briefing";
+  function selectNotice(panel) {
+    currentNotice = panel;
+    for (const button of noticeDialog.querySelectorAll("[data-notice-panel]")) {
+      const id = button.dataset.noticePanel;
+      button.setAttribute("aria-pressed", String(panel === id));
+      $(id).classList.toggle("is-inactive", panel !== id);
+      const count = id === "notice-changes" ? state.data?.notice_changes?.length :
+        id === "habit-panel" ? state.data?.habit_suggestions?.length : 0;
+      button.textContent = ({briefing:"今日简报", "notice-changes":"通知变更", "habit-panel":"习惯建议"})[id]
+        + (count ? " " + count : "");
+    }
+    $("notice-empty").hidden = !$(panel).hidden;
+    $("notice-empty").textContent = ({briefing:"暂时没有新简报", "notice-changes":"没有待核对的变更",
+      "habit-panel":"暂无习惯建议"})[panel];
+  }
+  noticeDialog.querySelector(".notice-switch").addEventListener("click", event => {
+    const item = event.target.closest("[data-notice-panel]");
+    if (item) selectNotice(item.dataset.noticePanel);
+  });
   function openHomeDetails() {
-    const target=$("db-work-title");
-    target.focus({preventScroll:true});
-    $("db-info").scrollIntoView({block:"start",behavior:"instant"});
-    arrive($("briefing"));
+    selectNotice("briefing");
+    noticeDialog.showModal();
+    noticeDialog.scrollTop = 0;
   }
   function openHomeCapacity(date) {
-    if (els.capacityPanel.hidden) return openHomeDetails();
-    state.capacityDate=date;
+    state.capacityDate = date || null;
     renderCapacity(state.data);
-    const target=els.capacityPanel;
-    target.tabIndex=-1;
-    target.focus({preventScroll:true});
-    target.scrollIntoView({block:"start",behavior:"instant"});
-    arrive(els.capacityAlert);
+    $("load-empty").hidden = !els.capacityPanel.hidden;
+    $("day-load").showModal();
+    $("day-load").scrollTop = 0;
   }
 
   let homeKey="";
@@ -1241,7 +1251,7 @@
       const focused=root.contains(document.activeElement)?document.activeElement:null;
       const pos=focused?[...root.querySelectorAll("button")].indexOf(focused):-1;
       root.replaceChildren(fragment);
-      root.hidden=$("db-to-home").hidden=false;
+      root.hidden=false;
       if(pos>=0){
         const next=root.querySelectorAll("button")[pos];
         if(next?.textContent===focused.textContent)next.focus({preventScroll:true});
@@ -1249,7 +1259,7 @@
       homeKey=key;
     } catch(error) {
       console.error("概览首屏绘制失败",error);
-      root.hidden=$("db-to-home").hidden=true;
+      root.hidden=true;
       homeKey="";
     }
   }
@@ -1423,7 +1433,6 @@
     if (!root) return;
     const brief = data?.briefing;
     root.hidden = !brief;
-    $("day-head").hidden = !root.hidden;
     if (root.hidden) return;
     const last = brief.last;
     const busy = data.runtime?.syncing;
@@ -1521,13 +1530,16 @@
       else briefState.showRead = !briefState.showRead;
       renderBriefing(state.data);
     } else if (op === "gap") {
+      noticeDialog.close();
       if (state.data.briefing?.last?.scope!=="qq_review" && state.data.wechat?.coverage?.some(s => ["failed","unread","partial"].includes(s.status))) {
+        openWechatDialog();
         $("coverage").open = true;
         focusBriefTarget($("coverage"));
-      } else openSettings();
+      } else openSettings("sync");
     } else if (b.dataset.noticeTarget) {
       const notice = $("notice-changes").querySelector('[data-notice="' + b.dataset.noticeTarget + '"]')?.closest(".notice-row");
       if (notice) {
+        selectNotice("notice-changes");
         const proof = notice.querySelector("details");
         if (proof) proof.open = true;
         focusBriefTarget(notice);
@@ -1546,26 +1558,6 @@
     }
   });
 
-  function renderHeader(data, buckets) {
-    const now = new Date();
-    for(const button of document.querySelectorAll(".lookout-links [data-jump]")){
-      button.querySelector("b").textContent=data ? pad2(jumpCount(button.dataset.jump)) : "–";
-    }
-    els.dateLine.textContent = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 · ${WEEKDAYS_LONG[now.getDay()]}`;
-    els.headline.textContent = taskViewLabel();
-    if (!data) {
-      els.headlineSub.textContent = "";
-      return;
-    }
-    const today = buckets.mustToday.length;
-    const review = buckets.review.length;
-    const parts = [];
-    parts.push(today ? `今天必须处理 ${today} 件` : "今天暂无已同步的必办事项");
-    if (review) parts.push(`另有 ${review} 件待确认`);
-    if (buckets.snoozed.length) parts.push(`${buckets.snoozed.length} 件已稍后`);
-    els.headlineSub.textContent = parts.join("，");
-  }
-
   function taskMatchesView(task, timeRange = state.timeRange, statusView = state.statusView,
       now = new Date(), includeSearch = true) {
     if (seriesHidden(task)) return false;
@@ -1578,11 +1570,6 @@
   function viewCount(timeRange, statusView, includeFilters=false, now=new Date()) {
     return (state.data?.tasks || []).filter(
       task => taskMatchesView(task, timeRange, statusView, now, includeFilters)).length;
-  }
-
-  function jumpCount(key) {
-    if (key === "review") return viewCount("all", "review");
-    return viewCount(TIME_LABELS[key] ? key : "all", key === "all" ? "open" : "all");
   }
 
   function renderTabs() {
@@ -2167,47 +2154,12 @@
 
   // Preserve the exact time label for selection and assistive technology.
   // Split only the visual weight of the numbers, never the deadline calculation.
-  function paintPriorityTime(node, label) {
-    if (node.textContent === label) return;
-    const firstDigit = label.search(/\d/);
-    if (firstDigit < 0) {
-      node.textContent = label;
-      return;
-    }
-    const prefix = el("span", {class:"priority-prefix"}, label.slice(0,firstDigit));
-    const parts = label.slice(firstDigit).split(/(\d+)/).map((part, index) =>
-      index % 2 ? el("span", {class:"priority-figure"}, part) : part);
-    node.replaceChildren(prefix, ...parts);
-  }
-
   function priorityItems(tasks) {
     const byId=new Map(tasks.map(t=>[t.id,t]));
     const items=tasks.filter(t=>t.starred && t.user_status==="open" && !seriesHidden(t))
       .map(task=>({task,...priorityPoint(task,byId)}));
     const time=p=>p.point?.at?Date.parse(p.point.at):Infinity;
     return items.sort((a,b)=>time(a)-time(b));
-  }
-
-  function renderPriorities(){
-    const items=priorityItems(state.data?.tasks||[]),now=new Date();
-    const host=$("priority-list");
-    $("priority-count").textContent=items.length;
-    host.replaceChildren();
-    if(!items.length)host.append(el("p",{class:"muted"},"点击任务上的书签加星标，在这里查看倒计时。"));
-    for(const {task,point,kind} of items){
-      const [clock,date]=priorityClock(point,kind,now);
-      const countdown=el("b", {class:"priority-time"});
-      paintPriorityTime(countdown, clock);
-      const row=el("button",{class:"priority-link",type:"button",dataset:{dueTask:task.id}},
-        el("span",{class:"category-label","data-category":task.category},categoryName(task.category)),
-        el("strong",{},task.title),countdown,el("small",{},date));
-      row.onclick=()=>{
-        const date=point?.at ? new Date(point.at) : null;
-        const sameMonth=date && date.getFullYear()===monthView.date.getFullYear() && date.getMonth()===monthView.date.getMonth();
-        revealMonthTask(task.id,sameMonth?date.getDate():null);
-      };
-      host.append(el("div",{class:"priority-row"},row,starButton(task)));
-    }
   }
 
   function buildTaskCard(task) {
@@ -3026,19 +2978,153 @@
     }
   }
 
-  async function toggleReminders(button) {
-    const enabled = button.dataset.reminderToggle === "1";
-    button.disabled = true;
-    try {
-      await postJson("/api/reminders/toggle", { enabled });
-      showToast(enabled ? "已开启到期提醒" : "已关闭到期提醒");
-      state.etag = null;
-      state.signature = "";
-      await refreshState();
-    } catch (error) {
-      showToast(error.message || "保存提醒设置失败", { error: true });
-      button.disabled = false;
+  function reminderSettings(reminders) {
+    const wrap = el("section",{class:"settings-section reminder-editor"});
+    const toggle = el("input",{type:"checkbox",id:"reminder-master"});
+    toggle.checked = reminders.enabled !== false;
+    const status = el("span",{role:"status",class:"reminder-status"});
+    toggle.onchange = async () => {
+      const enabled = toggle.checked;
+      toggle.disabled = true;
+      state.settingsBusy = true;
+      try {
+        await postJson("/api/reminders/toggle",{enabled});
+        state.data.reminders.enabled = enabled;
+        state.preferenceRevision++;
+        state.etag = null;
+        status.textContent = enabled ? "已开启" : "已关闭";
+      } catch (error) {
+        toggle.checked = !enabled;
+        status.textContent = error.message;
+      } finally {
+        toggle.disabled = false;
+        state.settingsBusy = false;
+      }
+    };
+    wrap.append(el("div",{class:"pref-row"},el("label",{class:"help-field"},toggle,"开启到期提醒"),status));
+    if (!reminders.schedule) return wrap;
+    const form = el("form",{id:"reminder-form"});
+    const rule = reminders.schedule;
+    const controls = {};
+    function control(key,type,value,attrs={}) {
+      const node = el("input",{type,id:"reminder-"+key,name:key,...attrs});
+      if (type === "checkbox") node.checked = value;
+      else node.value = value;
+      controls[key] = node;
+      return node;
     }
+    function number(key,value,label,min,max) {
+      return control(key,"number",value,{required:true,min,max,step:1,"aria-label":label});
+    }
+    function lead(key,value,label,min=1) {
+      const factor = value && value % 60 === 0 ? 60 : 1;
+      const n = number(key,value/factor,label,min,10080);
+      const unit = el("select",{"aria-label":label+"单位",name:key+"-unit"},
+        el("option",{value:1},"分钟"),el("option",{value:60},"小时"));
+      unit.value = String(factor);
+      controls[key+"-unit"] = unit;
+      const limits = () => { n.max = 10080/Number(unit.value); };
+      limits();
+      unit.onchange = limits;
+      return el("div",{class:"time-pair"},n,unit);
+    }
+    function clock(key,label) {
+      return control(key,"time",rule[key],{required:true,"aria-label":label});
+    }
+    function row(label,children,hint) {
+      return el("div",{class:"pref-row","data-hint-row":true},
+        el("div",{class:"help-field"},label,hint?helpButton(typeof label==="string"?label:"提醒",hint):null),
+        el("div",{class:"pref-fields"},children));
+    }
+    function pair(key,title) {
+      return row(title, [lead(key+"-first",rule[key][0],title+"首次"),el("span",{},"和"),lead(key+"-second",rule[key][1],title+"再次")],
+        "提前提醒两次。第一次要更早，最多可提前 7 天。");
+    }
+    function switchRow(key,label,fields,hint) {
+      const box = control(key,"checkbox",rule[key]);
+      const result = row(el("label",{class:"help-field"},box,label),fields,hint);
+      const refresh = () => {
+        for (const input of result.querySelectorAll(".pref-fields input")) input.disabled = !box.checked;
+      };
+      box.onchange = refresh;
+      refresh();
+      return result;
+    }
+    const advanced = el("details",{class:"offline-options"},el("summary",{},"离线补发"),
+      row("离线超过",[number("offline_minutes",rule.offline_minutes,"离线分钟数",1,60),"分钟"]),
+      row("最多回看",[number("lookback_hours",rule.lookback_hours,"回看小时数",1,72),"小时"]));
+    const save = el("button",{type:"submit",class:"btn btn-primary btn-compact",disabled:true},"保存时间");
+    const reset = el("button",{type:"button",class:"btn btn-quiet btn-compact"},"恢复默认");
+    const feedback = el("span",{role:"status",class:"reminder-status"});
+    form.append(el("h3",{},"提前提醒"),
+      pair("deadline_minutes","待办截止前"),pair("event_minutes","日程开始前"),
+      row("个人计划开始前",lead("plan_minutes",rule.plan_minutes,"个人计划提前时间",0),"填 0 表示到点提醒。"),
+      el("h3",{},"每日安排"),
+      switchRow("digest_enabled","每日汇总",[clock("digest_time","汇总发送时间"),"汇总至次日",clock("digest_until","次日汇总截止时间")],
+        "汇总发出后半小时内，有新增或变更会补发。请选择免打扰时段以外的时间。"),
+      switchRow("quiet_enabled","免打扰",[clock("quiet_start","免打扰开始"),"至",clock("quiet_end","免打扰结束")],
+        "可跨过午夜。免打扰结束后，错过的提醒会合并补发。"),
+      advanced,el("div",{class:"reminder-save"},feedback,reset,save));
+    function changed() {
+      form.dataset.dirty = "true";
+      save.disabled = false;
+      feedback.textContent = "";
+    }
+    form.oninput = form.onchange = changed;
+    reset.onclick = () => {
+      const original = reminders.defaults;
+      for (const [key,value] of Object.entries(original)) {
+        const assignLead = (id,minutes) => {
+          const unit=controls[id+"-unit"];
+          unit.value=minutes && minutes%60===0?"60":"1";
+          controls[id].value=minutes/Number(unit.value);
+          unit.onchange();
+        };
+        if (Array.isArray(value)) {
+          assignLead(key+"-first",value[0]);
+          assignLead(key+"-second",value[1]);
+        } else if (key==="plan_minutes") assignLead(key,value);
+        else if (typeof value==="boolean") {
+          controls[key].checked=value;
+          controls[key].onchange();
+        } else controls[key].value=value;
+      }
+      changed();
+      feedback.textContent = "保存后生效";
+    };
+    form.onsubmit = async event => {
+      event.preventDefault();
+      const minutes = key => Number(controls[key].value)*Number(controls[key+"-unit"].value);
+      const schedule = {};
+      for (const [key,value] of Object.entries(rule)) {
+        if (Array.isArray(value)) schedule[key]=[minutes(key+"-first"),minutes(key+"-second")];
+        else if (key==="plan_minutes") schedule[key]=minutes(key);
+        else if (typeof value==="boolean") schedule[key]=controls[key].checked;
+        else if (typeof value==="number") schedule[key]=Number(controls[key].value);
+        else schedule[key]=controls[key].value;
+      }
+      save.disabled = reset.disabled = true;
+      form.inert = true;
+      state.settingsBusy = true;
+      try {
+        const result = await postJson("/api/reminders/schedule",{schedule});
+        state.data.reminders.schedule = result.schedule;
+        state.preferenceRevision++;
+        state.etag = null;
+        delete form.dataset.dirty;
+        feedback.textContent = "已保存";
+      } catch (error) {
+        feedback.textContent = error.message;
+        save.disabled = false;
+      } finally {
+        reset.disabled = false;
+        state.settingsBusy = form.inert = false;
+      }
+    };
+    wrap.append(form);
+    if (reminders.last_digest) wrap.append(el("details",{},el("summary",{},"上次合并提醒"),
+      el("p",{style:"white-space:pre-wrap"},reminders.last_digest)));
+    return wrap;
   }
 
   async function toggleAutostart(checkbox) {
@@ -3155,7 +3241,7 @@
   }
   function showInbox(){
     openLocal("提醒收件箱");
-    const entries=state.data.reminders.inbox||[];
+    const entries=state.data?.reminders?.inbox||[];
     if(!entries.length) localBody.append(el("p",{},"暂无提醒记录。此处显示升级后最近 200 次发送结果。"));
     for(const entry of entries){
       const card=el("section",{class:"settings-section"},
@@ -3232,8 +3318,7 @@
       button.disabled=motion.reduced;
     }
     const description=root.querySelector(".motion-description");
-    if(description) description.textContent=motion.reduced?"系统已开启减少动态效果，当前使用静态画面。":
-      ({full:"连续播放主视觉和页面转场。",light:"降低帧率，保留主要动作，简化转场。",static:"保留原画，关闭循环动效和主视觉转场。"})[motion.mode];
+    if(description) description.textContent=motion.reduced?"系统已开启减少动态效果，当前使用静态画面。":"";
   }
   window.addEventListener("notice-motion",updateMotionOptions);
   function motionOptions(){
@@ -3247,7 +3332,8 @@
     }
     queueMicrotask(updateMotionOptions);
     return el("div",{class:"motion-settings"},
-      el("div",{class:"motion-line"},el("strong",{},"动态视觉"),choices),
+      el("div",{class:"motion-line"},el("div",{class:"help-field"},el("strong",{},"动态视觉"),
+        helpButton("动态视觉","完整模式连续播放主视觉和转场。轻量模式降低帧率并简化转场。静态模式关闭循环动效和转场。")),choices),
       el("p",{class:"motion-description","aria-live":"polite"}));
   }
 
@@ -3256,12 +3342,12 @@
     if (!api?.THEMES) return settingsSection("界面主题",el("p",{class:"muted"},"主题未加载，请刷新后重试。"));
     const grid=el("div",{class:"theme-grid",role:"group","aria-label":"界面主题"});
     for (const theme of api.THEMES) grid.append(themeOption(theme,theme.id===api.current()));
-    return settingsSection("界面主题",el("p",{class:"theme-lead"},"概览和日历会一起切换，当前浏览器会记住你的选择。"),grid,motionOptions());
+    return settingsSection("界面主题",grid,motionOptions());
   }
 
   function settingsIsEditing() {
     if (!els.settingsDialog.open) return false;
-    if (state.settingsBusy || $("planner-enabled")?.disabled) return true;
+    if (state.settingsBusy || $("planner-enabled")?.disabled || $("reminder-form")?.dataset.dirty) return true;
     const active = document.activeElement;
     if (!active || !els.settingsContent.contains(active)) return false;
     return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable;
@@ -3562,7 +3648,7 @@
     refresh.onclick = () => { state.providerBalances = {}; renderSettings(); };
     const wrap = el("div", {class: "provider-manager"},
       el("div", {class: "provider-manager__head"},
-        el("p", {class: "muted"}, "用于从群消息和手动录入的文字中提取待办。密钥只保存在本机。"),
+        el("div",{class:"help-field"}, "模型供应商", helpButton("模型供应商","用于从群消息和手动录入的文字中提取待办。密钥只保存在本机。")),
         el("div", {class: "provider-manager__actions"}, refresh, add)),
       cards);
     queueMicrotask(() => ensureProviderBalances(profiles));
@@ -3611,13 +3697,13 @@
     edit.onclick = openProfileEditor;
     return settingsSection(
       "用户档案",
-      el("p", {class: "profile-summary"},
-        el("strong", {}, data.settings.profile_name ? `当前档案：${data.settings.profile_name}` : "尚未填写用户档案")),
-      el("p", {class: "muted"}, "直接在应用里填写姓名、班级、角色、课程等，AI 会用这份档案判断哪些消息与你有关。档案只保存在本机 config/profile.json；群聊专属信息会保留。"),
+      el("div", {class: "profile-summary help-field"},
+        el("strong", {}, data.settings.profile_name ? `当前档案：${data.settings.profile_name}` : "尚未填写用户档案"),
+      helpButton("用户档案","填写班级、角色和课程，帮助模型判断哪些消息与你有关。档案保存在本机，群聊专属信息会保留。")),
       el("div", {class: "backup-actions"}, edit,
         el("button", {type: "button", class: "btn btn-quiet btn-compact", dataset: {profileImport: "choose"}}, "导入用户档案 JSON（高级）")),
       el("p", {id: "profile-import-message", class: "muted", role: "status"},
-        data.settings.profile_name ? "AI 将按当前档案判断相关性。" : "填写档案后，AI 才能可靠判断“与我有关”。"));
+        ""));
   }
   function openProfileEditor() {
     const fields = state.data?.settings?.profile_fields || {};
@@ -3665,323 +3751,358 @@
     }
   }
 
-  function renderSettings() {
-    const data = state.data;
-    const openSettingsDetails = new Set(
-      [...els.settingsContent.querySelectorAll("details[data-settings-key]")]
-        .filter((node) => node.open)
-        .map((node) => node.dataset.settingsKey)
-    );
-    els.settingsContent.replaceChildren();
-    if (!data) {
-      els.settingsContent.append(themeSection());
-      els.settingsContent.append(el("p", { class: "muted" }, "暂时没有读取到本地状态，请稍后再试。"));
-      return;
+  const settingPages = {
+    general: ["通用设置", "M4 7h4m4 0h8M4 17h8m4 0h4M8 4v6m8 4v6"],
+    theme: ["界面主题", "M10 4H4v16h16V4H10v16M10 10h10"],
+    reminders: ["到期提醒", "M5 16h14l-1.5-3V9a5.5 5.5 0 0 0-11 0v4zm5 3a2.3 2.3 0 0 0 4 0"],
+    model: ["模型 API", "m12 3 9 5-9 5-9-5zm-9 9 9 5 9-5M3 16l9 5 9-5"],
+    groups: ["群聊监听", "M20 5H4v12h4v4l5-4h7zM8 9h8M8 13h5"],
+    profile: ["用户档案", "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 20a8 6 0 0 1 16 0"],
+    backup: ["数据与备份", "M3 4h18v4H3zm2 4v12h14V8m-9 5h4"],
+    sync: ["同步与诊断", "M3 11h4l3-7 4 16 3-9h4"],
+    about: ["关于", "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 11v5m0-9v.5"],
+  };
+  function settingsMenu() {
+    const menu = el("nav", {class:"setting-menu","aria-label":"常规配置"});
+    for (const [id, [name, path]] of Object.entries(settingPages)) {
+      const icon = document.createElementNS("http://www.w3.org/2000/svg","svg");
+      icon.setAttribute("viewBox","0 0 24 24");
+      icon.setAttribute("aria-hidden","true");
+      const line = document.createElementNS(icon.namespaceURI,"path");
+      line.setAttribute("d", path);
+      icon.append(line);
+      const row = el("button",{type:"button",dataset:{settingsPane:id}},icon,name);
+      row.onclick = () => openSettings(id);
+      menu.append(row);
     }
-    const runtime = data.runtime || {};
-    const exporter = runtime.exporter || {};
-    const runtimeLabel = RUNTIME_LABELS[runtime.phase] || runtime.phase || "未知";
-    els.settingsContent.append(el("nav", { class: "settings-quicklinks", "aria-label": "快捷入口" },
-      el("span", { class: "settings-quicklinks__label" }, "快捷入口"),
-      el("div", { class: "backup-actions" },
-        localButton("提醒收件箱", showInbox),
-        localButton("消息处理与反馈", () => reviewLog()),
-        localButton("同步错误日志", showSyncLog))));
-    els.settingsContent.append(themeSection());
-    els.settingsContent.append(profileSettingsSection(data));
-    const modelSection = modelSettingsSection(data);
-    els.settingsContent.append(modelSection);
-    const enabledSources = data.sources.filter((source) => source.enabled);
-    els.settingsContent.append(settingsSection("群聊监听",
-      el("div", {class:"group-entry"},
-        el("span", {}, enabledSources.length ? "已启用 " + enabledSources.length + " 个群，仅在同步时读取。" : "添加微信群或 QQ 群，提取通知和待办。"),
-        localButton("选择监听群 →", () => { els.settingsDialog.close(); openWechatDialog(); }))));
-    const attentionSources = enabledSources.filter((source) =>
-      ["error", "failed", "unread"].includes(source.status) || source.gap_count > 0);
-    const overview = el("div", { class: "settings-overview" });
-    const summaryItems = [
-      ["后台状态", runtimeLabel, runtime.syncing ? "正在读取或分析" : "等待你手动触发"],
-      ["监听中的群", `${enabledSources.length} 个`,
-        data.sources.length > enabledSources.length
-          ? `另有 ${data.sources.length - enabledSources.length} 个已暂停`
-          : "全部已启用"],
-      ["最近完成", runtime.last_cycle_finished_at ? fmtDateTime(runtime.last_cycle_finished_at) : "本次启动后尚未同步",
-        runtime.last_cycle_finished_at ? relativePast(runtime.last_cycle_finished_at) : "旧记录见下方各群"],
-      ["本地自检", runtime.health || "等待自检", runtime.last_error ? "有最近错误，见下方" : "未见最近错误"],
-    ];
-    for (const [label, value, hint] of summaryItems) {
-      overview.append(el("div", { class: "settings-overview__item" },
-        el("span", { class: "settings-overview__label" }, label),
-        el("strong", { class: "settings-overview__value" }, value),
-        el("span", { class: "settings-overview__hint" }, hint)));
-    }
-    const detailPairs = [
-      ["导出器", exporter.available ? `已就绪（${exporter.mode || "本地"}）` : "未就绪，请查看 README 的安装步骤"],
-      ["同步触发", "登录 Windows 后自动一轮；之后只在点「立即同步」或手动 sync-once 时读取"],
-      ["微信来源", "视觉识别 · 只读取白名单群 · 无定时轮询"],
-      ...reliabilityRows(state.data?.reliability),
-      ["最近错误", runtime.last_error || "无"],
-    ];
-    const syncDetails = el("details", { class: "settings-details", dataset: { settingsKey: "sync-more" } },
-      el("summary", {}, `更多同步指标（${detailPairs.length} 项）`),
-      kvList(detailPairs));
-    if (openSettingsDetails.has("sync-more")) syncDetails.open = true;
-    const syncChildren = [overview];
-    if (runtime.last_error) syncChildren.push(el("p", { class: "settings-alert" }, `最近错误：${runtime.last_error}`));
-    syncChildren.push(syncDetails);
-    els.settingsContent.append(settingsSection("同步状态", ...syncChildren));
-
-    const sourceList = el("ul", { class: "source-list" });
-    if (!data.sources.length) {
-      sourceList.append(el("li", { class: "source-item" }, el("div", { class: "source-item__meta" }, "尚未添加监听的群。添加后后台才会读取消息。")));
-    }
-    const attentionOrder = (source) => !source.enabled ? 2
-      : (["error", "failed", "unread"].includes(source.status) || source.gap_count > 0 ? 0 : 1);
-    for (const source of [...data.sources].sort((a, b) =>
-      attentionOrder(a) - attentionOrder(b) || a.id - b.id)) {
-      const item = el("li", { class: "source-item" + (source.enabled ? "" : " source-item--paused") });
-      const head = el("div", { class: "source-item__title" });
-      head.append(el("span", {}, `${source.platform_label} · ${source.conversation_name}`));
-      head.append(el("span", { class: `status-chip ${sourceStatusClass(source.status)}` }, source.status_label));
-      item.append(head);
-      const meta = [];
-      meta.push(source.enabled ? "已启用" : "已暂停");
-      if (source.last_success_at) meta.push(`上次成功：${fmtDateTime(source.last_success_at)}`);
-      else meta.push("尚未成功同步");
-      if (source.last_analyzed_messages) meta.push(`上次分析 ${source.last_analyzed_messages} 条`);
-      item.append(el("div", { class: "source-item__meta" }, meta.join(" · ")));
-      if (source.gap_count) {
-        const times=source.gap_times.map(t=>fmtDateTime(t*1000)).join("、");
-        item.append(el("div",{class:"source-item__meta"},source.gap_count+" 条记录待核对 · 最近时间 "+times));
-        for (const gap of source.gap_details || []) {
-          const bits = [];
-          if (gap.error_code) bits.push("原因 " + gap.error_code);
-          bits.push("已尝试 " + gap.attempts + " 次");
-          if (gap.acknowledged) bits.push("已人工确认至 " + fmtDateTime(gap.ack_until * 1000));
-          else if (gap.next_retry && gap.next_retry * 1000 > Date.now()) bits.push("下次可回查 " + fmtDateTime(gap.next_retry * 1000));
-          else bits.push("下次同步可回查");
-          const gapRow = el("div", {class:"source-item__meta"}, bits.join(" · "));
-          if (!gap.acknowledged) gapRow.append(el("button", {type:"button", class:"btn btn-outline btn-compact",
-            dataset:{qqAck:gap.token, qqAckSource:source.id}}, "已人工核对，7 天不回查"));
-          item.append(gapRow);
-        }
-      }
-      if (source.error_message) item.append(el("div", { class: "source-item__error" }, source.error_message));
-      sourceList.append(item);
-    }
-    const pausedCount = data.sources.length - enabledSources.length;
-    const sourceOverview = el("div", { class: "source-overview" },
-      el("span", { class: "summary-pill summary-pill--ok" }, `已启用 ${enabledSources.length}`),
-      pausedCount ? el("span", { class: "summary-pill" }, `已暂停 ${pausedCount}`) : null,
-      attentionSources.length ? el("span", { class: "summary-pill summary-pill--warn" }, `需关注 ${attentionSources.length}`) : null,
-      el("span", { class: "source-overview__hint" }, attentionSources.length ? "需关注的群排在前面" : "按来源顺序排列"));
-    const sourceDetails = el("details", { class: "settings-details source-details", dataset: { settingsKey: "sources" } },
-      el("summary", {}, `查看全部 ${data.sources.length} 个群的状态与上次成功时间`),
-      sourceList);
-    if (openSettingsDetails.has("sources")) sourceDetails.open = true;
-    els.settingsContent.append(settingsSection("监听的群", sourceOverview, sourceDetails));
-
-    const unresolved = data.unresolved_media || {};
-    if (unresolved.recent_7d) {
-      els.settingsContent.append(settingsSection(
-        "无法识别的媒体消息",
-        el("p", {}, `最近 7 天有 ${unresolved.recent_7d} 条图片/语音等媒体消息未识别，可能包含通知。请回原群查看。`),
-        kvList((unresolved.groups || []).map((group) => [
-          (PLATFORMS[group.platform] || "") + " · " + group.conversation_name,
-          group.count + " 条，最近一条在 " + fmtDateTime(group.latest_at)
-        ]))
-      ));
-    }
-
-    const auto = data.autostart;
-    const autoOn = Boolean(auto?.installed);
-    const autoToggle = el("input", {
-      type: "checkbox", id: "autostart-toggle", "data-autostart-toggle": "1",
-      "aria-label": "登录 Windows 后自动启动 DAYBOOK",
-    });
-    autoToggle.checked = autoOn;
-    autoToggle.addEventListener("change", () => toggleAutostart(autoToggle));
-    const desktopPrefs = data.desktop_preferences || { close_action: "ask", show_tray: true };
-    const plannerToggle = el("input", {
-      type: "checkbox", id: "planner-enabled", "aria-describedby": "planner-enabled-hint",
-    });
-    plannerToggle.checked = plannerEnabled();
-    plannerToggle.addEventListener("change", () =>
-      saveDesktopPreference({ planner_enabled: plannerToggle.checked }, plannerToggle));
-    els.settingsContent.append(settingsSection(
-      "通用设置",
-      el("label", { class: "autostart-switch" }, plannerToggle, "开启任务排程"),
-      el("p", { id: "planner-enabled-hint", class: "muted" },
-        "根据空闲时间安排未来七天的待办。关闭后保留已有计划。"),
-    ));
-    const closeChoices = el("div", { class: "desktop-pref-options", role: "radiogroup", "aria-label": "关闭主窗口时" });
-    for (const [value, label] of [["ask", "每次询问"], ["tray", "最小化到后台运行"], ["exit", "直接退出进程"]]) {
-      const choice = el("input", {
-        type: "radio", name: "desktop-close-action", value,
-      });
-      choice.checked = desktopPrefs.close_action === value;
-      choice.addEventListener("change", () => saveDesktopPreference({ close_action: value }));
-      closeChoices.append(el("label", { class: "desktop-pref-option" }, choice, " " + label));
-    }
-    const showTrayBox = el("input", {
-      type: "checkbox", id: "desktop-show-tray", "aria-label": "在系统托盘显示图标",
-    });
-    showTrayBox.checked = desktopPrefs.show_tray !== false;
-    showTrayBox.addEventListener("change", () => saveDesktopPreference({ show_tray: showTrayBox.checked }));
-    els.settingsContent.append(settingsSection(
-      "窗口与托盘",
-      el("p", { class: "muted" }, "关闭主窗口时"),
-      closeChoices,
-      el("label", { class: "autostart-switch" }, autoToggle, "登录 Windows 后自动启动并同步一次"),
-      el("p", { id: "autostart-message", class: "muted", role: "status" },
-        auto?.detail?.startsWith("查询失败") ? "暂时无法确认自启状态，请稍后重试。" : ""),
-      el("label", { class: "autostart-switch" }, showTrayBox, "在系统托盘显示图标（下次启动生效）"),
-      el("p", { id: "desktop-prefs-message", class: "muted", role: "status" }, ""),
-    ));
-
-    const usage = data.usage_today || {};
-    const grid = el("div", { class: "usage-lines" });
-    const stats = [
-      ["模型批次", formatNumber(usage.batches)],
-      ["缓存命中批次", formatNumber(usage.batches_cached)],
-      ["输入 tokens", formatNumber(usage.prompt_tokens)],
-      ["输出 tokens", formatNumber(usage.completion_tokens)],
-      ["总 tokens", formatNumber(usage.total_tokens)],
-      ["出错批次", formatNumber(usage.error_count)],
-    ];
-    for (const [label, value] of stats) {
-      grid.append(el("span", {}, label + " " + value));
-    }
-    const usageDetails = el("details", {class:"model-usage",dataset:{settingsKey:"usage"}},
-      el("summary", {}, "今日模型用量　" + formatNumber(usage.total_tokens) + " tokens · " + formatNumber(usage.batches) + " 批"), grid);
-    usageDetails.open = openSettingsDetails.has("usage");
-    modelSection.append(usageDetails);
-
-    const reminders = data.reminders || {};
-    const reminderToggle = el("button", {
-      class: "btn btn-outline btn-compact", type: "button",
-      dataset: { reminderToggle: reminders.enabled === false ? "1" : "0" },
-    }, reminders.enabled === false ? "开启到期提醒" : "关闭到期提醒");
-    els.settingsContent.append(settingsSection(
-      "到期提醒",
-      el("ul", { class: "settings-list" },
-        el("li", {}, "每日汇总：22:30 汇总今晚和次日上午的安排，23:00 前补发新增或变化的安排。"),
-        el("li", {}, "离线补发：离线超过 5 分钟或免打扰结束后合并补发，最多回看 36 小时。"),
-        el("li", {}, "到期提醒：截止前 24 小时、1 小时，日程前 2 小时、30 分钟和个人计划到点提醒。"),
-        el("li", {}, "免打扰：23:00–08:00。同一任务同一档只提醒一次，稍后或完成后不会重复打扰。")),
-      reminders.last_digest ? el("details",{},el("summary",{},"上次合并提醒"),el("p",{style:"white-space:pre-wrap"},reminders.last_digest)) : el("span",{}),
-      el("div", { class: "backup-actions" }, reminderToggle),
-    ));
-
-    const backupActions = el("div", { class: "backup-actions" });
-    const backupNow = el("button", {
-      class: "btn btn-outline btn-compact", type: "button",
-      dataset: { backupAction: "create" },
-    }, "立即备份");
-    const exportLink = el("a", {
-      class: "btn btn-outline btn-compact", href: "/api/export",
-      title: "下载包含任务、修改记录与来源的 JSON 文件",
-    }, "导出任务 JSON");
-    backupActions.append(backupNow, exportLink);
-    const backupSection = el("section", { class: "settings-section" });
-    backupSection.append(el("h3", {}, "数据与备份"));
-    backupSection.append(el("ul", { class: "settings-list" },
-      el("li", {}, "自动备份：每天首次运行、累计 10 条任务变动及 22:45 后。"),
-      el("li", {}, "保存检查：22:55 检查保存进度，22:58 后做最后备份。"),
-      el("li", {}, "保留策略：最近 30 份和最多 8 周的每周快照，受保护快照不自动清理。"),
-      el("li", {}, "恢复前先备份当前数据。")));
-    backupSection.append(backupActions);
-    if(state.rotationAlert) backupSection.append(el("p",{class:"review-reasons"},state.rotationAlert),localButton("核对后恢复轮换",async()=>{
-      if(confirm("恢复备份轮换？已保护的快照仍保留。")){
-        await postJson("/api/rotation/resume",{alert:state.rotationAlert});await loadBackups();
-      }
-    }));
-    if (!Array.isArray(state.backups)) {
-      backupSection.append(el("p", { class: "muted" }, "正在读取备份列表…"));
-    } else if (!state.backups.length) {
-      backupSection.append(el("p", { class: "muted" }, "还没有备份。点「立即备份」创建第一份。"));
-    } else {
-      const backupList = el("ul", { class: "backup-list" });
-      for (const backup of state.backups) {
-        const item = el("li", { class: "backup-item" });
-        item.append(el("div", { class: "backup-item__info" },
-          el("strong", {}, fmtDateTime(backup.created_at)),
-          el("span", { class: "muted" }, `${backup.name} · ${formatBytes(backup.size)}${backup.restorable ? "" : " · 旧版备份不可直接恢复"}`)));
-        const restore = el("button", {
-          class: "btn btn-quiet btn-compact", type: "button",
-          dataset: { backupRestore: backup.name },
-          "aria-label": `恢复备份：${backup.name}`,
-        }, "恢复");
-        restore.disabled = !backup.restorable;
-        item.append(localButton(backup.protected?"解除保护":"保护",async()=>{
-          if(backup.protected&&!confirm("解除后此备份将参与自动轮换，继续吗？")) return;
-          await postJson("/api/pin",{name:backup.name,pin:!backup.protected});await loadBackups();
-        }),restore);
-        backupList.append(item);
-      }
-      backupSection.append(backupList);
-    }
-    els.settingsContent.append(backupSection);
-
-    const diagnosticsButton = el("button", {
-      class: "btn btn-outline btn-compact", type: "button",
-      dataset: { diagnosticsAction: "copy" },
-    }, "复制诊断信息");
-    els.settingsContent.append(settingsSection(
-      "诊断",
-      el("p", {}, "遇到同步异常时，可复制版本、数据库完整性、各来源错误与今日用量等诊断信息（不含 API 密钥、原文和聊天内容）。"),
-      diagnosticsButton,
-    ));
-
-    els.settingsContent.append(settingsSection(
-      "关于",
-      kvList([
-        ["档案", data.settings.profile_name || "尚未导入（在“用户档案”中导入）"],
-        ["模型", data.settings.model || "—"],
-        ["版本", data.settings.assistant_version || "—"],
-      ]),
-      el("p", {}, "AI 抽取只用于筛选；重要事项请点“查看原文”核对。解析失败时对应群会显示异常并暂停推进进度。")
-    ));
-
-    const statusHeadings = new Set([
-      "同步状态", "监听的群", "无法识别的媒体消息", "诊断", "关于",
-    ]);
-    const configNodes = [];
-    const statusNodes = [];
-    for (const node of [...els.settingsContent.children]) {
-      const heading = node.querySelector(":scope > h3")?.textContent?.trim() || "";
-      const isStatus = node.classList.contains("settings-quicklinks") || statusHeadings.has(heading);
-      (isStatus ? statusNodes : configNodes).push(node);
-    }
-    const configOrder = ["通用设置", "模型 API", "群聊监听", "界面主题", "用户档案", "窗口与托盘", "到期提醒", "数据与备份"];
-    const configRank = node => {
-      const heading = node.querySelector(":scope > h3")?.textContent?.trim() || "";
-      const rank = configOrder.indexOf(heading);
-      return rank < 0 ? configOrder.length : rank;
-    };
-    configNodes.sort((a, b) => configRank(a) - configRank(b));
-    const pane = state.settingsPane === "status" ? "status" : "settings";
-    const tabs = el("nav", { class: "settings-tabs", role: "tablist", "aria-label": "设置分区" },
-      el("button", { type: "button", role: "tab", class: "settings-tab", dataset: { settingsPane: "settings" },
-        "aria-selected": String(pane === "settings") }, "常规配置"),
-      el("button", { type: "button", role: "tab", class: "settings-tab", dataset: { settingsPane: "status" },
-        "aria-selected": String(pane === "status") }, "同步与诊断")
-    );
-    const paneWrap = el("div", { class: "settings-pane", role: "tabpanel", "data-pane": pane });
-    paneWrap.append(...(pane === "status" ? statusNodes : configNodes));
-    els.settingsContent.replaceChildren(tabs, paneWrap);
+    return menu;
   }
 
-  function openSettings() {
-    state.settingsPane = "settings";
+  let hintTimer;
+  const helpBox = $("settings-help");
+  function hideSettingsHint() {
+    clearTimeout(hintTimer);
+    helpBox.hidden = true;
+  }
+  function helpButton(label, text) {
+    const button = el("button",{class:"hint-button",type:"button","aria-label":label+"说明","aria-description":text},"?");
+    function show() {
+      hideSettingsHint();
+      if (!button.isConnected || !els.settingsDialog.open) return;
+      helpBox.textContent = text;
+      helpBox.hidden = false;
+      const r = button.getBoundingClientRect();
+      const x = Math.min(innerWidth - helpBox.offsetWidth - 12, Math.max(12, r.left - 18));
+      const y = r.bottom + 9 + helpBox.offsetHeight < innerHeight - 12 ? r.bottom + 9 : r.top - helpBox.offsetHeight - 9;
+      helpBox.style.left = x + "px";
+      helpBox.style.top = Math.max(10,y) + "px";
+    }
+    const target = () => button.closest("[data-hint-row]") || button.parentElement;
+    queueMicrotask(() => {
+      if (!target()) return;
+      target().addEventListener("pointerenter", () => { hideSettingsHint(); hintTimer=setTimeout(show,780); });
+      target().addEventListener("pointerleave", hideSettingsHint);
+    });
+    button.onfocus = () => { if(button.matches(":focus-visible")) show(); };
+    button.onblur = hideSettingsHint;
+    button.onclick = show;
+    return button;
+  }
+  els.settingsDialog.addEventListener("scroll", hideSettingsHint, true);
+  els.settingsDialog.addEventListener("close", hideSettingsHint);
+  window.addEventListener("resize", hideSettingsHint);
+
+  function renderSettings() {
+    const pane = state.settingsPane;
+    const data = state.data;
+    const host = els.settingsContent;
+    if (!pane && host.querySelector(".setting-menu")) return;
+    hideSettingsHint();
+    $("settings-back").hidden = !pane;
+    $("settings-title").textContent = settingPages[pane]?.[0] || "设置";
+    els.settingsDialog.dataset.view = pane || "menu";
+    const openSettingsDetails = new Set([...host.querySelectorAll("details[open][data-settings-key]")].map(node=>node.dataset.settingsKey));
+    host.replaceChildren();
+    if (!pane) return host.append(settingsMenu());
+    if (pane === "theme") {
+      host.append(themeSection());
+    } else if (!data) {
+      host.append(el("p",{class:"muted"},"暂时没有读取到本地状态，请稍后再试。"));
+    } else if (pane === "reminders") {
+      host.append(reminderSettings(data.reminders || {}));
+    } else if (pane === "profile") {
+      host.append(profileSettingsSection(data));
+    } else if (pane === "groups") {
+      const count = data.sources.filter(s=>s.enabled).length;
+      host.append(settingsSection("群聊监听",
+        el("div",{class:"group-entry"}, el("span",{},count ? "已启用 "+count+" 个群" : "尚未启用群聊监听"),
+          localButton("管理微信和 QQ 群 →",openWechatDialog))));
+    } else if (pane === "general") {
+      const auto = data.autostart;
+      const autoOn = Boolean(auto?.installed);
+      const autoToggle = el("input", {
+        type: "checkbox", id: "autostart-toggle", "data-autostart-toggle": "1",
+        "aria-label": "登录 Windows 后自动启动 DAYBOOK",
+      });
+      autoToggle.checked = autoOn;
+      autoToggle.addEventListener("change", () => toggleAutostart(autoToggle));
+      const desktopPrefs = data.desktop_preferences || { close_action: "ask", show_tray: true };
+      const plannerToggle = el("input", {
+        type: "checkbox", id: "planner-enabled",
+      });
+      plannerToggle.checked = plannerEnabled();
+      plannerToggle.addEventListener("change", () =>
+        saveDesktopPreference({ planner_enabled: plannerToggle.checked }, plannerToggle));
+      els.settingsContent.append(settingsSection(
+        "通用设置",
+        el("div",{class:"help-field"},el("label", {class:"autostart-switch"}, plannerToggle, "开启任务排程"),
+          helpButton("任务排程","根据空闲时间安排未来七天的待办。关闭后保留已有计划。")),
+      ));
+      const closeChoices = el("div", { class: "desktop-pref-options", role: "radiogroup", "aria-label": "关闭主窗口时" });
+      for (const [value, label] of [["ask", "每次询问"], ["tray", "最小化到后台运行"], ["exit", "直接退出进程"]]) {
+        const choice = el("input", {
+          type: "radio", name: "desktop-close-action", value,
+        });
+        choice.checked = desktopPrefs.close_action === value;
+        choice.addEventListener("change", () => saveDesktopPreference({ close_action: value }));
+        closeChoices.append(el("label", { class: "desktop-pref-option" }, choice, " " + label));
+      }
+      const showTrayBox = el("input", {
+        type: "checkbox", id: "desktop-show-tray", "aria-label": "在系统托盘显示图标",
+      });
+      showTrayBox.checked = desktopPrefs.show_tray !== false;
+      showTrayBox.addEventListener("change", () => saveDesktopPreference({ show_tray: showTrayBox.checked }));
+      els.settingsContent.append(settingsSection(
+        "窗口与托盘",
+        el("p", { class: "muted" }, "关闭主窗口时"),
+        closeChoices,
+        el("label", { class: "autostart-switch" }, autoToggle, "登录 Windows 后自动启动并同步一次"),
+        el("p", { id: "autostart-message", class: "muted", role: "status" },
+          auto?.detail?.startsWith("查询失败") ? "暂时无法确认自启状态，请稍后重试。" : ""),
+        el("label", { class: "autostart-switch" }, showTrayBox, "在系统托盘显示图标（下次启动生效）"),
+        el("p", { id: "desktop-prefs-message", class: "muted", role: "status" }, ""),
+      ));
+    } else if (pane === "model") {
+      const modelSection = modelSettingsSection(data);
+      els.settingsContent.append(modelSection);
+      const usage = data.usage_today || {};
+      const grid = el("div", { class: "usage-lines" });
+      const stats = [
+        ["模型批次", formatNumber(usage.batches)],
+        ["缓存命中批次", formatNumber(usage.batches_cached)],
+        ["输入 tokens", formatNumber(usage.prompt_tokens)],
+        ["输出 tokens", formatNumber(usage.completion_tokens)],
+        ["总 tokens", formatNumber(usage.total_tokens)],
+        ["出错批次", formatNumber(usage.error_count)],
+      ];
+      for (const [label, value] of stats) {
+        grid.append(el("span", {}, label + " " + value));
+      }
+      const usageDetails = el("details", {class:"model-usage",dataset:{settingsKey:"usage"}},
+        el("summary", {}, "今日模型用量　" + formatNumber(usage.total_tokens) + " tokens · " + formatNumber(usage.batches) + " 批"), grid);
+      usageDetails.open = openSettingsDetails.has("usage");
+      modelSection.append(usageDetails);
+    } else if (pane === "backup") {
+      const backupActions = el("div", { class: "backup-actions" });
+      const backupNow = el("button", {
+        class: "btn btn-outline btn-compact", type: "button",
+        dataset: { backupAction: "create" },
+      }, "立即备份");
+      const exportLink = el("a", {
+        class: "btn btn-outline btn-compact", href: "/api/export",
+        title: "下载包含任务、修改记录与来源的 JSON 文件",
+      }, "导出任务 JSON");
+      backupActions.append(backupNow, exportLink);
+      const backupSection = el("section", { class: "settings-section" });
+      backupSection.append(el("h3", {}, "数据与备份"));
+      backupActions.append(helpButton("备份与恢复","每天首次运行、累计 10 条变动及晚间自动备份。保留最近 30 份和最多 8 周的每周快照，受保护快照不自动清理。恢复前会先备份当前数据。"));
+      backupSection.append(backupActions);
+      if(state.rotationAlert) backupSection.append(el("p",{class:"review-reasons"},state.rotationAlert),localButton("核对后恢复轮换",async()=>{
+        if(confirm("恢复备份轮换？已保护的快照仍保留。")){
+          await postJson("/api/rotation/resume",{alert:state.rotationAlert});await loadBackups();
+        }
+      }));
+      if (!Array.isArray(state.backups)) {
+        backupSection.append(el("p", { class: "muted" }, "正在读取备份列表…"));
+      } else if (!state.backups.length) {
+        backupSection.append(el("p", { class: "muted" }, "还没有备份。点「立即备份」创建第一份。"));
+      } else {
+        const backupList = el("ul", { class: "backup-list" });
+        for (const backup of state.backups) {
+          const item = el("li", { class: "backup-item" });
+          item.append(el("div", { class: "backup-item__info" },
+            el("strong", {}, fmtDateTime(backup.created_at)),
+            el("span", { class: "muted" }, `${backup.name} · ${formatBytes(backup.size)}${backup.restorable ? "" : " · 旧版备份不可直接恢复"}`)));
+          const restore = el("button", {
+            class: "btn btn-quiet btn-compact", type: "button",
+            dataset: { backupRestore: backup.name },
+            "aria-label": `恢复备份：${backup.name}`,
+          }, "恢复");
+          restore.disabled = !backup.restorable;
+          item.append(localButton(backup.protected?"解除保护":"保护",async()=>{
+            if(backup.protected&&!confirm("解除后此备份将参与自动轮换，继续吗？")) return;
+            await postJson("/api/pin",{name:backup.name,pin:!backup.protected});await loadBackups();
+          }),restore);
+          backupList.append(item);
+        }
+        backupSection.append(backupList);
+      }
+      els.settingsContent.append(backupSection);
+    } else if (pane === "sync") {
+      const runtime = data.runtime || {};
+      const exporter = runtime.exporter || {};
+      const runtimeLabel = RUNTIME_LABELS[runtime.phase] || runtime.phase || "未知";
+      els.settingsContent.append(el("nav", { class: "settings-quicklinks", "aria-label": "快捷入口" },
+        el("span", { class: "settings-quicklinks__label" }, "快捷入口"),
+        el("div", { class: "backup-actions" },
+          localButton("提醒收件箱", showInbox),
+          localButton("消息处理与反馈", () => reviewLog()),
+          localButton("同步错误日志", showSyncLog))));
+      const enabledSources = data.sources.filter(source => source.enabled);
+      const attentionSources = enabledSources.filter((source) =>
+        ["error", "failed", "unread"].includes(source.status) || source.gap_count > 0);
+      const overview = el("div", { class: "settings-overview" });
+      const summaryItems = [
+        ["后台状态", runtimeLabel, runtime.syncing ? "正在读取或分析" : "等待你手动触发"],
+        ["监听中的群", `${enabledSources.length} 个`,
+          data.sources.length > enabledSources.length
+            ? `另有 ${data.sources.length - enabledSources.length} 个已暂停`
+            : "全部已启用"],
+        ["最近完成", runtime.last_cycle_finished_at ? fmtDateTime(runtime.last_cycle_finished_at) : "本次启动后尚未同步",
+          runtime.last_cycle_finished_at ? relativePast(runtime.last_cycle_finished_at) : "旧记录见下方各群"],
+        ["本地自检", runtime.health || "等待自检", runtime.last_error ? "有最近错误，见下方" : "未见最近错误"],
+      ];
+      for (const [label, value, hint] of summaryItems) {
+        overview.append(el("div", { class: "settings-overview__item" },
+          el("span", { class: "settings-overview__label" }, label),
+          el("strong", { class: "settings-overview__value" }, value),
+          el("span", { class: "settings-overview__hint" }, hint)));
+      }
+      const detailPairs = [
+        ["导出器", exporter.available ? `已就绪（${exporter.mode || "本地"}）` : "未就绪，请查看 README 的安装步骤"],
+        ["同步触发", "登录 Windows 后自动一轮；之后只在点「立即同步」或手动 sync-once 时读取"],
+        ["微信来源", "视觉识别 · 只读取白名单群 · 无定时轮询"],
+        ...reliabilityRows(state.data?.reliability),
+        ["最近错误", runtime.last_error || "无"],
+      ];
+      const syncDetails = el("details", { class: "settings-details", dataset: { settingsKey: "sync-more" } },
+        el("summary", {}, `更多同步指标（${detailPairs.length} 项）`),
+        kvList(detailPairs));
+      if (openSettingsDetails.has("sync-more")) syncDetails.open = true;
+      const syncChildren = [overview];
+      if (runtime.last_error) syncChildren.push(el("p", { class: "settings-alert" }, `最近错误：${runtime.last_error}`));
+      syncChildren.push(syncDetails);
+      els.settingsContent.append(settingsSection("同步状态", ...syncChildren));
+
+      const sourceList = el("ul", { class: "source-list" });
+      if (!data.sources.length) {
+        sourceList.append(el("li", { class: "source-item" }, el("div", { class: "source-item__meta" }, "尚未添加监听的群。添加后后台才会读取消息。")));
+      }
+      const attentionOrder = (source) => !source.enabled ? 2
+        : (["error", "failed", "unread"].includes(source.status) || source.gap_count > 0 ? 0 : 1);
+      for (const source of [...data.sources].sort((a, b) =>
+        attentionOrder(a) - attentionOrder(b) || a.id - b.id)) {
+        const item = el("li", { class: "source-item" + (source.enabled ? "" : " source-item--paused") });
+        const head = el("div", { class: "source-item__title" });
+        head.append(el("span", {}, `${source.platform_label} · ${source.conversation_name}`));
+        head.append(el("span", { class: `status-chip ${sourceStatusClass(source.status)}` }, source.status_label));
+        item.append(head);
+        const meta = [];
+        meta.push(source.enabled ? "已启用" : "已暂停");
+        if (source.last_success_at) meta.push(`上次成功：${fmtDateTime(source.last_success_at)}`);
+        else meta.push("尚未成功同步");
+        if (source.last_analyzed_messages) meta.push(`上次分析 ${source.last_analyzed_messages} 条`);
+        item.append(el("div", { class: "source-item__meta" }, meta.join(" · ")));
+        if (source.gap_count) {
+          const times=source.gap_times.map(t=>fmtDateTime(t*1000)).join("、");
+          item.append(el("div",{class:"source-item__meta"},source.gap_count+" 条记录待核对 · 最近时间 "+times));
+          for (const gap of source.gap_details || []) {
+            const bits = [];
+            if (gap.error_code) bits.push("原因 " + gap.error_code);
+            bits.push("已尝试 " + gap.attempts + " 次");
+            if (gap.acknowledged) bits.push("已人工确认至 " + fmtDateTime(gap.ack_until * 1000));
+            else if (gap.next_retry && gap.next_retry * 1000 > Date.now()) bits.push("下次可回查 " + fmtDateTime(gap.next_retry * 1000));
+            else bits.push("下次同步可回查");
+            const gapRow = el("div", {class:"source-item__meta"}, bits.join(" · "));
+            if (!gap.acknowledged) gapRow.append(el("button", {type:"button", class:"btn btn-outline btn-compact",
+              dataset:{qqAck:gap.token, qqAckSource:source.id}}, "已人工核对，7 天不回查"));
+            item.append(gapRow);
+          }
+        }
+        if (source.error_message) item.append(el("div", { class: "source-item__error" }, source.error_message));
+        sourceList.append(item);
+      }
+      const pausedCount = data.sources.length - enabledSources.length;
+      const sourceOverview = el("div", { class: "source-overview" },
+        el("span", { class: "summary-pill summary-pill--ok" }, `已启用 ${enabledSources.length}`),
+        pausedCount ? el("span", { class: "summary-pill" }, `已暂停 ${pausedCount}`) : null,
+        attentionSources.length ? el("span", { class: "summary-pill summary-pill--warn" }, `需关注 ${attentionSources.length}`) : null,
+        el("span", { class: "source-overview__hint" }, attentionSources.length ? "需关注的群排在前面" : "按来源顺序排列"));
+      const sourceDetails = el("details", { class: "settings-details source-details", dataset: { settingsKey: "sources" } },
+        el("summary", {}, `查看全部 ${data.sources.length} 个群的状态与上次成功时间`),
+        sourceList);
+      if (openSettingsDetails.has("sources")) sourceDetails.open = true;
+      els.settingsContent.append(settingsSection("监听的群", sourceOverview, sourceDetails));
+
+      const unresolved = data.unresolved_media || {};
+      if (unresolved.recent_7d) {
+        els.settingsContent.append(settingsSection(
+          "无法识别的媒体消息",
+          el("p", {}, `最近 7 天有 ${unresolved.recent_7d} 条图片/语音等媒体消息未识别，可能包含通知。请回原群查看。`),
+          kvList((unresolved.groups || []).map((group) => [
+            (PLATFORMS[group.platform] || "") + " · " + group.conversation_name,
+            group.count + " 条，最近一条在 " + fmtDateTime(group.latest_at)
+          ]))
+        ));
+      }
+      const diagnosticsButton = el("button", {
+        class: "btn btn-outline btn-compact", type: "button",
+        dataset: { diagnosticsAction: "copy" },
+      }, "复制诊断信息");
+      els.settingsContent.append(settingsSection(
+        "诊断",
+        el("div",{class:"help-field"},diagnosticsButton, helpButton("诊断","复制版本、数据库完整性、来源错误与今日用量，不含 API 密钥、原文和聊天内容。")),
+      ));
+    } else if (pane === "about") {
+      els.settingsContent.append(settingsSection(
+        "关于",
+        kvList([
+          ["档案", data.settings.profile_name || "尚未导入（在“用户档案”中导入）"],
+          ["模型", data.settings.model || "—"],
+          ["版本", data.settings.assistant_version || "—"],
+        ]),
+        el("p", {}, "AI 抽取只用于筛选；重要事项请点“查看原文”核对。解析失败时对应群会显示异常并暂停推进进度。")
+      ));
+    }
+    // Only the active category is mounted. Keep risk and error messages visible.
+    const first = host.querySelector(".settings-section > h3");
+    if (first?.textContent === settingPages[pane][0]) first.remove();
+  }
+
+  function openSettings(pane = null) {
+    if (!canLeaveSettings()) return;
+    const previous = state.settingsPane;
+    state.settingsPane = Object.hasOwn(settingPages,pane) ? pane : null;
     renderSettings();
     if (!els.settingsDialog.open) els.settingsDialog.showModal();
     els.settingsDialog.scrollTop = 0;
-    loadBackups();
+    els.settingsContent.scrollTop = 0;
+    if (state.settingsPane) $("settings-back").focus({preventScroll:true});
+    else els.settingsContent.querySelector('[data-settings-pane="'+(previous || "general")+'"]')?.focus();
+    if (state.settingsPane === "backup") loadBackups();
   }
+  $("settings-back").onclick = () => openSettings();
+  els.settingsDialog.addEventListener("cancel", event => {
+    if (!helpBox.hidden) { event.preventDefault(); hideSettingsHint(); }
+    else if (!canLeaveSettings()) event.preventDefault();
+  });
 
+  function canLeaveSettings() {
+    const form = $("reminder-form");
+    return !form || (!form.inert && (!form.dataset.dirty || confirm("提醒时间尚未保存，放弃本次修改？")));
+  }
   function closeSettings() {
-    if (els.settingsDialog.open) els.settingsDialog.close();
+    if (els.settingsDialog.open && canLeaveSettings()) els.settingsDialog.close();
   }
 
   // ── toasts & actions ──────────────────────────────────────────────────────
@@ -4273,7 +4394,7 @@
       const b=el("button",{type:"button",class:"db-pin"},el("strong",{},task.title),
         el("span",{},clock),el("small",{},date));
       b.onclick=()=>{$("db-pinned").close();revealMonthTask(task.id,null)};
-      return b;
+      return el("div",{class:"pinned-entry"},b,starButton(task));
     });
     $("db-pinned-body").replaceChildren(...(rows.length ? rows : [el("p",{},"在任务卡上添加星标后，可在这里查看倒计时。")]));
   }
@@ -4351,6 +4472,9 @@
   let activePage;
   function showPage(page) {
     if (page === "planner" && !plannerEnabled()) return;
+    for (const popup of [noticeDialog, $("day-load")]) if (popup.open) popup.close();
+    $("calendar-tools").hidden = page !== "calendar";
+    $("calendar-menu").hidePopover?.();
     const previous=activePage;
     window.NoticeMotion?.beforePage(previous,page);
     activePage=page;
@@ -4381,7 +4505,19 @@
     $("main").scrollTo({top:0,behavior:"instant"});
   }
   $("db-overview").onclick=showWork;
-  $("db-to-home").onclick=()=>{showWork();$("db-overview").focus({preventScroll:true})};
+  const calendarMenu = $("calendar-menu");
+  calendarMenu.addEventListener("beforetoggle", event => {
+    if (event.newState !== "open") return;
+    const rect = $("calendar-tools").getBoundingClientRect();
+    calendarMenu.style.top = (rect.bottom + 6) + "px";
+    calendarMenu.style.right = Math.max(10, Math.min(innerWidth - 222, innerWidth - rect.right)) + "px";
+  });
+  calendarMenu.addEventListener("click", event => {
+    if (event.target.closest("button")) calendarMenu.hidePopover();
+  });
+  $("calendar-stars").onclick=()=>{drawPinned(calendarPriorities(state.data.tasks));$("db-pinned").showModal()};
+  $("calendar-load").onclick=()=>openHomeCapacity();
+  $("calendar-brief").onclick=openHomeDetails;
   $("db-return").onclick=returnToCalendar;
   $("db-details").onclick=()=>{
     detailedMonth=true;
@@ -4638,10 +4774,6 @@
   $("month-now").onclick = () => { changeMonth(new Date()); focusBriefTarget($("month-date-"+monthView.date.getDate())); };
   $("desk-list").onclick = switchToList;
   $("desk-month").onclick = returnToCalendar;
-  document.querySelector(".lookout-links").onclick=e=>{
-    const btn=e.target.closest("button[data-jump]");
-    if(btn)jumpToTab(btn.dataset.jump);
-  };
   const density=$("month-density");
   function setDensity(large) {
     monthView.large=large;
@@ -4667,14 +4799,10 @@
     applyPlannerVisibility();
     const data = state.data;
     const unread=(data?.reminders?.inbox||[]).filter(e=>["未查看","已过期未查看"].includes(e.status));
-    $("box-link").hidden=!unread.length;
-    $("box-link").textContent="提醒收件箱 · "+unread.length+" 条未查看";
+    $("box-link").textContent = "提醒收件箱" + (unread.length ? " " + unread.length : "") + " ↗";
     renderSyncPill(data);
     renderRunBanner(data);
     renderBanner(data);
-    // A connection failure or a failed sync must not disappear below the artwork.
-    const alertHost=els.banner.classList.contains("banner--danger") ? $("db-work") : $("db-info").querySelector(".workspace__side");
-    if(els.banner.parentElement!==alertHost)alertHost.prepend(els.banner);
     $("db-overview").querySelector("i").hidden=!unread.length && !data?.briefing?.items?.some(i=>!i.read);
     $("db-overview").title=unread.length ? "提醒收件箱 · "+unread.length+" 条未查看" : "今日简报、任务负荷与同步状态";
     renderHabitSuggestions(data?.habit_suggestions);
@@ -4695,9 +4823,10 @@
     }
     if (plannerEnabled()) window.PlannerLocations?.setTasks(data?.tasks || []);
     const buckets = computeBuckets(data?.tasks || []);
-    renderHeader(data, buckets);
     renderBriefing(data);
-    renderPriorities();
+    if (noticeDialog.open) selectNotice(currentNotice);
+    if ($("db-pinned").open) drawPinned(calendarPriorities(data?.tasks || []));
+    if ($("day-load").open) $("load-empty").hidden = !els.capacityPanel.hidden;
     renderOverview(buckets);
     if(monthView.active){monthView.listDirty=true;renderMonth()}
     else drawList(buckets);
@@ -5845,15 +5974,8 @@
     }
   });
 
-  els.openSettings.addEventListener("click", openSettings);
+  els.openSettings.addEventListener("click", () => openSettings());
   els.settingsContent.addEventListener("click", (event) => {
-    const paneButton = event.target.closest("button[data-settings-pane]");
-    if (paneButton) {
-      state.settingsPane = paneButton.dataset.settingsPane === "status" ? "status" : "settings";
-      renderSettings();
-      els.settingsDialog.scrollTop = 0;
-      return;
-    }
     const themeButton = event.target.closest("button[data-theme-choice]");
     if (themeButton) {
       const api = window.NoticeTheme;
@@ -5874,8 +5996,6 @@
     if (diagnosticsButton) { copyDiagnostics(diagnosticsButton); return; }
     const profileImport = event.target.closest("button[data-profile-import]");
     if (profileImport) { els.profileFile.click(); return; }
-    const reminderToggle = event.target.closest("button[data-reminder-toggle]");
-    if (reminderToggle) { toggleReminders(reminderToggle); return; }
     const qqAck = event.target.closest("button[data-qq-ack]");
     if (qqAck) { ackQQGap(qqAck); return; }
   });
@@ -5943,15 +6063,10 @@
   setInterval(updateCountdowns, 30000);
   setInterval(()=>{
     if(document.hidden)return;
-    const map=new Map((state.data?.tasks||[]).map(t=>[t.id,t]));
     renderOverview();
-    if(monthView.active && !calendarRoot.hidden && (!sameDay(lastCalendarDay,new Date()) || $("priority-list").querySelector(".priority-link")))renderMonth();
-    for(const button of document.querySelectorAll(".priority-link")){
-      const task=map.get(button.dataset.dueTask);
-      if(!task)continue;
-      const {point,kind}=priorityPoint(task,map);
-      const clock=priorityClock(point,kind,new Date())[0];
-      paintPriorityTime(button.querySelector(".priority-time"),clock);
-    }
+    const tasks = state.data?.tasks || [];
+    if ($("db-pinned").open) drawPinned(calendarPriorities(tasks));
+    if (monthView.active && !calendarRoot.hidden && (!sameDay(lastCalendarDay,new Date()) ||
+        tasks.some(task => task.starred && task.user_status === "open"))) renderMonth();
   },30000);
 })();

@@ -1240,7 +1240,7 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
     const counters=box("metrics",...[["today","今日安排"],["all","全部待办"],["review","待确认"]].map(([id,label],n)=>
       button("metric",label+" "+counts[id]+" 项",()=>ctx.openTab(id),
         el("i"),text(label),el("b",{},pad(counts[id])),arrow())));
-    const news=button("brief","查看今日简报与详情",ctx.openBrief,
+    const news=button("brief","查看今日简报",ctx.openBrief,
       box("subhead","今日简报",el("b",{},pad(counts.unread)),arrow(90)),
       brief.length?brief.map(item=>box("note",el("small",{},item.kind),text(item.title))):
         box("quiet","暂无未读简报"));
