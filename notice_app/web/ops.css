@@ -500,6 +500,7 @@ dialog.dialog::backdrop,#month-day::backdrop,#planner-dialog::backdrop {backgrou
 }
 
 
+#open-planner[hidden],#planner-dialog[hidden],#planner-entry[hidden] {display:none!important}
 #planner-entry:not([hidden]) {display:grid;grid-template-columns:1fr;gap:6px}
 #planner-entry .planner-entry__actions {justify-content:start}
 #task-search {min-width:0}

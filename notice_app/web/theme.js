@@ -1926,7 +1926,7 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
     const agenda=div("section",btn("heading",tab("today"),"今日安排　"+pad(counts.today)," ↗"));
     for(const t of today.slice(0,3)) agenda.append(btn("row",()=>ctx.openTask(t.id),
       text("b",t.time),text("span",t.title),text("small",t.location||t.category||"")));
-    if(!today.length)agenda.append(btn("empty",ctx.openPlanner,"今天暂无安排　去规划时间 ↗"));
+    if(!today.length)agenda.append(btn("empty",ctx.openPlanner||tab("week"),ctx.openPlanner?"今天暂无安排　去规划时间 ↗":"今天暂无安排　查看近七天 ↗"));
     const dates=div("section",btn("heading",ctx.openStars,"重要倒计时　"+pad(stars.length)," ↗"));
     for(const t of stars.slice(0,2)) dates.append(btn("row",()=>ctx.openTask(t.id),
       text("b",t.days>0?"D−"+pad(t.days):t.clock),text("span",t.title),text("small",t.date)));
@@ -1935,8 +1935,8 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
     if(id==="garden"){
       const first=today[0];
       shell.append(div("landscape",petals(),stamp,div("seal","界园志异"),
-        btn("scroll",first?()=>ctx.openTask(first.id):ctx.openPlanner,
-          text("small",first?"今 日 首 项　·　"+first.time:"今日留白"),text("strong",first?.title||"安排一段闲暇"),"↗")),
+        btn("scroll",first?()=>ctx.openTask(first.id):ctx.openPlanner||ctx.openCalendar,
+          text("small",first?"今 日 首 项　·　"+first.time:"今日留白"),text("strong",first?.title||(ctx.openPlanner?"安排一段闲暇":"查看日历")),"↗")),
         div("pair",agenda,dates),div("metrics",all,review,news));
     } else if(id==="tide"){
       const priority=counts.review?review:counts.unread?news:all;
@@ -1959,9 +1959,9 @@ window.NoticeMotion?.register(".shell-orbit",(dial,light)=>{
         day.title=d.date+" · "+d.load;
         chart.append(day);
       }
-      if(!series.length)chart.append(btn("empty",ctx.openPlanner,"暂无负荷记录　进入任务排程 ↗"));
+      if(!series.length)chart.append(btn("empty",ctx.openPlanner||ctx.openCalendar,ctx.openPlanner?"暂无负荷记录　进入任务排程 ↗":"暂无负荷记录　查看日历 ↗"));
       shell.append(div("radio",div("title",text("small","FARWAVE　/　远岸电台"),stamp,
-        btn("tune",ctx.openPlanner,"七日负荷　→　任务排程")),ribbons()),
+        btn("tune",ctx.openPlanner||tab("week"),ctx.openPlanner?"七日负荷　→　任务排程":"七日负荷　→　近七天")),ribbons()),
         chart,div("pair",agenda,dates),div("metrics",all,review,news));
     }
     root.append(shell);

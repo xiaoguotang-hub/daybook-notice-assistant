@@ -445,6 +445,9 @@
   let sampleMeta = null;
   let stickyBanner = null;
   let missingSignature = "";
+  let enabled = false;
+  let bound = false;
+  let refreshInterval = null;
   let contextLoadSeq = 0;
   let previewSeq = 0;
   let previewTimer = null;
@@ -722,6 +725,7 @@
   }
 
   function updateEntry(data) {
+    if (!enabled) return;
     const entry = $("planner-entry");
     if (!entry) return;
     entry.hidden = false;
@@ -752,6 +756,7 @@
   }
 
   function entryError(message) {
+    if (!enabled) return;
     const entry = $("planner-entry");
     if (!entry) return;
     entry.hidden = false;
@@ -3412,6 +3417,7 @@
   }
 
   async function triggerPreview(retry = true) {
+    if (!enabled) return;
     if (refreshing && draft.mode === "real") return;
     window.PlannerActions?.invalidate();
     if (draft.mode === "real" && !context) {
@@ -3497,6 +3503,7 @@
   }
 
   async function recompareFresh({ retry = true, background = false, snapshot = null } = {}) {
+    if (!enabled) return;
     const ticket = ++contextLoadSeq;
     ++previewSeq;
     if (previewTimer) clearTimeout(previewTimer);
@@ -3533,6 +3540,7 @@
   }
 
   async function refreshContextInBackground() {
+    if (!enabled) return;
     if (backgroundInFlight || refreshing || !context) return;
     const ticket = contextLoadSeq;
     backgroundInFlight = true;
@@ -3553,6 +3561,7 @@
   }
 
   async function openPlanner(mode) {
+    if (!enabled) return;
     const dialog = $("planner-dialog");
     if (!dialog) return;
     if (!dialog.hidden && draft.mode === mode) return;
@@ -3714,28 +3723,18 @@
         if (evidence.open) evidence.dataset.autoOpened = "1";
       });
     }
-    window.addEventListener("focus", () => {
-      if (!document.hidden) {
-        syncDraftFromStorage();
-        refreshContextInBackground();
-      }
-    });
+    window.addEventListener("focus", refreshIfVisible);
     window.addEventListener("storage", (event) => {
-      if (event.key !== null && event.key !== STORE_KEY) return;
+      if (!enabled || (event.key !== null && event.key !== STORE_KEY)) return;
       syncDraftFromStorage();
     });
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) {
-        syncDraftFromStorage();
-        refreshContextInBackground();
-      }
-    });
-    setInterval(() => {
-      if (!document.hidden) {
-        syncDraftFromStorage();
-        refreshContextInBackground();
-      }
-    }, 30000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+  }
+
+  function refreshIfVisible() {
+    if (!enabled || document.hidden) return;
+    syncDraftFromStorage();
+    refreshContextInBackground();
   }
 
   // Insert the top-bar trigger only when planner.js actually loads.  The
@@ -3756,9 +3755,36 @@
   function init() {
     if (!$("planner-dialog") || !$("planner-entry")) return;
     ensureTopOpenButton();
-    bindEvents();
+    window.addEventListener("notice-planner-visibility", syncVisibility);
+    syncVisibility();
+  }
+
+  function syncVisibility() {
+    const visible = $("open-planner")?.hidden === false;
+    if (enabled === visible) return;
+    enabled = visible;
+    if (!enabled) {
+      // Late context or preview responses must not revive the hidden planner.
+      ++contextLoadSeq;
+      ++previewSeq;
+      clearInterval(refreshInterval);
+      clearTimeout(previewTimer);
+      previewTimer = null;
+      previewController?.abort();
+      refreshing = false;
+      context = pendingContext = currentResult = null;
+      window.PlannerActions?.invalidate();
+      $("planner-entry").hidden = true;
+      return;
+    }
+    if (!bound) {
+      bindEvents();
+      bound = true;
+    }
+    syncDraftFromStorage();
     syncModeUI();
     updateTimeControls();
+    refreshInterval = setInterval(refreshIfVisible, 30000);
     // Initial read-only entry summary. Failure leaves the entry hidden rather
     // than showing a guessed conclusion.
     (async () => {
@@ -3770,7 +3796,7 @@
         pendingContext = null;
         updateEntry(data);
       } catch (error) {
-        entryError(error.message);
+        if (seq === contextLoadSeq) entryError(error.message);
       }
     })();
   }

@@ -1164,18 +1164,19 @@ class Handler(BaseHTTPRequestHandler):
                 if action not in desktop_preferences.CLOSE_ACTIONS:
                     return self._json({"ok": False, "error": "无效的关闭主窗口行为"}, status=400)
                 updates["close_action"] = action
-            if "show_tray" in payload:
-                show_tray = payload.get("show_tray")
-                if not isinstance(show_tray, bool):
-                    return self._json({"ok": False, "error": "显示托盘图标必须是布尔值"}, status=400)
-                updates["show_tray"] = show_tray
+            for key in desktop_preferences.BOOLEAN_OPTIONS:
+                if key in payload:
+                    if not isinstance(payload[key], bool):
+                        return self._json({"ok": False, "error": "开关值必须是布尔值"}, status=400)
+                    updates[key] = payload[key]
             if not updates:
-                return self._json({"ok": False, "error": "没有要保存的窗口与托盘设置"}, status=400)
+                return self._json({"ok": False, "error": "没有要保存的设置"}, status=400)
             try:
                 saved = desktop_preferences.save_preferences(updates)
             except (OSError, ValueError):
                 LOG.exception("desktop preferences write failed")
-                return self._json({"ok": False, "error": "窗口与托盘设置写入失败"}, status=500)
+                return self._json({"ok": False, "error": "本机设置保存失败"}, status=500)
+            self.server.light_cache = None
             return self._json({"ok": True, "preferences": saved})
         if path == "/api/shutdown":
             threading.Thread(

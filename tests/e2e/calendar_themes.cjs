@@ -28,14 +28,25 @@ async function run() {
   try {
     const page=await browser.newPage({locale:"zh-CN",timezoneId:"Asia/Shanghai",reducedMotion:"reduce"});
     const errors=[],writes=[];
+    let plannerReads=0, rejectPreference=false;
     page.on("pageerror",e=>errors.push(e.message));
     page.on("console",m=>{if(m.type()==="error")errors.push(m.text().slice(0,160))});
     page.setDefaultTimeout(3500);
     await page.clock.setFixedTime(new Date(today+"T08:00:00+08:00"));
     await page.route("**/*",r=>{
       const u=new URL(r.request().url()).pathname;
-      if(u==="/api/planner/context")
+      if(u==="/api/desktop/preferences" && r.request().method()==="POST"){
+        const patch=r.request().postDataJSON();
+        assert.deepEqual(Object.keys(patch),["planner_enabled"]);
+        assert.equal(typeof patch.planner_enabled,"boolean");
+        if(rejectPreference)return r.fulfill({json:{ok:false,error:"模拟保存失败"}});
+        state.desktop_preferences=patch;
+        return r.fulfill({json:{ok:true,preferences:patch}});
+      }
+      if(u==="/api/planner/context"){
+        plannerReads++;
         return r.fulfill({json:{ok:true,horizon:{start:today,end:"2032-03-07"},tasks:[],fixed:[],missing:[]}});
+      }
       if(u==="/api/planner/preview" && r.request().method()==="POST")
         return r.fulfill({json:{ok:false,error:"离线试算"}}); // Preview never adopts a plan.
       if(r.request().method()!=="GET"){writes.push(u);return r.abort()}
@@ -123,7 +134,40 @@ async function run() {
       assert.deepEqual(await page.locator("#main > :visible").evaluateAll(nodes=>nodes.map(n=>n.id)),[panel]);
     }
     await checkPage("db-overview","db-work");
-    assert.deepEqual(await page.locator(".db-nav button").evaluateAll(nodes=>nodes.map(n=>n.id)),
+    async function togglePlanner(wasEnabled, expected){
+      await click("#open-settings");
+      const box=page.getByRole("checkbox",{name:"开启任务排程"});
+      assert.equal(await box.isChecked(),wasEnabled);
+      await box.click();
+      await page.waitForFunction(on=>document.getElementById("planner-enabled")?.matches(":enabled")
+        && document.getElementById("planner-enabled").checked===on
+        && document.getElementById("open-planner").hidden===!on,expected);
+      await esc();
+    }
+    assert.equal(plannerReads,0);
+    assert.equal(await page.locator(".db-nav button:visible").count(),3);
+    assert.equal(await page.locator("#task-list [data-place-task],#task-list [data-plan-task]").count(),0);
+    rejectPreference=true;
+    await togglePlanner(false,false);
+    rejectPreference=false;
+    await togglePlanner(false,true);
+    await visible("#open-planner");
+    await click("#open-planner");await checkPage("open-planner","planner-dialog");
+    await togglePlanner(true,false);
+    await checkPage("db-overview","db-work");
+    const before=plannerReads;
+    await page.evaluate(()=>{
+      document.getElementById("open-planner").click();
+      window.dispatchEvent(new Event("notice-open-planner"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await checkPage("db-overview","db-work");
+    assert.equal(await page.locator("#planner-entry").isVisible(),false);
+    assert.equal(plannerReads,before);
+    await togglePlanner(false,true);
+    await page.reload();await visible("#open-planner");
+    console.log("Planner default, failed save, enable, disable, reopen and reload passed");
+    assert.deepEqual(await page.locator(".db-nav button:visible").evaluateAll(nodes=>nodes.map(n=>n.id)),
       ["db-overview","desk-month","desk-list","open-planner"]);
     await visible("#db-undated:not([hidden])");
     const editions=[
@@ -245,11 +289,14 @@ async function run() {
     await page.reload();await visible("#db-work");assert.equal(await page.locator("html").getAttribute("data-theme"),"blue");
     await click("#desk-list");await click("#open-settings");await click('[data-theme-choice="folio"]');await esc();
     await visible("#desk-tasks");await click("#desk-month");await visible(".db-folio");
+    await togglePlanner(true,false);
     state.tasks=[];state.capacity=[];
     await page.reload();
     for(const theme of ["garden","farwave","tide","folio","rhine","blue","orbit"]){
       await choose(theme);
       assert.match(await page.locator("#db-home").innerText(),/暂无安排|暂无今日安排/);
+      assert.doesNotMatch(await page.locator("#db-home").innerText(),/任务排程|去规划时间|安排一段闲暇/);
+      assert.equal(await page.locator("#open-planner").isVisible(),false);
     }
     // Exercise the eight illustrations with real animation frames and isolated storage.
     await page.setViewportSize({width:1440,height:840});

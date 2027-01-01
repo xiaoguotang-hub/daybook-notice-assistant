@@ -50,6 +50,7 @@
     settingsRendered: "",
     settingsPane: "settings",
     settingsBusy: false,
+    preferenceRevision: 0,
     llmModels: [],
     llmModelsFor: "",
   };
@@ -1085,7 +1086,7 @@
     if (day.advice) detail.append(el("p", { class: "capacity-detail__advice" }, day.advice));
     const minutes = capacityMinuteSummary(day);
     if (minutes) detail.append(minutes);
-    detail.append(el("p", { class: "capacity-detail__hint" },
+    if (plannerEnabled()) detail.append(el("p", { class: "capacity-detail__hint" },
       "可直接给当天事项安排个人计划；设置后可到任务排程查看并按当天推进。"));
     if (!day.items.length) {
       detail.append(el("p", { class: "capacity-detail__empty" }, "这一天目前没有安排。"));
@@ -1113,7 +1114,7 @@
         [kinds.join(" + "), ...minuteBits, ...when].filter(Boolean).join(" · ")));
       row.append(main);
       const actions = el("div", { class: "capacity-detail__actions" });
-      if (task && task.user_status === "open") {
+      if (task && task.user_status === "open" && (plannerEnabled() || task.plan?.at)) {
         const planLabel = task.plan?.at ? "调整个人计划" : "安排个人计划";
         actions.append(el("button", {
           type: "button", class: "btn btn-primary btn-compact",
@@ -1172,7 +1173,7 @@
       const time=overdue?"已逾期":timed && sameDay(when,now)?fmtClock(when)
         :plan?"计划":task.prep_for?"准备":event?"全天":"截止";
       return {id:task.id,title:task.title,time,category:categoryName(task.category),
-        location:window.PlannerLocations?.location?.(task.id)||"",starred:!!task.starred,
+        location:plannerLocation(task.id),starred:!!task.starred,
         rank:overdue?0:timed?+when:Infinity};
     }).sort((a,b)=>a.rank-b.rank);
   }
@@ -1227,14 +1228,14 @@
     });
     const today=homeAgenda(buckets,now), days=homeDays(data);
     // Keep the artwork and any keyboard focus intact on background polling.
-    const key=JSON.stringify([api.current(),now.toDateString(),counts,stars.slice(0,3),stars.length,today,days,brief]);
+    const key=JSON.stringify([api.current(),plannerEnabled(),now.toDateString(),counts,stars.slice(0,3),stars.length,today,days,brief]);
     if(key===homeKey)return;
     const fragment=document.createDocumentFragment();
     try {
       api.renderHome(fragment,{el,now,counts,today,days,stars,brief,options:homeOptions,
         openTask:id=>revealMonthTask(id,null),openTab:jumpToTab,
         openCalendar(){selectCalendarDay(new Date());returnToCalendar()},
-        openPlanner:()=>$("open-planner").click(),openBrief:openHomeDetails,openCapacity:openHomeCapacity,
+        openPlanner:plannerEnabled()?()=>$("open-planner").click():null,openBrief:openHomeDetails,openCapacity:openHomeCapacity,
         openStars(){drawPinned(calendarPriorities(state.data.tasks));$("db-pinned").showModal()},
       });
       const focused=root.contains(document.activeElement)?document.activeElement:null;
@@ -2281,7 +2282,7 @@
     article.append(top);
 
     article.append(el("h3", { class: "task-title" }, task.title));
-    if (task.user_status === "open" && !pastEvent && window.PlannerLocations) {
+    if (task.user_status === "open" && !pastEvent && plannerEnabled() && window.PlannerLocations) {
       const control = window.PlannerLocations.select(task.id,task.title,null,showToast);
       article.append(el("div",{class:"task-place"},el("span",{},"地点"),control));
     }
@@ -2350,7 +2351,7 @@
         if (!plan.segments && !plan.study && info.latest) row.append(el("span", {}, "最晚建议开始 " + fmtDateTime(info.latest)));
         if (info.conflict) row.append(el("strong",{class:"plan-error"},"正式时间已变，请调整计划"));
       }
-      if (pendingPlan) {
+      if (pendingPlan && (plannerEnabled() || plan.at)) {
         const eventPlan = task.display_status === "event";
         const prepTask = Boolean(task.prep_for);
         const edit = el("button",{type:"button",class:"btn btn-outline btn-compact",dataset:{planTask:task.id}},
@@ -3060,17 +3061,48 @@
     }
   }
 
-  async function saveDesktopPreference(patch) {
-    const status = $("desktop-prefs-message");
+  function plannerEnabled() {
+    return state.data?.desktop_preferences?.planner_enabled === true;
+  }
+
+  function plannerLocation(id) {
+    return plannerEnabled() ? window.PlannerLocations?.location?.(id) || "" : "";
+  }
+
+  function applyPlannerVisibility() {
+    const enabled = plannerEnabled();
+    const button = $("open-planner");
+    if (!enabled && activePage === "planner") showWork();
+    if (button.hidden === !enabled) return;
+    button.hidden = !enabled;
+    window.dispatchEvent(new Event("notice-planner-visibility"));
+  }
+
+  async function saveDesktopPreference(patch, toggle) {
+    const status = toggle ? null : $("desktop-prefs-message");
+    if (toggle) toggle.disabled = true;
     try {
       const result = await postJson("/api/desktop/preferences", patch);
+      state.preferenceRevision++;
       if (state.data) state.data.desktop_preferences = result.preferences;
-      if (status) status.textContent = "已保存窗口与托盘设置。";
-      showToast("已保存窗口与托盘设置");
+      state.etag = null;
+      state.signature = state.data ? buildSignature(state.data) : "";
+      if (toggle) {
+        renderAll();
+        showToast(plannerEnabled() ? "已开启任务排程" : "已关闭任务排程，已有计划保留");
+      } else {
+        if (status) status.textContent = "已保存窗口与托盘设置。";
+        showToast("已保存窗口与托盘设置");
+      }
     } catch (error) {
       if (status) status.textContent = error.message || "保存窗口与托盘设置失败";
-      showToast(error.message || "保存窗口与托盘设置失败", { error: true });
+      showToast(error.message || "保存设置失败", { error: true });
       await refreshState();
+    } finally {
+      if (toggle) {
+        toggle.checked = plannerEnabled();
+        toggle.disabled = false;
+      }
     }
   }
 
@@ -3229,7 +3261,7 @@
 
   function settingsIsEditing() {
     if (!els.settingsDialog.open) return false;
-    if (state.settingsBusy) return true;
+    if (state.settingsBusy || $("planner-enabled")?.disabled) return true;
     const active = document.activeElement;
     if (!active || !els.settingsContent.contains(active)) return false;
     return ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName) || active.isContentEditable;
@@ -3770,6 +3802,18 @@
     autoToggle.checked = autoOn;
     autoToggle.addEventListener("change", () => toggleAutostart(autoToggle));
     const desktopPrefs = data.desktop_preferences || { close_action: "ask", show_tray: true };
+    const plannerToggle = el("input", {
+      type: "checkbox", id: "planner-enabled", "aria-describedby": "planner-enabled-hint",
+    });
+    plannerToggle.checked = plannerEnabled();
+    plannerToggle.addEventListener("change", () =>
+      saveDesktopPreference({ planner_enabled: plannerToggle.checked }, plannerToggle));
+    els.settingsContent.append(settingsSection(
+      "通用设置",
+      el("label", { class: "autostart-switch" }, plannerToggle, "开启任务排程"),
+      el("p", { id: "planner-enabled-hint", class: "muted" },
+        "根据空闲时间安排未来七天的待办。关闭后保留已有计划。"),
+    ));
     const closeChoices = el("div", { class: "desktop-pref-options", role: "radiogroup", "aria-label": "关闭主窗口时" });
     for (const [value, label] of [["ask", "每次询问"], ["tray", "最小化到后台运行"], ["exit", "直接退出进程"]]) {
       const choice = el("input", {
@@ -3909,7 +3953,7 @@
       const isStatus = node.classList.contains("settings-quicklinks") || statusHeadings.has(heading);
       (isStatus ? statusNodes : configNodes).push(node);
     }
-    const configOrder = ["模型 API", "群聊监听", "界面主题", "用户档案", "窗口与托盘", "到期提醒", "数据与备份"];
+    const configOrder = ["通用设置", "模型 API", "群聊监听", "界面主题", "用户档案", "窗口与托盘", "到期提醒", "数据与备份"];
     const configRank = node => {
       const heading = node.querySelector(":scope > h3")?.textContent?.trim() || "";
       const rank = configOrder.indexOf(heading);
@@ -4082,6 +4126,7 @@
   async function refreshState() {
     if (state.fetching) return;
     state.fetching = true;
+    const preferenceRevision = state.preferenceRevision;
     try {
       const headers = {};
       if (state.etag) headers["If-None-Match"] = state.etag;
@@ -4100,6 +4145,8 @@
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = await response.json();
       if (!data || data.ok === false) throw new Error("invalid state response");
+      // A poll started before a settings save may still contain the old toggle.
+      if (preferenceRevision !== state.preferenceRevision) return;
       // Also hide dismissed records when an older backend serves this web client.
       data.tasks = data.tasks.filter(task => task.user_status !== "dismissed");
       state.etag = response.headers.get("ETag") || null;
@@ -4259,7 +4306,7 @@
         const {task,done,kind,clock}=e;
         const category=categoryName(task.category);
         const label=[task.starred?"已星标":"",done?"已完成":"",category,monthNames[kind],clock,task.title].filter(Boolean).join(" · ");
-        const location=e.segmentLocation || window.PlannerLocations?.location?.(task.id) || "";
+        const location=e.segmentLocation || plannerLocation(task.id);
         return {...e,location,label,category};
       }));
       return cache.get(key);
@@ -4270,9 +4317,9 @@
       showMonthDay(day?.getDate()||0,day?entries(day):undated,day);
     }
     if ($("db-pinned").open) drawPinned(stars);
-    const key=JSON.stringify([theme,+date,+today,stars.map(s=>[s.clock,s.date]),
+    const key=JSON.stringify([theme,plannerEnabled(),+date,+today,stars.map(s=>[s.clock,s.date]),
       tasks.map(t=>[t.id,t.updated_at,t.title,t.user_status,t.display_status,t.prep_for,t.starred,t.category,t.series_hidden,
-        t.deadline,t.event_start,t.plan,t.recurrence,window.PlannerLocations?.location?.(t.id)])]);
+        t.deadline,t.event_start,t.plan,t.recurrence,plannerLocation(t.id)])]);
     if(key===calendarKey)return;
     if (!calendarOptions.has(theme)) calendarOptions.set(theme,{});
     const options=calendarOptions.get(theme);
@@ -4303,6 +4350,7 @@
   const pageButtons={overview:"db-overview",calendar:"desk-month",tasks:"desk-list",planner:"open-planner"};
   let activePage;
   function showPage(page) {
+    if (page === "planner" && !plannerEnabled()) return;
     const previous=activePage;
     window.NoticeMotion?.beforePage(previous,page);
     activePage=page;
@@ -4616,6 +4664,7 @@
   }
 
   function renderAll() {
+    applyPlannerVisibility();
     const data = state.data;
     const unread=(data?.reminders?.inbox||[]).filter(e=>["未查看","已过期未查看"].includes(e.status));
     $("box-link").hidden=!unread.length;
@@ -4644,7 +4693,7 @@
         if (!selectableIds.has(id)) state.selectedTasks.delete(id);
       }
     }
-    window.PlannerLocations?.setTasks(data?.tasks || []);
+    if (plannerEnabled()) window.PlannerLocations?.setTasks(data?.tasks || []);
     const buckets = computeBuckets(data?.tasks || []);
     renderHeader(data, buckets);
     renderBriefing(data);
