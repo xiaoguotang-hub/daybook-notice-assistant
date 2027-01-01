@@ -116,6 +116,66 @@ class SearchRowRecheck(unittest.TestCase):
         self.assert_unsafe(self.noisy_end)
         self.recognize.assert_not_called()
 
+    def year_row(self):
+        self.name = "2026-2027学年示例课程项目通知群"
+        self.hit = OcrLine(self.name, 258, 134, 596, 155)
+        self.draw.rectangle((258, 134, 595, 154), fill="#07c160")
+        self.screen._main = 1
+        self.recognize.return_value = (self.name, .999)
+        dpi = patch("notice_app.wechat_screen.ctypes.windll.user32.GetDpiForWindow", return_value=144)
+        dpi.start()
+        self.addCleanup(dpi.stop)
+
+    def test_avatar_flat_edge_and_incomplete_year_on_same_row(self):
+        self.year_row()
+        exact = OcrLine("图" + self.name, 236, 134, 596, 155)
+        lost = OcrLine("图" + self.name[:4] + self.name[6:], 235, 134, 596, 155)
+        # A solid rectangle alone is insufficient evidence of an icon.
+        self.assert_unsafe(exact, lost)
+        for y in range(122, 165):
+            self.draw.line((201, y, 221, y), fill=(y, 70, 120))
+        for heading in ("群聊", "最常使用"):
+            self.heading = OcrLine(heading, 192, 65, 262, 82)
+            self.recognize.reset_mock()
+            self.assertEqual(self.check(exact, lost), self.hit)
+            self.assertEqual(self.recognize.call_count, 2)
+            for call in self.recognize.call_args_list:
+                self.assertGreater(call.args[1][0], 245)
+                self.assertGreaterEqual(call.args[1][2], 617)
+        self.assert_unsafe(exact, OcrLine("2" + self.name, 236, 134, 596, 155))
+        self.assert_unsafe(exact, OcrLine("图" + self.name.replace("2027", "2028"), 235, 134, 596, 155))
+        self.draw.rectangle((235, 155, 245, 171), fill="#29292a")
+        self.assert_unsafe(exact, lost)
+
+    def test_split_year_must_be_in_position_and_reconfirmed(self):
+        self.year_row()
+        first = OcrLine("2026", 258, 134, 304, 155)
+        rest = OcrLine(self.name[5:], 313, 134, 596, 155)
+        self.assertEqual(self.check(first, rest), self.hit)
+        self.assertEqual(self.recognize.call_count, 2)
+        self.recognize.reset_mock()
+        for other in (OcrLine("2025", 258, 134, 304, 155),
+                      OcrLine("2027", 258, 134, 304, 155),
+                      OcrLine("2026", 313, 134, 358, 155),
+                      OcrLine("2027", 580, 134, 605, 155),
+                      OcrLine("2", 598, 134, 612, 155),
+                      OcrLine(self.name + "2", 258, 134, 609, 155)):
+            self.assert_unsafe(first, rest, other)
+        self.recognize.assert_not_called()
+        self.recognize.side_effect = [(self.name, .99), (self.name.replace("2026", "2025"), .99)]
+        self.assert_unsafe(first, rest)
+
+    def test_split_year_with_ellipsis_requires_identical_visible_name(self):
+        self.year_row()
+        visible = self.name[:15] + "…"
+        self.hit = OcrLine(visible, 258, 134, 596, 155)
+        part = OcrLine("2026", 258, 134, 304, 155)
+        self.recognize.return_value = (visible, .99)
+        self.assertEqual(self.check(part), self.hit)
+        for wrong in (self.name, visible[:-1], self.name[:14] + "…", visible.replace("2027", "2029")):
+            self.recognize.return_value = (wrong, .99)
+            self.assert_unsafe(part)
+
     def test_query_text_and_history_are_not_extra_result_rows(self):
         query = OcrLine(self.name, 221, 20, 368, 41)
         history = OcrLine("聊天记录", 192, 181, 275, 201)

@@ -101,6 +101,39 @@ class SearchGuard(unittest.TestCase):
                 self.s._wait_for_search_popup()
         self.assertTrue(self.s._aborted)
 
+    def test_weak_year_read_changes_only_query_and_verifies_again(self):
+        s = self.s
+        name = "2026-2027学年示例课程项目通知群"
+        for method in ("_prepare", "_restore_read_width", "_sleep", "_ctrl_combo",
+                       "_tap", "_type_text", "_click_line", "_settle_result_click"):
+            setattr(s, method, Mock())
+        row = w.OcrLine(name, 100, 98, 320, 112)
+        caption = w.OcrLine("群聊", 60, 50, 92, 67)
+        part = w.OcrLine("2026", 100, 98, 132, 112)
+        s._wait_for_search_popup = Mock(return_value=True)
+        s._wait_for_header = Mock(return_value=True)
+        s._multi_result = Mock(return_value=(row, [caption, row]))
+        s._result_owner_matches = Mock(return_value=True)
+        s._search_lines.side_effect = [[caption, row, part], [caption, row], [caption, row]]
+        with patch("notice_app.line_ocr.recognize", return_value=(name, .91)), \
+             patch.object(w.win32gui, "WindowFromPoint", return_value=s._main), \
+             patch.object(w.win32gui, "GetAncestor", return_value=s._main):
+            s.open_group(name)
+        self.assertEqual([c.args[0] for c in s._type_text.call_args_list], [name, name[-6:]])
+        self.assertEqual(s._wait_for_search_popup.call_count, 2)
+        s._click_line.assert_called_once_with(row)
+        s._wait_for_header.assert_called_once_with(name, timeout=10.)
+
+        s._click_line.reset_mock()
+        s._type_text.reset_mock()
+        other = w.OcrLine(name.replace("2026", "2025"), 100, 98, 320, 112)
+        s._search_lines.side_effect = [[caption, row, other]]
+        with self.assertRaises(w.VisualError) as err:
+            s.open_group(name)
+        self.assertEqual(err.exception.search_reason, "ambiguous_suffix")
+        s._type_text.assert_called_once_with(name)
+        s._click_line.assert_not_called()
+
     def test_switch_during_capture(self):
         with patch.object(w.win32gui, "GetForegroundWindow", side_effect=[21,20]):
             self.assertFalse(self.s._wait_for_search_popup(0))

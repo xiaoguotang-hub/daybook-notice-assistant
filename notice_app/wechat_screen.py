@@ -406,6 +406,23 @@ class _AmbiguousLabel(VisualError):
         super().__init__("候选群名的前后缀或编号有歧义，请手动打开目标群后选择「读取当前群」",
                          "visual_group_not_found", search_reason="ambiguous_suffix")
         self.bounds = row.left, row.top, row.right, row.bottom
+        self.retry_query = False
+
+
+def _year_fragment(row, label, target, x, right, h, tol):
+    """A second pass can split a year range into overlapping sub-boxes.
+
+    Only accept a fragment within the corresponding part of an already
+    verified row. A different year, or a digit beyond the row, stays a veto.
+    """
+    if row.left < x-tol or row.right > right+tol:
+        return False
+    if abs(row.left-x) <= tol:
+        return label in (target[:4], target[:8], target[:9]) and row.right <= right-h
+    if not 1.5*h <= row.left-x <= 4*h:
+        return False
+    return ((label == target[5:9] and row.right <= right-h)
+            or (label == target[5:] and abs(row.right-right) <= tol))
 
 
 def group_result_from_ocr(lines: list[OcrLine], name: str, *, require_unique=False) -> OcrLine | None:
@@ -1647,8 +1664,29 @@ class WeChatScreen:
         right = x - round(9*unit)
         if top < 0 or right-left < 4 or bottom > image.height:
             return False
-        for a,b in ((top, first.top), (first.bottom, bottom)):
-            if b-a < 3 or image.crop((left,a,right,b)).convert("RGB").getcolors(12) is not None:
+        bands = ((top, first.top), (first.bottom, bottom))
+        if any(b-a < 3 for a,b in bands):
+            return False
+        if all(image.crop((left,a,right,b)).convert("RGB").getcolors(12) is None
+               for a,b in bands):
+            return True
+        # OCR may include just the solid outer edge of a patterned icon.
+        # Verify the whole icon as well as the narrow strip: the strip must
+        # continue above AND below the text, next to a blank vertical gutter.
+        icon_left = x - round(42*unit)
+        if icon_left < 0 or left < icon_left:
+            return False
+        gap = image.crop((x-round(6*unit),top,x-round(2*unit),bottom)).convert("RGB")
+        if any(hi-lo > 22 for lo,hi in gap.getextrema()):
+            return False
+        bg = gap.getpixel((0,0))
+        if image.crop((icon_left,top,right,bottom)).convert("RGB").getcolors(12) is not None:
+            return False
+        for a,b in bands:
+            edge = image.crop((left,a,right,b)).convert("RGB")
+            ink = sum(n for n,pixel in edge.getcolors(edge.width * edge.height)
+                      if max(abs(c-ref) for c,ref in zip(pixel,bg)) > 22)
+            if ink < edge.width * edge.height * .5:
                 return False
         return True
 
@@ -1657,12 +1695,17 @@ class WeChatScreen:
         try:
             return group_result_from_ocr(rows, name, require_unique=True)
         except _AmbiguousLabel as exc:
-            target = group_key(name)
             anchor = OcrLine("", *exc.bounds)
-            exact = [r for r in rows if group_key(r.text) == target and _same_baseline(anchor, r)
+            exact = [r for r in rows if _verified_label(r.text, name) and _same_baseline(anchor, r)
                      and min(anchor.right, r.right) > max(anchor.left, r.left)]
-            if not exact:
+            labels = {group_key(r.text) for r in exact}
+            if len(labels) != 1:
                 raise
+            # For an ellipsized result, require both local reads to reproduce
+            # the identical visible prefix AND ellipsis. Never invent the tail.
+            target, = labels
+            year = bool(re.match(r"^\d{4}-\d{4}[一-鿿]{3}", target))
+            dropped = {target[:4]+target[5:], target[:3]+target[5:], target[:4]+target[6:]} if year else set()
             x = min(r.left for r in exact)
             top = min(r.top for r in exact)
             right = max(r.right for r in exact)
@@ -1677,12 +1720,20 @@ class WeChatScreen:
             tol = max(2, h // 5)
             for row in rows:
                 label = group_key(row.text)
-                if not label or not _same_baseline(row, anchor) or abs(row.right - right) > tol:
+                if not label or label == target or not _same_baseline(row, anchor):
                     continue
-                avatar = (label[1:] == target and h // 2 <= x - row.left <= 2*h
-                          and (unicodedata.category(label[0])[0] in "PS"
-                               or (not label[0].isdigit()
-                                   and self._inside_avatar(image, rows, anchor, row.left))))
+                if year and _year_fragment(row, label, target, x, right, h, tol):
+                    noise.add(row)
+                    continue
+                if abs(row.right - right) > tol:
+                    continue
+                # Merging a sliver of the icon can also lose the year dash
+                # and one adjacent digit. Never substitute a different digit.
+                avatar = (h // 2 <= x - row.left <= 2*h and not label[0].isdigit()
+                          and (label[1:] == target or label[1:] in dropped)
+                          and ((label[1:] == target and unicodedata.category(label[0])[0] in "PS")
+                               or self._inside_avatar(image, rows, anchor, row.left)))
+                missing = abs(row.left-x) <= tol and label in dropped
                 tail = (abs(row.left - x) <= tol and len(target) >= 6
                         and re.fullmatch(r"[一-鿿]{2}", target[-2:])
                         and label[:-2] == target[:-2] and label[-2].isdigit()
@@ -1704,7 +1755,7 @@ class WeChatScreen:
                                    and label[i+1].isalpha() and label[:i] == target[:i]
                                    and label[i+2:] == target[i+2:]
                                    for i in range(1, len(target)-1)))
-                if avatar or tail or inserted or decimal:
+                if avatar or missing or tail or inserted or decimal:
                     noise.add(row)
             if not noise:
                 raise
@@ -1727,6 +1778,9 @@ class WeChatScreen:
                     self._check_foreground()
                 text, score = recognize(image, (x-gutter, top-pad, right+h, bottom+pad))
                 if not (score >= .96 and group_key(text) == target):
+                    # A new highlight can help a weak read. Do not retry a
+                    # conflicting name, number or a separate result row.
+                    exc.retry_query = score < .96 and group_key(text) in ("", target)
                     raise
             return hit
 
@@ -1840,7 +1894,7 @@ class WeChatScreen:
         # before declaring the group not found.
         self._check_foreground()
         enhanced = self._search_lines_enhanced(image)
-        result = group_result_from_ocr(enhanced, name, require_unique=True)
+        result = self._checked_result(image, enhanced, name)
         if result is not None:
             return result
         # The highlighted result row may be skipped by both the color and the
@@ -1850,7 +1904,7 @@ class WeChatScreen:
         sharp = ImageOps.autocontrast(ImageOps.grayscale(image)).filter(ImageFilter.SHARPEN)
         search_box = self._box(SEARCH_LEFT, SEARCH_TOP, SEARCH_RIGHT, SEARCH_BOTTOM)
         sharp_lines = self._ocr_region(sharp, search_box, scale=self._ocr_scale_for_box(search_box))
-        result = group_result_from_ocr(sharp_lines, name, require_unique=True)
+        result = self._checked_result(image, sharp_lines, name)
         if result is not None:
             return result
         # The calibrated search crop misses some layouts (a wider or lower
@@ -1860,13 +1914,13 @@ class WeChatScreen:
         self._check_foreground()
         wide_box = self._box(0.0, 0.03, 0.72, 0.72)
         wide = self._ocr_region(image, wide_box, scale=self._ocr_scale_for_box(wide_box))
-        result = group_result_from_ocr(wide, name, require_unique=True)
+        result = self._checked_result(image, wide, name)
         if result is not None:
             return result
         self._check_foreground()
         wide_gray = ImageOps.autocontrast(ImageOps.grayscale(image))
         wide_enhanced = self._ocr_region(wide_gray, wide_box, scale=self._ocr_scale_for_box(wide_box))
-        result = group_result_from_ocr(wide_enhanced, name, require_unique=True)
+        result = self._checked_result(image, wide_enhanced, name)
         if result is not None:
             return result
         # One pass may read the 「群聊」 heading while another reads the highlighted
@@ -1874,12 +1928,12 @@ class WeChatScreen:
         # from all passes must be tried for matching too, not just for the hint;
         # otherwise a perfectly visible result reports “no matching candidate”.
         wide_sharp = self._ocr_region(sharp, wide_box, scale=self._ocr_scale_for_box(wide_box))
-        result = group_result_from_ocr(wide_sharp, name, require_unique=True)
+        result = self._checked_result(image, wide_sharp, name)
         if result is not None:
             return result
         self._check_foreground()
         combined = lines + enhanced + sharp_lines + wide + wide_enhanced + wide_sharp + [l for l in large if any(h in normalize(l.text) for h in GROUP_SECTION_HEADINGS)]
-        result = group_result_from_ocr(combined, name, require_unique=True)
+        result = self._checked_result(image, combined, name)
         if result is not None:
             return result
         self._last_search_hint = group_search_hint(combined, name)
@@ -2001,6 +2055,8 @@ class WeChatScreen:
             return self._open_current(name)
         self._stage = f"搜索并打开「{name}」"
         self._check_foreground()
+        parts = re.findall(r"[一-鿿]{4,}", name) if len(group_key(name)) >= 12 else []
+        fallback = max(parts, key=len)[-6:] if parts else name
         for attempt in range(2):
             if attempt:
                 self._stage = f"重试搜索「{name}」"
@@ -2025,20 +2081,19 @@ class WeChatScreen:
             self._tap(VK_BACK)
             # A punctuation-heavy full name can return only web suggestions.
             # Change only the search key; never the expected identity.
-            query = name
-            if attempt and len(group_key(name)) >= 12:
-                parts = re.findall(r"[一-鿿]{4,}", name)
-                if parts:
-                    query = max(parts, key=len)[-6:]
-            self._type_text(query)
+            self._type_text(fallback if attempt else name)
             try:
                 result = self._wait_for_group_result(name)
                 if result is not None:
                     result = self._confirm_group_result(result, name)
             except VisualError as exc:
-                if exc.code == "visual_group_not_found":
-                    self._tap(VK_ESCAPE)
-                raise
+                if (isinstance(exc, _AmbiguousLabel) and exc.retry_query
+                        and attempt == 0 and fallback != name):
+                    result = None  # Close the panel and run the normal second search.
+                else:
+                    if exc.code == "visual_group_not_found":
+                        self._tap(VK_ESCAPE)
+                    raise
             if result is not None:
                 root = win32gui.GetAncestor(win32gui.WindowFromPoint(result.center), 2)
                 if not self._result_owner_matches(root):
