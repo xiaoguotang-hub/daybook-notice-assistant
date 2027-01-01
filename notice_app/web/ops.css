@@ -863,7 +863,7 @@ dialog.dialog::backdrop,#month-day::backdrop,#planner-dialog::backdrop {backgrou
 [data-theme=blue] #settings-dialog {--settings-band:var(--accent)}
 #settings-dialog::backdrop {background:rgba(10,14,20,.34);backdrop-filter:blur(5px)}
 #settings-dialog[data-view=menu] {width:min(542px,calc(100vw - 28px))}
-#settings-dialog:is([data-view=theme],[data-view=sync],[data-view=backup]) {width:min(900px,calc(100vw - 28px))}
+#settings-dialog:is([data-view=theme],[data-view=groups],[data-view=backup]) {width:min(900px,calc(100vw - 28px))}
 #settings-dialog .dialog__head {display:flex;align-items:center;gap:13px;padding:16px clamp(16px,3vw,28px);flex:none;border-bottom:1px solid var(--line)}
 #settings-dialog .dialog__head h2 {font:650 21px/1.3 var(--font-sans);margin:0;flex:1}
 #settings-dialog [hidden],#day-notices [hidden],#day-load [hidden],#calendar-menu [hidden],#day-notices .is-inactive {display:none!important}
@@ -954,3 +954,37 @@ dialog.dialog::backdrop,#month-day::backdrop,#planner-dialog::backdrop {backgrou
 #db-pinned .pinned-entry .db-pin {flex:1;min-width:0}
 #group-health .wechat-bar {margin:0;padding:12px 0}
 #group-health .review-panel {padding:10px 0}
+
+/* Group monitoring and profile editing share the settings header. */
+#settings-dialog[data-view=groups] {width:min(1040px,calc(100vw - 28px))}
+#settings-dialog[data-view=profile] {width:min(760px,calc(100vw - 28px))}
+#settings-dialog #wechat-selected {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;max-height:none;overflow:visible;padding:18px 0}
+.group-column header,.group-tools,.group-commands {display:flex;align-items:center;gap:8px}
+.group-column header {justify-content:space-between;border-bottom:2px solid var(--ink);padding:0 0 10px}
+.group-column header h3 {font-size:19px;line-height:1.4;margin:0}
+.group-column header span,#group-panel p.muted {font-size:13px;color:var(--muted)}
+.group-column summary {cursor:pointer;font-weight:600;font-size:14px;list-style:none;color:var(--settings-tone);padding:11px 0}
+.group-column form {display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));padding-bottom:12px}
+.group-column form :first-child,.group-column form button {grid-column:1/-1}
+.group-column form button {justify-self:end}
+.group-column form .field {margin:0;font-size:13px;min-width:0}
+.group-column form input {width:100%;min-width:0}
+#wechat-selected .wechat-row {padding:13px 0;border:0;border-top:1px solid var(--line);border-radius:0;gap:6px 10px;background:none}
+#wechat-selected .wechat-row__main {min-width:min(230px,100%)}
+#wechat-selected .wechat-row__main strong {font-size:15px;line-height:1.45}
+#wechat-selected .wechat-row__main small {font-weight:400;margin-left:9px;color:var(--muted);white-space:nowrap}
+#wechat-selected .wechat-row__main span {font-size:13px}
+#wechat-selected .wechat-row.is-paused strong {color:var(--muted)}
+#wechat-selected .group-commands {gap:2px;margin-left:auto}
+#wechat-selected .group-commands button {padding:6px;font-size:13px;min-height:30px}
+#wechat-selected .group-commands button:last-child:hover {color:var(--red,#c54d38)}
+#group-panel .group-tools:has(button:not([hidden])) {margin-top:14px;justify-content:space-between}
+#wechat-message,#group-panel .wechat-row__error {color:var(--red,#bc4930)}
+#group-panel p.muted {margin-block:6px}
+#profile-fields-form .profile-field-grid {margin:20px 0;align-items:start}
+#profile-fields-form .field {margin:0;min-width:0}
+#profile-fields-form :is(input,textarea) {width:100%;font:inherit;font-weight:400;font-size:14px;padding:8px 11px;line-height:1.5}
+#profile-fields-form .dialog__actions {display:flex;justify-content:space-between;position:sticky;bottom:-18px;background:var(--paper);border-top:1px solid var(--line);padding:12px 0}
+@media(max-width:740px) {
+  #settings-dialog #wechat-selected {grid-template-columns:minmax(0,1fr);gap:22px}
+}

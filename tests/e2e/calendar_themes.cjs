@@ -83,7 +83,7 @@ async function run() {
     const choose=async name=>{
       await click("#open-settings");
       assert.equal(await page.locator(".setting-group").count(),3);
-      assert.equal(await page.locator(".setting-group [data-settings-pane]").count(),9);
+      assert.equal(await page.locator(".setting-group [data-settings-pane]").count(),8);
       await click('[data-settings-pane="theme"]');
       assert.equal(await page.locator("[data-theme-choice]").count(),7);
       await click('[data-theme-choice="'+name+'"]');
@@ -122,6 +122,32 @@ async function run() {
     await click("#open-wechat-top");await visible(".group-read");
     page.once("dialog",dialog=>dialog.dismiss());
     await click(".group-read");await esc();
+    state.sources.push({id:11,platform:"qq",conversation_type:"group",conversation_name:"示例群",group_number:"12345",enabled:true});
+    state.settings.profile_fields={name:"小明",courses:["数学","英语"]};
+    await page.reload();await click("#open-settings");await click('[data-settings-pane="groups"]');
+    const wxRow=page.locator("#wx-rows .wechat-row"),qqRow=page.locator("#qq-rows .wechat-row");
+    assert.equal((await wxRow.boundingBox()).y,(await qqRow.boundingBox()).y);
+    assert.match(await qqRow.innerText(),/12345/);
+    await click('[data-settings-key="sync-more"] summary');await visible("[data-diagnostics-action]");
+    const groupCalls=[];
+    const toggleRoute="**/api/*/group/toggle";
+    await page.route(toggleRoute,r=>{
+      groupCalls.push([new URL(r.request().url()).pathname,r.request().postDataJSON().id]);
+      return r.fulfill({json:{ok:true}});
+    });
+    for(const id of ["qq","wx"]) {
+      await click("#"+id+"-rows .group-commands button");
+      await page.waitForFunction(()=>!document.querySelector("#wx-rows .group-commands button").disabled);
+    }
+    await page.unroute(toggleRoute);
+    assert.deepEqual(groupCalls,[["/api/qq/group/toggle",11],["/api/wechat/group/toggle",9]]);
+    await click("#settings-back");await click('[data-settings-pane="profile"]');
+    assert.equal(await page.inputValue("[data-profile-field=courses]"),"数学\n英语");
+    await page.fill("[data-profile-field=name]","小华");
+    page.once("dialog",dialog=>dialog.dismiss());
+    await click("#settings-back");
+    assert.equal(await page.inputValue("[data-profile-field=name]"),"小华");
+    page.once("dialog",dialog=>dialog.accept());await esc();
     assert.deepEqual(writes,[]);
     assert.deepEqual(errors,[]);
     state.sources=[];state.settings={};state.runtime={};

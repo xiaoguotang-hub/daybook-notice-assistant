@@ -407,36 +407,39 @@
     <div class="dialog__head"><h2 id="db-pinned-title">重要倒计时</h2><form method="dialog"><button class="icon-button" aria-label="关闭">×</button></form></div>
     <div class="dialog__content" id="db-pinned-body"></div>
   </dialog>
-  <dialog id="wechat-dialog" class="dialog" aria-labelledby="wechat-title">
-    <div class="dialog__head">
-      <h2 id="wechat-title">群聊监听</h2>
-      <button id="close-wechat" class="icon-button" type="button" aria-label="关闭群聊监听">×</button>
-    </div>
-    <div class="dialog__content">
+  <div id="settings-storage" hidden>
+    <div id="group-panel">
       <p id="group-setup" hidden>要从群消息中提取待办，请先<button type="button" id="group-api" class="btn btn-quiet">配置模型 API →</button></p>
-      <div class="group-platform">
-        <button type="button" id="groups-wx" class="btn btn-primary" aria-pressed="true">微信群</button>
-        <button type="button" id="groups-qq" class="btn btn-outline" aria-pressed="false">QQ 群</button>
+      <div class="group-tools">
+        <span id="group-progress" role="status"></span>
+        <button id="wechat-stop" class="btn btn-outline btn-compact" type="button" disabled hidden>停止当前读取</button>
       </div>
-      <p id="wechat-message" class="muted" role="status"></p>
-      <div id="wechat-selected"></div>
-      <div id="qq-fields" hidden>
-        <label class="field">本人 QQ 号<input id="qq-account" inputmode="numeric" maxlength="15" placeholder="只有一个已配置账号时可留空"></label>
-        <label class="field">QQ 群号<input id="qq-room" inputmode="numeric" maxlength="15" placeholder="填写群号，不是群名称"></label>
+      <p id="wechat-message" role="alert"></p>
+      <div id="wechat-selected">
+        <section class="group-column">
+          <header><h3>微信群</h3><span id="wx-count"></span></header>
+          <details id="wx-new"><summary>＋ 添加微信群</summary>
+            <form id="wx-add-form">
+              <label class="field">微信群全名（不含人数）<input id="wechat-search" placeholder="例如：示例通知群" autocomplete="off" maxlength="80" required></label>
+              <button class="btn btn-primary btn-compact" type="submit">添加微信群</button>
+            </form>
+          </details>
+          <div id="wx-rows"></div>
+        </section>
+        <section class="group-column">
+          <header><h3>QQ 群</h3><span id="qq-count"></span></header>
+          <details id="qq-new"><summary>＋ 添加 QQ 群</summary>
+            <form id="qq-add-form">
+              <label class="field">QQ 群名称<input id="qq-name" maxlength="80" required></label>
+              <label class="field">QQ 群号<input id="qq-room" inputmode="numeric" maxlength="15" required></label>
+              <label class="field">本人 QQ 号<input id="qq-account" inputmode="numeric" maxlength="15" placeholder="只有一个已配置账号时可留空"></label>
+              <button class="btn btn-primary btn-compact" type="submit">添加 QQ 群</button>
+            </form>
+          </details>
+          <div id="qq-rows"></div>
+        </section>
       </div>
-      <label class="field" id="wechat-filter" for="wechat-search">
-        <span id="group-label">微信群全名（不含人数）</span>
-        <div class="wechat-add-row">
-          <input type="text" id="wechat-search" placeholder="例如：示例通知群" autocomplete="off" maxlength="80">
-          <button id="wechat-add" class="btn btn-primary" type="button">添加群</button>
-        </div>
-      </label>
-      <p id="qq-note" class="muted" hidden>请先配置本机 QQ 数据源。按账号和群号读取，群名仅用于显示。</p>
       <div id="group-health">
-    <section id="wechat-bar" class="wechat-bar" aria-label="微信连接" hidden>
-      <div><strong id="wechat-summary"></strong><span id="wechat-detail"></span></div>
-    </section>
-
     <details class="review-panel" id="coverage" hidden>
       <summary id="coverage-summary">微信同步完整度</summary>
       <div class="review-actions" id="coverage-actions">
@@ -453,12 +456,8 @@
       </div>
       <p id="wx-note" class="muted">同步时微信会切到前台，消息可能变为已读。请暂时不要操作键盘和鼠标。</p>
       <p class="muted">仅在手动同步或登录后自动同步时读取已启用的群，相关消息会交给所选模型分析。移除群不会退出群聊。</p>
-      <div class="dialog__actions">
-        <button type="button" id="group-done" class="btn btn-primary">完成</button>
-        <button id="wechat-stop" class="btn btn-outline" type="button" disabled>停止当前读取</button>
-      </div>
     </div>
-  </dialog>
+  </div>
 
   <dialog id="local-dialog" class="dialog" aria-labelledby="local-title">
     <div class="dialog__head"><h2 id="local-title">本地记录</h2><button class="icon-button" id="local-close" aria-label="关闭" type="button">×</button></div>
@@ -517,13 +516,8 @@
       </div>
     </form>
   </dialog>
-  <dialog id="profile-dialog" class="dialog" aria-labelledby="profile-title">
-    <div class="dialog__head">
-      <h2 id="profile-title">编辑个人档案</h2>
-      <button id="profile-dialog-close" class="icon-button" type="button" aria-label="关闭个人档案">×</button>
-    </div>
-    <form id="profile-fields-form" class="dialog__body">
-      <p class="muted">直接在应用里填写；AI 会用这些信息判断群消息是否与你有关。档案只保存在本机 config/profile.json，群聊专属信息（groups）会保留不变。</p>
+  <div hidden>
+    <form id="profile-fields-form">
       <div class="profile-field-grid">
         <label class="field">姓名 / 称呼<input data-profile-field="name" type="text" maxlength="80" required></label>
         <label class="field">年级<input data-profile-field="grade" type="text"></label>
@@ -540,11 +534,12 @@
       </div>
       <p id="profile-fields-message" class="muted" role="status"></p>
       <div class="dialog__actions">
-        <button id="profile-fields-cancel" class="btn btn-quiet" type="button">取消</button>
+        <button type="button" class="btn btn-quiet" data-profile-import="choose">导入 JSON</button>
         <button id="profile-fields-save" class="btn btn-primary" type="submit">保存档案</button>
       </div>
+      <p id="profile-import-message" role="status"></p>
     </form>
-  </dialog>
+  </div>
   <input id="profile-file" type="file" accept=".json,application/json" hidden>
 
   <dialog id="plan-dialog" class="dialog dialog--small" aria-labelledby="plan-title">
