@@ -127,17 +127,18 @@ class TestDesktopWindow(unittest.TestCase):
         self.assertTrue(start_kwargs["storage_path"].endswith(str(Path("data") / "webview")))
         self.assertTrue(start_kwargs["icon"].endswith("daybook.ico"))
 
-    def test_frozen_chinese_install_path_is_explained(self):
-        with patch.object(sys, "frozen", True, create=True):
-            with patch.object(desktop, "PROJECT_ROOT", Path(r"C:\安装目录\DAYBOOK")):
-                with patch.object(desktop.os, "chdir"):
-                    with patch.object(desktop, "_setup_logging"):
-                        with patch.object(desktop, "_focus_existing_window", return_value=False):
-                            with patch("notice_app.cli._load_environment"):
-                                with patch.object(desktop, "_message_box") as box:
-                                    code = desktop.run_desktop()
-        self.assertEqual(code, 1)
-        self.assertIn("英文路径", box.call_args.args[0])
+    def test_frozen_chinese_install_path_opens_local_browser_without_webview(self):
+        with patch.object(sys, "frozen", True, create=True), \
+                patch.object(desktop, "PROJECT_ROOT", Path(r"C:\安装 目录\DAYBOOK")), \
+                patch.object(desktop.os, "chdir"), patch.object(desktop, "_setup_logging"), \
+                patch.object(desktop, "_focus_existing_window", return_value=False), \
+                patch("notice_app.cli._load_environment"), patch.object(desktop, "_port", return_value=18881), \
+                patch.object(desktop, "_health", return_value={"service": "notice-assistant"}), \
+                patch.dict(sys.modules, {"webview": None}), patch.object(desktop, "_message_box") as box, \
+                patch("webbrowser.open", return_value=True) as launch, self.assertLogs(desktop.LOG):
+            self.assertEqual(desktop.run_desktop(), 0)
+        launch.assert_called_once_with("http://127.0.0.1:18881/?mode=browser")
+        box.assert_not_called()
 
 
 if __name__ == "__main__":

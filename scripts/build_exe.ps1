@@ -18,6 +18,7 @@ $fixtures = Join-Path $root "notice_app\planner\fixtures"
     --distpath (Join-Path $build "onedir") `
     --workpath (Join-Path $build "work-dir") `
     --specpath (Join-Path $build "spec-dir") `
+    --manifest "$root\scripts\daybook.manifest" `
     --icon "$root\notice_app\web\assets\daybook.ico" `
     --add-data "$root\notice_app\rec.onnx;notice_app" `
     --add-data "$root\notice_app\OCR_*;notice_app" `
@@ -35,6 +36,7 @@ Copy-Item (Join-Path $root ".env.example") (Join-Path $stage ".env.example")
 Copy-Item (Join-Path $root "config\profile.example.json") (Join-Path $stage "profile.example.json")
 Copy-Item (Join-Path $root "README.md") (Join-Path $stage "README.md")
 Copy-Item (Join-Path $root "scripts\EXE_FIRST_USE.txt") (Join-Path $stage "FIRST_USE.txt")
+Copy-Item (Join-Path $root "THIRD_PARTY_NOTICES.md") $stage
 $notes = Join-Path $root "RELEASE_NOTES_$version.md"
 if (Test-Path -LiteralPath $notes) { Copy-Item $notes (Join-Path $stage "RELEASE_NOTES.md") }
 Write-Output "STAGED $stage"

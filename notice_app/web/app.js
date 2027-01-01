@@ -3837,6 +3837,18 @@
         el("div",{class:"help-field"},el("label", {class:"autostart-switch"}, plannerToggle, "开启任务排程"),
           helpButton("任务排程","根据空闲时间安排未来七天的待办。关闭后保留已有计划。")),
       ));
+      if (new URLSearchParams(location.search).get("mode") === "browser") {
+        host.append(settingsSection("本地浏览器模式",
+          el("p", {}, "关闭网页后服务仍会运行。退出后，双击 DAYBOOK 即可重新打开。"),
+          localButton("退出 DAYBOOK 后台服务", async () => {
+            if (!confirm("退出将停止同步和到期提醒，确定退出？")) return;
+            try {
+              await postJson("/api/shutdown", {source:"desktop-exit"});
+              document.body.replaceChildren(el("p", {class:"settings-section"}, "DAYBOOK 已退出，可以关闭此页面。"));
+            } catch (error) { showToast(error.message, {error:true}); }
+          })));
+        return;
+      }
       const closeChoices = el("div", { class: "desktop-pref-options", role: "radiogroup", "aria-label": "关闭主窗口时" });
       for (const [value, label] of [["ask", "每次询问"], ["tray", "最小化到后台运行"], ["exit", "直接退出进程"]]) {
         const choice = el("input", {

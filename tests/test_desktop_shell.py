@@ -13,6 +13,21 @@ from tests import test_server
 
 
 class DesktopProcessHelpers(unittest.TestCase):
+    def test_missing_native_view_keeps_service_only_for_open_browser(self):
+        import sys
+        for opened in (True, False):
+            with patch.object(desktop, "_setup_logging"), patch.object(desktop.os, "chdir"), \
+                    patch("notice_app.cli._load_environment"), patch.object(desktop, "_port", return_value=18880), \
+                    patch.object(desktop, "_focus_existing_window", return_value=False), \
+                    patch.object(desktop, "_health", return_value=None), \
+                    patch.object(desktop, "ensure_service", return_value=(True, "child")), \
+                    patch.dict(sys.modules, {"webview": None}), patch.object(desktop, "_message_box"), \
+                    patch.object(desktop, "_shutdown_daemon") as shutdown, \
+                    patch("webbrowser.open", return_value=opened) as launch, self.assertLogs(desktop.LOG):
+                self.assertEqual(desktop.run_desktop(), 0 if opened else 1)
+                launch.assert_called_once_with("http://127.0.0.1:18880/?mode=browser")
+                self.assertEqual(shutdown.call_count, 0 if opened else 1)
+
     def test_exit_does_not_terminate_unrelated_port_owner(self):
         with patch.object(desktop, "_health", return_value=None), patch.object(
             desktop, "_request_service_shutdown"

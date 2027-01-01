@@ -522,25 +522,6 @@ def run_desktop() -> int:
         LOG.exception("environment load failed in desktop entry")
     if _focus_existing_window():
         return 0
-    if getattr(sys, "frozen", False) and any(ord(ch) > 127 for ch in str(PROJECT_ROOT)):
-        # pythonnet's CLR loader in the frozen WebView2 host misreads non-ASCII
-        # install paths. Prefer a clear instruction over a startup traceback.
-        _message_box(
-            "DAYBOOK 的原生桌面窗口暂不支持含中文的安装路径。\n"
-            "请把整个 Daybook 文件夹移到英文路径（例如 C:\\DAYBOOK）后再双击。\n"
-            "临时备用：Daybook.exe open 可用浏览器打开。"
-        )
-        return 1
-    try:
-        import webview
-    except Exception as exc:
-        LOG.exception("webview import failed")
-        _message_box(
-            "DAYBOOK 的桌面窗口组件没有正确加载，无法打开界面。\n"
-            "请重新解压完整的 exe 包（Daybook.exe 与 _internal 同目录），再试一次。\n"
-            f"详情：{type(exc).__name__}"
-        )
-        return 1
     port = _port()
     daemon_child = None
     if _health(port) is None:
@@ -554,7 +535,17 @@ def run_desktop() -> int:
             )
             return 1
     tray = None
+    browser_started = False
     try:
+        # The packaged EXE requests UTF-8 path handling on Windows 10 1903+.
+        # Older CLR loaders may fail before raising a Python exception.
+        if (os.name == "nt" and getattr(sys, "frozen", False)
+                and not str(PROJECT_ROOT).isascii()):
+            import ctypes
+            if ctypes.windll.kernel32.GetACP() != 65001:
+                raise RuntimeError("Use local browser for legacy non-ASCII install path")
+        import webview
+
         storage = PROJECT_ROOT / "data" / "webview"
         storage.mkdir(parents=True, exist_ok=True)
         icon = _icon_path()
@@ -638,6 +629,14 @@ def run_desktop() -> int:
         return 0
     except Exception:
         LOG.exception("desktop window failed")
+        # Keep the local service alive only when the fallback opens successfully.
+        try:
+            import webbrowser
+            browser_started = bool(webbrowser.open(_service_url(port) + "?mode=browser"))
+        except Exception:
+            LOG.exception("browser fallback failed")
+        if browser_started:
+            return 0
         _message_box(
             "打开 DAYBOOK 桌面窗口失败。\n"
             "请确认系统已安装 Microsoft Edge WebView2 Runtime（Windows 11 通常自带）。\n"
@@ -651,6 +650,7 @@ def run_desktop() -> int:
             except Exception:
                 LOG.exception("stopping tray failed")
         try:
-            _shutdown_daemon(port, daemon_child)
+            if not browser_started:
+                _shutdown_daemon(port, daemon_child)
         except Exception:
             LOG.exception("stopping the local daemon failed")
