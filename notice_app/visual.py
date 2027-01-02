@@ -429,6 +429,53 @@ def _anchor_match(lines, anchor):
     return None, info
 
 
+def confirmed_history_boundary(lines,anchor,context,now):
+    """A double-read separator before the saved block permits conservative replay."""
+    if (not isinstance(context,dict) or context.get("version")!=1 or
+            context.get("anchor_hash")!=_anchor_hash(anchor) or not context.get("time")):
+        return None
+    try:
+        stamp=datetime.fromisoformat(context["time"])
+    except (TypeError,ValueError):
+        return None
+    if (stamp.tzinfo is None)!=(now.tzinfo is None) or stamp>now:
+        return None
+    verified=[(i,t) for i,row in enumerate(lines)
+              if getattr(row,"confirmed_time",False) and (t:=day_time(row,now))]
+    if any(t>u for (_,t),(_,u) in zip(verified,verified[1:])):
+        return None
+    for i,t in verified:
+        if t<stamp and t>=now-timedelta(days=FRESH_DAYS) and i+1<len(lines):
+            return i
+    return None
+
+
+def verified_time_block(lines, anchor, context, now):
+    """Reread the whole block, never advance past a fuzzy text match."""
+    if (not anchor or not isinstance(context,dict) or context.get("version")!=1
+            or not context.get("time") or context.get("anchor_hash")!=_anchor_hash(anchor)):
+        return None
+    markers=[(i,stamp) for i,row in enumerate(lines) if (stamp:=day_time(row,now))]
+    found=[i for i,stamp in markers if stamp.isoformat(timespec="seconds")==context["time"]]
+    if len(found)!=1 or any(a>b for (_,a),(_,b) in zip(markers,markers[1:])):
+        return None
+    i=found[0]
+    end=next((j for j,_ in markers if j>i),len(lines))
+    block=list(map(normalize,lines[i+1:end]))
+    # Two ordered, different supporting rows, one substantial. Never
+    # substitute changed numbers or infer a date from the system clock.
+    for j,row in enumerate(block):
+        if len(row)<8 or len(set(row))<5:
+            continue
+        for k,ref in enumerate(anchor[:-1]):
+            if not _same_ocr_line(row,normalize(ref)):
+                continue
+            if any(len(other)>=4 and other!=row and _same_ocr_line(other,normalize(tail))
+                   for other in block[j+1:j+9] for tail in anchor[k+1:]):
+                return i
+    return None
+
+
 def resume_index(lines, anchor, now, diagnostic=None, anchor_context=None):
     # Use the same exclusions as anchor_for, then translate the end position
     # back into the original OCR list so time markers remain available.
@@ -549,6 +596,8 @@ def screen_lines(lines):
             continue
         text = ScreenText(row.text)
         text.top, text.left = row.top, row.left
+        if hasattr(row,"right"):
+            text.ocr_box=(row.left,row.top,row.right,row.bottom)
         h = max(10, row.bottom-row.top)
         text.boundary = bool(prev and (row.top-prev.bottom > h*0.95
                             or abs(row.left-prev.left) > 7*h and row.top > prev.bottom
@@ -636,7 +685,80 @@ def _old_cutoff_index(lines: list[str], now: datetime) -> int:
     return start
 
 
+def history_consensus(views,anchor,context,now):
+    """Only use agreement on one row boundary. Keep primary text for import."""
+    results=[]
+    for view in views:
+        diag={}
+        end=resume_index(view,anchor,now,diag,anchor_context=context)
+        hit=diag.get("anchor_match",{})
+        if (end is None and not context and len(anchor)==5 and len(anchor[0])>=16
+                and hit.get("matched")==4 and not hit.get("ambiguous")):
+            # A width change can wrap just the first row. Require the whole
+            # five-line anchor and the same critical tokens after joining.
+            visible=[(i,normalize(t)) for i,t in enumerate(view) if anchor_for([t],now)]
+            hits=[]
+            for j in range(len(visible)-5):
+                block=visible[j:j+6]
+                if block[1][0]!=block[0][0]+1:
+                    continue
+                joined=block[0][1]+block[1][1]
+                if (len(joined)==len(normalize(anchor[0])) and _same_ocr_line(joined,normalize(anchor[0]))
+                        and all(_same_ocr_line(t,normalize(ref)) for (_,t),ref in zip(block[2:],anchor[1:]))):
+                    hits.append(block[-1][0]+1)
+            if len(hits)==1:
+                end=hits[0]
+                hit=dict(grade="full",matched=5,candidates=1,ambiguous=False,rewrapped=True)
+        if end is None and isinstance(context,dict) and context.get("time"):
+            # A better-looking repeat elsewhere must not hide the actual
+            # timestamp. Limit the second lookup to one verified block.
+            marks=[(i,t.isoformat(timespec="seconds")) for i,row in enumerate(view)
+                   if (t:=day_time(row,now))]
+            starts=[i for i,s in marks if s==context["time"]]
+            if len(starts)==1:
+                i=starts[0]
+                stop=next((j for j,_ in marks if j>i),len(view))
+                block={}
+                boundary=resume_index(view[i:stop],anchor,now,block,anchor_context=context)
+                candidate=block.get("anchor_match",{})
+                if (boundary and candidate.get("context_verified") and candidate["matched"]>=2
+                        and sum(len(normalize(t)) for t in anchor[-candidate["matched"]:])>=12):
+                    end,hit=i+boundary,candidate
+        if end is None:
+            continue
+        if (hit.get("ambiguous") or
+                not (hit.get("grade")=="full" or hit.get("context_verified"))):
+            return None
+        results.append((end,hit))
+    if len(results)<2 or len({x[0] for x in results})!=1:
+        return None
+    return min(results,key=lambda pair:pair[1]["matched"])
+
+
 def read_group(
+    screen, source, anchor, now, *, progress=None, report=None,
+    anchor_context=None, checkpoint=None, save_checkpoint=None
+):
+    """Keep retries independent. Never resume a checkpoint after a reflow."""
+    try:
+        return _read_attempt(screen,source,anchor,now,progress=progress,report=report,
+                             anchor_context=anchor_context,checkpoint=checkpoint,
+                             save_checkpoint=save_checkpoint)
+    except VisualError as exc:
+        retry=getattr(screen,"retry_viewport",None)
+        if (exc.code not in {"visual_page_gap","visual_bottom","visual_anchor_missing"}
+                or not callable(retry) or not retry()):
+            raise
+        if report is not None:
+            report.clear()
+            report["retry_reason"]=exc.code
+        if progress:
+            progress("窗口已调整，正在重新核对群聊并从底部读取")
+    return _read_attempt(screen,source,anchor,now,progress=progress,report=report,
+                         anchor_context=anchor_context,save_checkpoint=save_checkpoint)
+
+
+def _read_attempt(
     screen, source, anchor: list[str] | None, now: datetime, *, progress=None, report=None,
     anchor_context=None, checkpoint=None, save_checkpoint=None
 ) -> tuple:
@@ -785,6 +907,13 @@ def read_group(
                             diagnostic.setdefault("merge", []).append(
                                 {"page": page + 1, **merge_evidence})
                         break
+                    register = getattr(screen, "registered_join", None)
+                    if callable(register):
+                        cut = register(chunk, previous_chunk, lines)
+                        if cut is not None and cut != lines:
+                            merged, joined = cut, True
+                            diagnostic.setdefault("registered", []).append(page+1)
+                            break
                     pixel_check = getattr(screen, "pixel_overlap", None)
                     if (callable(pixel_check) and lines and previous_chunk and lines[0] == previous_chunk[0]
                             and pixel_check(chunk, previous_chunk)):
@@ -830,6 +959,23 @@ def read_group(
                 diagnostic["stage"] = "定位上次进度"
                 diagnostic["matches"] = len(set(map(normalize,lines)) & set(map(normalize,anchor)))
                 start = resume_index(lines, anchor, now, diagnostic, anchor_context=anchor_context)
+                if start is None and page==0 and callable(getattr(screen,"history_views",None)):
+                    result=history_consensus(screen.history_views(lines,now),anchor,anchor_context,now)
+                    if result:
+                        start,diagnostic["anchor_match"]=result
+                        diagnostic["history_recheck"]=True
+                        diagnostic.pop("anchor_rejected",None)
+                if start is None and hasattr(screen,"registered_join"):
+                    start=verified_time_block(lines,anchor,anchor_context,now)
+                    if start is not None:
+                        diagnostic["time_block"]=True
+                        warnings.append("已核对历史时间与相邻文字，从该时间段开头补读")
+                        break
+                    start=confirmed_history_boundary(lines,anchor,anchor_context,now)
+                    if start is not None:
+                        diagnostic["earlier_time"]=True
+                        warnings.append("文字未完全匹配，已从上次记录之前的可见时间补读")
+                        break
                 if start is not None:
                     # A fast-moving conversation may start the page mid-block.
                     # In this same foreground pass look back one screen at most.
@@ -868,6 +1014,7 @@ def read_group(
             if not start:
                 raise VisualError("翻页停滞且未确认旧位置，保留原进度", "visual_anchor_missing")
             warnings.append("未找到上次的位置，已按最近 7 天重新读取")
+            diagnostic["time_fallback"] = True
     finally:
         try:
             screen.bottom_if_safe()
@@ -909,6 +1056,10 @@ def read_group(
             "missing": report.get("missing", 0),
             "clues": len(report.get("clues", [])),
             "anchor_grade": ("first" if not anchor else matched.get("grade", "none")),
+            "history_recheck": bool(diagnostic.get("history_recheck")),
+            "resume_mode": ("first" if not anchor else "seven_days" if diagnostic.get("time_fallback")
+                            else "time_block" if diagnostic.get("time_block")
+                            else "earlier_time" if diagnostic.get("earlier_time") else "anchor"),
             "anchor_matched_lines": matched.get("matched", 0),
             "anchor_candidates": matched.get("candidates", 0),
             "anchor_ambiguous": bool(matched.get("ambiguous")),

@@ -147,6 +147,28 @@ class SearchRowRecheck(unittest.TestCase):
         self.draw.rectangle((235, 155, 245, 171), fill="#29292a")
         self.assert_unsafe(exact, lost)
 
+    def test_icon_and_mixed_dots_do_not_override_digits_or_short_prefixes(self):
+        self.year_row()
+        prefix = self.name[:18]
+        visible = prefix + "…"
+        self.hit = OcrLine(visible, 258, 134, 596, 155)
+        self.recognize.return_value = (visible, .999)
+        icon = OcrLine('图' + prefix + ',"', 233, 134, 596, 155)
+        number = OcrLine('2' + prefix + '",', 236, 134, 596, 155)
+        self.assert_unsafe(icon, number)
+        for y in range(122, 165):
+            self.draw.line((201, y, 221, y), fill=(y, 70, 120))
+        self.assert_unsafe(number)
+        self.assert_unsafe(icon, OcrLine('2' + prefix + '",', 258, 134, 596, 155))
+        self.assert_unsafe(icon, OcrLine('2' + prefix + '2.', 236, 134, 596, 155))
+        self.assert_unsafe(icon, OcrLine('2' + prefix.replace("2027", "2028") + '…', 236, 134, 596, 155))
+        self.recognize.reset_mock()
+        self.assertEqual(self.check(icon, number), self.hit)
+        self.assertEqual(self.recognize.call_count, 2)
+        for bad in (prefix, prefix[:-1] + '…', prefix + ',"', prefix + '3…'):
+            self.recognize.side_effect = [(visible, .99), (bad, .999)]
+            self.assert_unsafe(icon, number)
+
     def test_split_year_must_be_in_position_and_reconfirmed(self):
         self.year_row()
         first = OcrLine("2026", 258, 134, 304, 155)
@@ -164,6 +186,27 @@ class SearchRowRecheck(unittest.TestCase):
         self.recognize.assert_not_called()
         self.recognize.side_effect = [(self.name, .99), (self.name.replace("2026", "2025"), .99)]
         self.assert_unsafe(first, rest)
+
+    def test_digit_in_icon_needs_separate_exact_windows_read_and_two_local_reads(self):
+        self.year_row()
+        for y in range(122, 165):
+            self.draw.line((201, y, 221, y), fill=(y, 70, 120))
+        numeric = OcrLine("2" + self.name, 235, 134, 596, 155)
+        with patch.object(self.screen, "_ocr_region") as win:
+            for wrong in ([], [numeric], [self.hit, numeric],
+                          [OcrLine(self.name.replace("2027", "2028"), 258, 134, 596, 155)],
+                          [OcrLine(self.name, 267, 134, 596, 155)]):
+                win.return_value = wrong
+                self.assert_unsafe(numeric)
+            self.recognize.assert_not_called()
+            win.return_value = [self.hit]
+            self.assertEqual(self.check(numeric), self.hit)
+            self.assertEqual(self.recognize.call_count, 2)
+            self.recognize.return_value = (self.name, .95)
+            self.assert_unsafe(numeric)
+            self.recognize.return_value = (self.name, .99)
+            self.draw.rectangle((246, 134, 257, 154), fill="#07c160")
+            self.assert_unsafe(numeric)
 
     def test_split_year_with_ellipsis_requires_identical_visible_name(self):
         self.year_row()

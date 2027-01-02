@@ -142,6 +142,26 @@ def fit_client_to_work_area(
     return x, y, target_w, target_h
 
 
+def _unobstructed_rect(rect, covers, margin=12):
+    """Largest usable rectangle in the original client, in screen pixels."""
+    choices = {rect}
+    for x0, y0, x1, y1 in covers:
+        remaining = set()
+        for l,t,r,b in choices:
+            if x1 <= l or y1 <= t or x0 >= r or y0 >= b:
+                remaining.add((l,t,r,b))
+                continue
+            for option in ((l,t,x0-margin,b), (x1+margin,t,r,b),
+                           (l,t,r,y0-margin), (l,y1+margin,r,b)):
+                a,c,d,e = option
+                if d-a >= 1120 and e-c >= 720:
+                    remaining.add(option)
+        choices = remaining
+        if not choices or len(choices) > 256:
+            return None
+    return max(choices, key=lambda p: ((p[2]-p[0])*(p[3]-p[1]), p[2]-p[0], -p[1], -p[0]))
+
+
 def _work_area_for(hwnd: int) -> tuple[int, int, int, int]:
     """Monitor work rectangle (excluding taskbar), physical pixels."""
     try:
@@ -407,6 +427,14 @@ class _AmbiguousLabel(VisualError):
                          "visual_group_not_found", search_reason="ambiguous_suffix")
         self.bounds = row.left, row.top, row.right, row.bottom
         self.retry_query = False
+
+
+def _dot_variant(label: str, target: str) -> bool:
+    """Only compare OCR evidence to a separately verified ellipsized row."""
+    if not target.endswith("..."):
+        return False
+    prefix = target[:-3]
+    return label.startswith(prefix) and bool(re.fullmatch(r"""[.。·、,"']{1,4}""", label[len(prefix):]))
 
 
 def _year_fragment(row, label, target, x, right, h, tol):
@@ -883,6 +911,73 @@ class WeChatScreen:
                 return
         self._aborted = True
         raise Interrupted(f"窗口切换，微信读取已停止（阶段：{self._stage}）", cause="窗口切换")
+
+    def _covering_windows(self, rect):
+        """Detect visible top-level windows above WeChat without reading titles."""
+        l,t,r,b = rect
+        covers = []
+        notice = getattr(self._notice, "_hwnd", None)
+        passed_main = False
+        def visit(hwnd, _):
+            nonlocal passed_main
+            if hwnd == self._main:
+                passed_main = True
+            if passed_main or hwnd == notice or not win32gui.IsWindowVisible(hwnd):
+                return
+            try:
+                a,c,d,e = bounds = win32gui.GetWindowRect(hwnd)
+                x0,y0,x1,y1 = max(a,l),max(c,t),min(d,r),min(e,b)
+                if x1 <= x0 or y1 <= y0:
+                    return
+                # Ignore cloaked windows, invisible frame margins and desktop
+                # shells whose bounds intersect but do not cover the client.
+                point = ((x0+x1)//2, (y0+y1)//2)
+                if win32gui.GetAncestor(win32gui.WindowFromPoint(point), 2) == hwnd:
+                    covers.append(bounds)
+            except win32gui.error:
+                pass  # A transient window closed during enumeration.
+        win32gui.EnumWindows(visit, None)
+        if not passed_main:
+            raise Interrupted("无法核实微信窗口位置，读取已停止", cause="窗口切换")
+        return covers
+
+    def _avoid_overlays(self):
+        if not self._prepared:
+            return
+        self._check_foreground()
+        x,y,width,height = self._client_geometry()
+        rect = (x,y,x+width,y+height)
+        covers = self._covering_windows(rect)
+        if not covers:
+            return
+        target = _unobstructed_rect(rect, covers)
+        if not target:
+            raise Interrupted("微信被其他窗口遮挡，请移开浮窗后重试", cause="窗口遮挡")
+        self._check_foreground()
+        hwnd = self._main
+        placement = win32gui.GetWindowPlacement(hwnd)
+        if ctypes.windll.user32.IsZoomed(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+            self._sleep(.25)
+            self._check_foreground()
+        l,t,r,b = target
+        # Keep the title and the input divider in the calibrated range.
+        # A full-height sliver beside a floating window is not a stable
+        # replacement for a maximized client.
+        w,h = min(r-l, TARGET_CLIENT_SIZE[0]), min(b-t, TARGET_CLIENT_SIZE[1])
+        l,t = l+(r-l-w)//2, t+(b-t-h)//2
+        r,b = l+w,t+h
+        a,c,d,e = win32gui.GetWindowRect(hwnd)
+        cx,cy,cw,ch = self._client_geometry()
+        win32gui.SetWindowPos(hwnd, 0, l-(cx-a), t-(cy-c), r-l+d-a-cw, b-t+e-c-ch,
+                              win32con.SWP_NOACTIVATE | win32con.SWP_NOZORDER)
+        previous = getattr(self, "_overlay_restore", None)
+        self._overlay_restore = (previous[0] if previous else placement, win32gui.GetWindowRect(hwnd))
+        self._sleep(.45)
+        self._check_foreground()
+        x,y,width,height = self._client_geometry()
+        if self._covering_windows((x,y,x+width,y+height)):
+            raise Interrupted("微信仍被浮窗遮挡，请移开后重试", cause="窗口遮挡")
 
     def _screen(self) -> Image.Image:
         self._check_foreground()
@@ -1690,11 +1785,37 @@ class WeChatScreen:
                 return False
         return True
 
+    def _verify_year_box(self, image, target, bounds):
+        """A possible leading digit needs independent, isolated Windows OCR."""
+        x,top,right,bottom = bounds
+        h = bottom-top
+        margin = max(4, round(.4*h))
+        box = (x-margin, top-margin, right+h, bottom+margin)
+        if box[0] < 0 or box[1] < 0 or box[2] > image.width or box[3] > image.height:
+            return False
+        for scale in (2.0, 1.5, 1.0):
+            if self._prepared:
+                self._check_foreground()
+            lines = self._ocr_region(image, box, scale=scale)
+            if len(lines) != 1:
+                continue
+            row = lines[0]
+            key = group_key(row.text)
+            if key == target and max(abs(row.left-x), abs(row.right-right)) <= h//4:
+                return True
+            if re.findall(r"\d+", key) != re.findall(r"\d+", target) and re.search(r"\d", key):
+                return False
+        return False
+
     def _checked_result(self, image, rows, name):
         """Resolve conflicting OCR of the same pixels, never two distinct names."""
         try:
             return group_result_from_ocr(rows, name, require_unique=True)
         except _AmbiguousLabel as exc:
+            if getattr(self,"_prepared",False) and isinstance(image,Image.Image):
+                recovered=self._frame_result(image,name,rows)
+                if recovered and _same_baseline(recovered,OcrLine("",*exc.bounds)):
+                    return recovered
             anchor = OcrLine("", *exc.bounds)
             exact = [r for r in rows if _verified_label(r.text, name) and _same_baseline(anchor, r)
                      and min(anchor.right, r.right) > max(anchor.left, r.left)]
@@ -1717,6 +1838,7 @@ class WeChatScreen:
             # a digit + punctuation for the last two Chinese glyphs. A real
             # extra suffix, a different class number or separate box stays.
             noise = set()
+            check_year_box = False
             tol = max(2, h // 5)
             for row in rows:
                 label = group_key(row.text)
@@ -1729,11 +1851,29 @@ class WeChatScreen:
                     continue
                 # Merging a sliver of the icon can also lose the year dash
                 # and one adjacent digit. Never substitute a different digit.
-                avatar = (h // 2 <= x - row.left <= 2*h and not label[0].isdigit()
-                          and (label[1:] == target or label[1:] in dropped)
+                # On narrow panels Windows reads the three dots as mixed
+                # punctuation. Only reconcile an icon-contaminated box with
+                # an existing ellipsized match. Both clean reads below still
+                # have to reproduce every visible character and all dots.
+                clipped = _dot_variant(label[1:], target)
+                # A digit alone is never disposable. A tiny strip of a
+                # textured avatar can be read as both an ideograph and a
+                # digit. Require aligned, contradictory icon evidence.
+                mixed_icon = (clipped and label[0].isdigit() and any(
+                    abs(other.left-row.left) <= tol and abs(other.right-right) <= tol
+                    and _same_baseline(other, anchor)
+                    and (value := group_key(other.text)) and re.fullmatch("[一-鿿]", value[0])
+                    and _dot_variant(value[1:], target) for other in rows))
+                digit_edge = (year and not target.endswith("...") and label[0].isdigit()
+                              and label[1:] == target)
+                avatar = (h // 2 <= x - row.left <= 2*h
+                          and (not label[0].isdigit() or mixed_icon or digit_edge)
+                          and (label[1:] == target or label[1:] in dropped or clipped)
                           and ((label[1:] == target and unicodedata.category(label[0])[0] in "PS")
                                or self._inside_avatar(image, rows, anchor, row.left)))
-                missing = abs(row.left-x) <= tol and label in dropped
+                if avatar and digit_edge:
+                    check_year_box = True
+                missing = abs(row.left-x) <= tol and (label in dropped or _dot_variant(label, target))
                 tail = (abs(row.left - x) <= tol and len(target) >= 6
                         and re.fullmatch(r"[一-鿿]{2}", target[-2:])
                         and label[:-2] == target[:-2] and label[-2].isdigit()
@@ -1771,6 +1911,8 @@ class WeChatScreen:
             sides = [image.crop((a, top, b, bottom)).convert("RGB").getextrema()
                      for a,b in ((x-gutter, x-1), (right+2, right+gutter+2))]
             if any(max(a[1], b[1]) - min(a[0], b[0]) > 22 for a,b in zip(*sides)):
+                raise
+            if check_year_box and not self._verify_year_box(image, target, (x,top,right,bottom)):
                 raise
             from .line_ocr import recognize
             for pad in (round(h*.25), round(h*.4)):
@@ -1857,6 +1999,86 @@ class WeChatScreen:
         return (self._long_row(image, evidence, name)
                 or self._line_result(image,evidence,name)), evidence
 
+    def _frame_result(self, image, name, known=()):
+        """Resolve the first local result from the full physical label band."""
+        from .vision_frames import label_band, consensus
+        if not getattr(self,"_prepared",False) or not isinstance(image,Image.Image) or not self._main:
+            return None
+        unit=(ctypes.windll.user32.GetDpiForWindow(self._main) or 96)/96
+        x,y,width,height=self._client_geometry()
+        crop=(x,y+round(50*unit),x+min(width,round(500*unit)),y+min(height,round(500*unit)))
+        rows=list(known)
+        for scale in (2.75,1.5,2.0):
+            self._check_foreground()
+            rows.extend(self._recover_section(image,self._ocr_region(image,crop,scale=scale)))
+        candidates=[]
+        for heading in rows:
+            if normalize(heading.text) not in GROUP_SECTION_HEADINGS:
+                continue
+            bounds=None
+            for offset in (44,32):
+                bounds=label_band(image,heading.left+round(offset*unit),heading.center[1]+round(47*unit),unit)
+                if bounds:
+                    break
+            if not bounds or any(abs(r.top-bounds[1])<4 for r in candidates):
+                continue
+            label=consensus(image,bounds,unit,group_key,lambda t:_verified_label(t,name))
+            if label:
+                candidates.append(OcrLine(label,*bounds))
+        if not candidates:
+            return None
+        # Replace OCR hypotheses only for the exact physical label. Retain
+        # all other boxes, numeric conflicts, headings and competing rows.
+        clean=[]
+        for r in rows:
+            label=group_key(r.text)
+            for hit in candidates:
+                if _same_baseline(hit,r) and abs(r.left-hit.left)<=3*unit:
+                    # Windows can join an unrelated icon or counter across
+                    # the physical gap. Verify that gap on the actual frame.
+                    margin=round(20*unit)
+                    gap=image.crop((hit.right+2,hit.top,hit.right+margin,hit.bottom)).convert("RGB")
+                    blank=all(hi-lo<20 for lo,hi in gap.getextrema())
+                    far=any(_same_baseline(other,hit) and other.left-hit.right>18*unit
+                            and abs(other.right-r.right)<=3*unit
+                            and not re.search(r"\d", group_key(other.text)) for other in rows)
+                    if blank and (far or len(hit.text)>=12) and r.right-hit.right>24*unit and not any(
+                            c.isdigit() for c in label[len(hit.text):]):
+                        if any(a.isdigit() and b.isdigit() and a!=b for a,b in zip(label,hit.text)):
+                            return None
+                        break
+                    # The same year can arrive as two non-overlapping boxes.
+                    if r.right<hit.right-5*unit and len(label)>=4 and label[-1:] in ("-",","):
+                        if (hit.text[:1].isdigit()
+                                and len(label)==5 and hit.text[4:5]==label[-1:]
+                                and all(a==b or (a.isalpha() and b.isdigit())
+                                        for a,b in zip(label[:4],hit.text[:4]))
+                                and any(_same_baseline(other,hit) and 0<=other.left-r.right<=14*unit
+                                        and (abs(other.right-hit.right)<=4*unit or
+                                             (blank and other.right-hit.right>24*unit))
+                                        and group_key(other.text).startswith(hit.text[5:])
+                                        and not any(c.isdigit() for c in group_key(other.text)[len(hit.text)-5:])
+                                        for other in rows)):
+                            break
+                if (_same_baseline(hit,r) and hit.left-22*unit<=r.left<=hit.left+3*unit
+                        and abs(r.right-hit.right)<=5*unit):
+                    if r.left < hit.left-8*unit and self._inside_avatar(image,rows,hit,r.left):
+                        label=label[1:]
+                    if any(a.isdigit() and b.isdigit() and a!=b
+                           for a,b in zip(label,hit.text)) or (
+                            label.startswith(hit.text) and label[len(hit.text):].isdigit()):
+                        return None
+                    break
+            else:
+                clean.append(r)
+        try:
+            return group_result_from_ocr(clean+candidates,name,require_unique=True)
+        except _AmbiguousLabel as exc:
+            # Retry the query with a different highlight, never click the
+            # ambiguous row. Both fresh frames still require the same name.
+            exc.retry_query = len(candidates)==1
+            raise
+
     def _wait_for_group_result(self, name: str, timeout: float = 5.0) -> OcrLine | None:
         started = time.monotonic()
         deadline = started + timeout
@@ -1876,6 +2098,9 @@ class WeChatScreen:
                 self._sleep(.20)
                 continue
             previous_crop = pixels
+            direct = self._frame_result(image,name)
+            if direct is not None:
+                return direct
             lines = self._search_lines(image)
             result = self._checked_result(image, lines, name)
             if result is not None:
@@ -1889,6 +2114,9 @@ class WeChatScreen:
                 if time.monotonic() >= deadline:
                     break
             self._sleep(0.25)
+        return self._search_fallback(image, name, lines, large)
+
+    def _search_fallback(self, image, name, lines, large):
         # Some highlighted / very short names are skipped entirely by OCR
         # on the color screenshot.  Retry once with grayscale autocontrast
         # before declaring the group not found.
@@ -1956,12 +2184,22 @@ class WeChatScreen:
         self._check_foreground()
         frame = self._screen()
         self._last_search_image = frame
+        direct = self._frame_result(frame,name)
+        if direct is not None:
+            self._check_foreground()
+            if self._same_short_result(first,direct,name):
+                return direct
+            raise VisualError("两帧搜索结果不一致","visual_group_not_found",search_reason="frame_disagreement")
         hit, evidence = self._multi_result(frame, name)
         self._check_foreground()
         rows = evidence + self._search_lines(frame)
         if hit is not None:
             rows.append(hit)
         second = self._checked_result(frame, rows, name)
+        if second is None and isinstance(frame,Image.Image):
+            retry=self._search_fallback(frame,name,rows,evidence)
+            if retry:
+                second=self._checked_result(frame,rows+[retry],name)
         self._check_foreground()
         if not second or not self._same_short_result(first, second, name):
             raise VisualError("两次搜索结果不一致，请手动打开群后选择「读取当前群」",
@@ -2001,11 +2239,22 @@ class WeChatScreen:
 
     def _verified_page_header(self, image, name):
         """Keep all fragments on one baseline, including any prefix and suffix."""
-        if not group_key(name) or not self._header_matches(image, name):
+        if not group_key(name):
             return False
-        title = _strict_title(self._last_header_ocr_lines, name)
-        if title is None:
+        stamp=getattr(self,"_title_stamp",None)
+        live=getattr(self,"_prepared",False) and isinstance(image,Image.Image)
+        if stamp and live:
+            identity,geom,band,pixels,row=stamp
+            if (identity==(self._main,name,self._session_title) and geom==self._client_geometry()
+                    and image.crop(band).tobytes()==pixels):
+                self._last_header_ocr_lines=[row]
+                return True
+        matched=self._header_matches(image,name)
+        title = _strict_title(self._last_header_ocr_lines,name) if matched else None
+        if matched and title is None:
             title = self._retry_partial_count(image, name)
+        if title is None and getattr(self,"_prepared",False) and isinstance(image,Image.Image):
+            title=self._read_title_band(image,name)
         if title is None:
             return False
         key = group_key(title.text)
@@ -2013,7 +2262,32 @@ class WeChatScreen:
             return False
         self._session_title = key
         self._last_header_ocr_lines = [title]
+        if live:
+            geom=self._client_geometry()
+            x,y,width,height=geom
+            band=(x,max(y,title.top-6),x+width,min(y+height,title.bottom+6))
+            self._title_stamp=((self._main,name,key),geom,band,image.crop(band).tobytes(),title)
         return True
+
+    def _read_title_band(self,image,name):
+        from .vision_frames import consensus
+        x,y,width,height=self._client_geometry()
+        unit=(ctypes.windll.user32.GetDpiForWindow(self._main) or 96)/96
+        band=(x+round(170*unit),y+round(25*unit),x+width,y+round(82*unit))
+        self._check_foreground()
+        rows=self._ocr_region(image,band,scale=min(2.75,3900/max(1,width)))
+        pattern=re.compile(re.escape(group_key(name))+r"\([1-9][0-9]{0,4}\)")
+        for row in rows:
+            if not 8*unit<=row.bottom-row.top<=24*unit or row.left<band[0]+10*unit:
+                continue
+            if any(r is not row and _same_baseline(row,r) and
+                   max(row.left-r.right,r.left-row.right)<20*unit for r in rows):
+                continue
+            bounds=row.left,row.top,row.right,row.bottom
+            label=consensus(image,bounds,unit,group_key,pattern.fullmatch)
+            if label:
+                return OcrLine(label,*bounds)
+        return None
 
     def _open_current(self, name):
         self._stage = "核对手动打开的微信群"
@@ -2045,8 +2319,10 @@ class WeChatScreen:
                 and self._owned_search(root, result=True))
 
     def _open_checked_group(self, name: str) -> None:
+        self._title_stamp=None
         self._prepare()
         self._restore_read_width()
+        self._avoid_overlays()
         self._accepted_pane = None
         self._layout = ChatLayout()
         self._header_probe = None
@@ -2142,6 +2418,7 @@ class WeChatScreen:
         image = self._screen()
         self._previous_page_image = self._last_page_image
         self._last_page_image = image
+        self._check_pane_clear()
         if not self._verified_page_header(image, name):
             # A frame taken during a redraw is not evidence of a different
             # chat. Recheck once and only read the newly validated frame.
@@ -2149,6 +2426,7 @@ class WeChatScreen:
             image = self._screen()
             self._last_page_image = image
             self._last_header_image = image
+            self._check_pane_clear()
             if self._verified_page_header(image, name):
                 return self._read_body(image)
             self._aborted = True
@@ -2158,6 +2436,14 @@ class WeChatScreen:
                 "visual_title_mismatch",
             )
         return self._read_body(image)
+
+    def _check_pane_clear(self):
+        if not self._prepared or not self._layout_checked:
+            return
+        lay = self._layout
+        box = self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom)
+        if self._covering_windows(box):
+            raise Interrupted("微信消息区被浮窗遮挡，已保留原进度", cause="窗口遮挡")
 
     def _time_rows(self, image, box, lines):
         # WeChat centers its time markers, even when the text column is
@@ -2175,6 +2461,14 @@ class WeChatScreen:
             self._check_foreground()
         strip = (mid-170,y,mid+170,b)
         candidates = self._ocr_region(image,strip,scale=2.)
+        if getattr(self,"_prepared",False) and getattr(self,"_main",None):
+            from .vision_frames import time_bands, consensus
+            unit=(ctypes.windll.user32.GetDpiForWindow(self._main) or 96)/96
+            for bounds in time_bands(image,box,unit):
+                self._check_foreground()
+                txt=consensus(image,bounds,unit,normalize,lambda text:day_time(text,now) is not None)
+                if txt:
+                    candidates=[*candidates,OcrLine(txt,*bounds)]
         times = [l for l in candidates if centered(l) and day_time(l.text,now)]
         if not times:
             return lines
@@ -2198,8 +2492,11 @@ class WeChatScreen:
                         continue
                     row = secondary[0]
             overlaps = [l for l in result if abs(row.center[1]-l.center[1]) < h]
-            if any(not centered(l) or len(normalize(l.text))>20 or day_time(l.text,now) for l in overlaps):
+            if any(not centered(l) or len(normalize(l.text))>20 or
+                   (day_time(l.text,now) and day_time(l.text,now)!=day_time(row.text,now)) for l in overlaps):
                 continue
+            if hasattr(self,"_confirmed_times"):
+                self._confirmed_times.add((row.top,row.left,row.text))
             result = [l for l in result if l not in overlaps]+[row]
         return sorted(result,key=lambda l:(l.top,l.left))
 
@@ -2249,13 +2546,22 @@ class WeChatScreen:
         enhanced = getattr(self, "enhanced_read", False)
         lay = self._layout
         box = self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom)
+        scale=1.25 if enhanced else 1.0
+        if getattr(self,"_prepared",False) and getattr(self,"_main",None):
+            dpi=ctypes.windll.user32.GetDpiForWindow(self._main)
+            if 0<dpi<144:
+                scale=max(scale,min(192/dpi,3950/max(1,box[2]-box[0],box[3]-box[1])))
         lines = self._ocr_region(
             ImageOps.autocontrast(ImageOps.grayscale(image)) if enhanced else image,
             box,
-            scale=1.25 if enhanced else 1.0,
+            scale=scale,
         )
         from .visual import screen_lines
+        self._confirmed_times=set()
         texts = screen_lines(self._wrapped_tails(image, box, self._time_rows(image, box, lines)))
+        for text in texts:
+            if (text.top,text.left,str(text)) in self._confirmed_times:
+                text.confirmed_time=True
         if texts or enhanced:
             return texts
         # Poor contrast / dark theme / odd fonts can make the first OCR pass
@@ -2264,6 +2570,32 @@ class WeChatScreen:
             ImageOps.autocontrast(ImageOps.grayscale(image)), box, scale=1.25
         )
         return screen_lines(self._wrapped_tails(image, box, self._time_rows(image, box, retry)))
+
+    def history_views(self, rows, now):
+        """Alternative transcriptions of the same rows, never a different frame."""
+        from .visual import day_time
+        from .line_ocr import recognize
+        if not rows or not all(hasattr(row,"ocr_box") for row in rows):
+            return
+        image=self._last_page_image
+        if image is None:
+            return
+        for extra in (0,1,2):
+            view=list(rows)
+            for i in range(len(rows)-1,max(-1,len(rows)-17),-1):
+                row=rows[i]
+                if day_time(row,now):
+                    continue
+                l,t,r,b=row.ocr_box
+                h=b-t
+                if h<6 or r-l>36*h:
+                    continue
+                self._check_foreground()
+                p=max(3,round(h*.45))+extra
+                txt,score=recognize(image,(l-p,t-p,r+p,b+p))
+                if score>=.95 and txt and not day_time(txt,now):
+                    view[i]=txt
+            yield view
 
     def dump_page_debug(self) -> list[str]:
         """Save the last two full screenshots after a page-gap for diagnosis."""
@@ -2309,17 +2641,75 @@ class WeChatScreen:
 
     max_pages = 40
 
+    def _expand_sparse_pane(self, name, rows):
+        """Fit more context before paging across a large image on a short screen."""
+        # Repeated short replies offer no unique overlap, even if the OCR
+        # line count alone makes this look like a dense page.
+        if not rows or self._layout.source != "screenshot":
+            return False
+        keys = [normalize(text) for text in rows]
+        distinct = set(keys)
+        if len(distinct) > 5 and (len(distinct) == len(keys)
+                                  or sum(len(k) >= 8 for k in distinct) > 5):
+            return False
+        _, _, _, height = self._client_geometry()
+        pane = round(height * (self._layout.content_bottom-self._layout.content_top))
+        if pane >= 700 or ctypes.windll.user32.IsZoomed(self._main):
+            return False
+        self._check_foreground()
+        rect = win32gui.GetWindowRect(self._main)
+        x,y,r,b = rect
+        _,lo,_,hi = _work_area_for(self._main)
+        grow = min(1024-pane, hi-lo-(b-y))
+        if grow < 80:
+            return False
+        ny = max(lo, min(y-grow//2, hi-(b-y+grow)))
+        if self._covering_windows((x, ny, r, ny+b-y+grow)):
+            return False
+        saved = getattr(self, "_width_restore", None)
+        win32gui.SetWindowPos(self._main, 0, x, ny, r-x, b-y+grow,
+                              win32con.SWP_NOACTIVATE | win32con.SWP_NOZORDER)
+        self._width_restore = (saved[0] if saved else rect, win32gui.GetWindowRect(self._main))
+        self._sleep(.4)
+        self._header_probe = None
+        self._header_probes = []
+        self._accepted_pane = None
+        if not self._wait_for_header(name, timeout=3):
+            self._aborted = True
+            raise VisualError("调整窗口后无法核实当前群，保留原进度", "visual_title_mismatch")
+        return True
+
     def latest(self, name):
         from .visual import same_page
         self._step = WHEEL_NOTCHES
         self._distance = 0
         self._verified_bottom = False
         empty = 0
-        for _ in range(5):
+        previous = None
+        for attempt in range(5):
             self._scroll(-80)
+            if attempt>=2 and getattr(self,"_prepared",False):
+                # Animated thumbnails and lazy loading can outlast a wheel
+                # event. Let the pane settle before comparing fresh frames.
+                self._sleep(.35*(attempt-1))
+                self._check_foreground()
             current = self.page(name)
+            if attempt == 0 and self._expand_sparse_pane(name, current):
+                # The old coordinates and the old screenshot are not page evidence.
+                continue
+            # A retry also separates two *adjacent* frames by a real scroll.
+            # Comparing only disjoint pairs misses A,B | B,A when OCR varies
+            # at a cropped edge. Never bridge a changed or empty frame.
+            if previous and current and same_page(previous, current):
+                self._verified_bottom = True
+                self._step = self._page_step(len(current))
+                return current
             self._scroll(-12)
+            if attempt>=2 and getattr(self,"_prepared",False):
+                self._sleep(.45)
+                self._check_foreground()
             verified = self.page(name)
+            previous = verified
             if not current and not verified and self._layout.source == "screenshot":
                 lay = self._layout
                 box = self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom)
@@ -2351,6 +2741,43 @@ class WeChatScreen:
         self._accepted_pane = (box, self._last_page_image.crop(box).convert("L"))
         # Adapt to sparse pages encountered midway, not just the first page.
         self._step = min(self._step + 1, self._page_step(len(chunk)))
+
+    def retry_viewport(self):
+        """Reflow once without changing desktop settings or the saved cursor."""
+        if not self._prepared or self._aborted or self.current_only:
+            return False
+        self._check_foreground()
+        hwnd=self._main
+        x,y,width,height=self._client_geometry()
+        if width<1250 or height<760:
+            return False
+        placement=win32gui.GetWindowPlacement(hwnd)
+        if ctypes.windll.user32.IsZoomed(hwnd):
+            win32gui.ShowWindow(hwnd,win32con.SW_RESTORE)
+            self._sleep(.25)
+            self._check_foreground()
+        a,b,r,d=win32gui.GetWindowRect(hwnd)
+        cx,cy,cw,ch=self._client_geometry()
+        tw=max(1200,min(1680,round(width*.88)))
+        th=min(height,round(height*.96))
+        win32gui.SetWindowPos(hwnd,0,x+(width-tw)//2-(cx-a),y+(height-th)//2-(cy-b),
+                              tw+r-a-cw,th+d-b-ch,win32con.SWP_NOACTIVATE|win32con.SWP_NOZORDER)
+        old=getattr(self,"_overlay_restore",None)
+        self._overlay_restore=(old[0] if old else placement,win32gui.GetWindowRect(hwnd))
+        self._sleep(.5)
+        self._check_foreground()
+        return True
+
+    def registered_join(self, older, previous, accumulated):
+        from .vision_frames import register, splice
+        if not getattr(self,"_accepted_pane",None):
+            return None
+        box, old = self._accepted_pane
+        lay=self._layout
+        if box!=self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom):
+            return None
+        dy=register(old,self._last_page_image.crop(box).convert("L"))
+        return splice(list(older),list(previous),accumulated,dy,normalize)
 
     def pixel_overlap(self, older, previous):
         """Validate a sparse, exact boundary line with independently moving pixels."""
@@ -2397,7 +2824,7 @@ class WeChatScreen:
         if self._layout.source == "screenshot":
             height = self._client_geometry()[3]
             px = height * (self._layout.content_bottom - self._layout.content_top)
-            step = min(step, max(2, int(px / 115)))
+            step = min(step, max(2, int(px / 170)))
         return max(1, (step+1) // 2) if getattr(self, "enhanced_read", False) else step
 
     def bridge(self):
@@ -2450,6 +2877,12 @@ class WeChatScreen:
 
     def _release_desktop(self) -> None:
         self._restore_read_width()
+        saved = getattr(self, "_overlay_restore", None)
+        self._overlay_restore = None
+        if (saved and win32gui.IsWindow(self._main)
+                and win32gui.GetWindowRect(self._main) == saved[1]
+                and win32gui.GetForegroundWindow() == self._main):
+            win32gui.SetWindowPlacement(self._main, saved[0])
         if not self._prepared:
             return
         try:
