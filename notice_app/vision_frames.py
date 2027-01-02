@@ -118,3 +118,52 @@ def splice(older, previous, accumulated, dy, normalize):
             if Counter(left)|Counter(kept) <= Counter(map(normalize,merged)):
                 return merged
     return None
+
+
+def pixel_prefix(older, previous, accumulated, dy, normalize, old, new, box):
+    """Prepend newly exposed rows only when the old text pixels remain intact."""
+    if not dy or len(previous) < 4 or old.size != new.size:
+        return None
+    if any(not hasattr(row, "ocr_box") for row in older + previous):
+        return None
+    # A stationary banner at the top must still be retained exactly once.
+    fixed = 0
+    for a, b in zip(older, previous):
+        if a.ocr_box != b.ocr_box or a != b:
+            break
+        fixed += 1
+    if fixed > 1 or len(previous) <= fixed or accumulated[:fixed+1] != previous[:fixed+1]:
+        return None
+    ref = previous[fixed]
+    if len(normalize(ref)) < 4:
+        return None
+    x, y = box[:2]
+    for i in range(fixed + 1, len(older)):
+        if older[i] != ref or abs(older[i].top - ref.top - dy) > 2:
+            continue
+        overlap = older[i:]
+        if len(overlap) < 4 or len(overlap) > len(previous) - fixed:
+            continue
+        if overlap[-1].top - overlap[0].top < 80:
+            continue
+        for a, b in zip(overlap, previous[fixed:]):
+            l, t, r, d = a.ocr_box
+            if abs(t - b.top - dy) > 3 or abs(l - b.left) > 6:
+                break
+            if normalize(a) == normalize(b):
+                continue
+            # The same glyphs may be decoded differently near the crop edge.
+            # Require exact pixel equality across both word boxes.
+            L, T, R, D = b.ocr_box
+            u, v = min(l,L)-x, min(t-dy,T)-y
+            w, h = max(r,R)-x, max(d-dy,D)-y
+            if u < 0 or v < 0 or w > old.width or h+dy > new.height:
+                break
+            first = old.crop((u,v,w,h))
+            second = new.crop((u,v+dy,w,h+dy))
+            lo, hi = first.getextrema()
+            if hi-lo < 30 or first.tobytes() != second.tobytes():
+                break
+        else:
+            return older[:i] + accumulated[fixed:]
+    return None

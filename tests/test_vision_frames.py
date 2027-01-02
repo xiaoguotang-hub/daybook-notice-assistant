@@ -9,6 +9,102 @@ from notice_app.visual import ScreenText, verified_time_block, anchor_context_fo
 
 
 class FrameTests(unittest.TestCase):
+    def test_recheck_survives_page_splice_without_conflating_equal_rows(self):
+        from notice_app.visual import _history_pages
+        cache = {}
+        def row():
+            value = ScreenText("重复文本")
+            value.ocr_box = (1, 2, 3, 4)
+            return value
+        older, overlap, newer = row(), row(), row()
+        current = [overlap, newer]
+        list(_history_pages(current, current, [["a","b"], ["A","B"]], cache))
+        pages = _history_pages([older, newer], [older, overlap],
+                               [["c","d"], ["C","D"]], cache)
+        self.assertEqual(list(pages), [["c","b"], ["C","B"]])
+        self.assertFalse(list(_history_pages([older], [older], [[]], cache)))
+
+
+    def test_timed_tail_needs_distinct_prefix_and_unchanged_critical_tokens(self):
+        now = datetime(2027, 1, 2, 12)
+        prefix = "外语组汇报材料整理通知"
+        anchor = [prefix, "校内资料第5期汇编", "附表甲"]
+        ctx = anchor_context_for(["09:00", *anchor], anchor, now)
+        view = [prefix, "09:00", "校內资料第5期汇偏", "附表甲"]
+        self.assertEqual(history_consensus([view, view], anchor, ctx, now)[0], 4)
+        for bad in (view[1:], view + [view[-1]], [prefix, "09:01", *view[2:]],
+                    [prefix, "09:00", view[2].replace("5", "6"), view[-1]]):
+            self.assertIsNone(history_consensus([bad, bad], anchor, ctx, now))
+
+    def test_wrapped_tail_must_end_on_unique_row_and_keep_numbers(self):
+        now = datetime(2027, 1, 2, 12)
+        anchor = ["院系报名信息通知", "有关实验课程考核的详细要求请于30日之前查阅"]
+        ctx = anchor_context_for(["09:00", *anchor], anchor, now)
+        view = ["09:00", "其他通知", anchor[1][:10], anchor[1][10:]]
+        self.assertEqual(history_consensus([view, view], anchor, ctx, now)[0], 4)
+        for bad in (view + view[2:], [*view[:-1], view[-1]+"附注"],
+                    [*view[:-1], view[-1].replace("30","31")]):
+            self.assertIsNone(history_consensus([bad, bad], anchor, ctx, now))
+
+    def test_repeated_reply_requires_complete_sequence(self):
+        now = datetime(2027, 1, 2, 12)
+        anchor = ["暑期报名文件查收通知", "活动申请表格详情", "已签收", "文艺组选手申请表格", "已签收"]
+        ctx = anchor_context_for(["09:00", *anchor], anchor, now)
+        view = ["09:00", *anchor[:3], "文艺組选手申请表偏", anchor[-1]]
+        self.assertEqual(history_consensus([view, view], anchor, ctx, now)[0], 6)
+        view[2] = "无关信息"
+        self.assertIsNone(history_consensus([view, view], anchor, ctx, now))
+
+    def test_extra_crops_only_recheck_disputed_rows(self):
+        from notice_app.wechat_screen import WeChatScreen
+        from unittest.mock import Mock
+        screen = Mock()
+        rows = [ScreenText("甲组活动"), ScreenText("乙组活动")]
+        for j, row in enumerate(rows):
+            row.ocr_box = (30, 20 + 30*j, 100, 35 + 30*j)
+        calls = []
+        def detect(image, box):
+            calls.append(box)
+            if box[1] > 30:
+                return "乙组活动", .99
+            return ("甲组活勤" if box[1] in (13, 11) else "甲组活动"), .99
+        with patch("notice_app.line_ocr.recognize", side_effect=detect):
+            views = list(WeChatScreen.history_views(screen, rows, datetime(2027,1,2)))
+        self.assertEqual(views, [rows] * 3)
+        self.assertEqual(len(calls), 10)
+        self.assertEqual(len(set(calls)), 10)
+
+    def test_small_pane_retry_uses_one_notch_until_height_recovers(self):
+        from notice_app.wechat_screen import WeChatScreen
+        from unittest.mock import Mock
+        screen = Mock(_fine_scroll=True, enhanced_read=False)
+        screen._layout.source = "screenshot"
+        screen._layout.content_top = .1
+        screen._layout.content_bottom = .8
+        screen._client_geometry.return_value = (0, 0, 1408, 852)
+        self.assertEqual(WeChatScreen._page_step(screen, 20), 1)
+        screen._client_geometry.return_value = (0, 0, 1920, 1200)
+        self.assertGreater(WeChatScreen._page_step(screen, 20), 1)
+
+    def test_pixel_prefix_preserves_older_rows_and_rejects_changed_pixels(self):
+        from notice_app.vision_frames import pixel_prefix
+        def row(text, y):
+            r = ScreenText(text)
+            r.left, r.top = 12, y
+            r.ocr_box = (12, y, 80, y+12)
+            return r
+        old = Image.new("L", (150, 240), 255)
+        ImageDraw.Draw(old).rectangle((20, 50, 23, 58), fill=0)
+        new = Image.new("L", old.size, 255)
+        new.paste(old, (0, 40))
+        previous = [row("测试消息"+str(i), 20+30*i) for i in range(6)]
+        older = [row("新增内容", 20)] + [row(str(r), r.top+40) for r in previous[:5]]
+        older[2] = row("转录差异", 90)
+        args = (older, previous, previous, 40, str, old, new, (0,0,150,240))
+        self.assertEqual(pixel_prefix(*args), [older[0], *previous])
+        new.putpixel((23,94),255)
+        self.assertIsNone(pixel_prefix(*args))
+
     def test_wrapped_first_line_preserves_all_five_rows(self):
         anchor=["项目负责人需在2027年春季学期开学前完成报名","附表一说明","附表二说明","附表三说明","附表四说明"]
         view=[anchor[0][:5],anchor[0][5:],*anchor[1:]]

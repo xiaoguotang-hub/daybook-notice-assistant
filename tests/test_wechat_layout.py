@@ -120,6 +120,14 @@ class TestWechatLayoutAdaptive(unittest.TestCase):
         self.assertAlmostEqual(ratio, 0.850, delta=0.012)
         self.assertNotAlmostEqual(ratio, 0.865, places=3)
 
+    def test_bottom_edge_prefers_thin_divider_over_dark_message(self):
+        image = Image.new("RGB", (1440, 1032), "white")
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((440, 715, 1090, 722), fill="black")
+        draw.rectangle((430, 865, 1400, 865), fill=(226,226,226))
+        self.assertAlmostEqual(detect_message_bottom_ratio(
+            image, (0,0,1440,1032), .865), 864/1032)
+
     def test_bottom_edge_detector_falls_back_without_line(self):
         image = Image.new("RGB", (1200, 1000), (30, 30, 30))
         self.assertEqual(detect_message_bottom_ratio(image, (0, 0, 1200, 1000), 0.865), 0.865)

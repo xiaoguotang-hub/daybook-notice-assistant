@@ -685,6 +685,80 @@ def _old_cutoff_index(lines: list[str], now: datetime) -> int:
     return start
 
 
+def _history_pages(lines, chunk, views, cache):
+    """Align alternate readings by row identity, never text or screen coordinates.
+
+    A merged page can contain rows from different frames. Only OCR the current
+    frame and retain the surviving rows of each previous transcription.
+    """
+    for k, view in enumerate(views):
+        if len(view) != len(chunk):
+            continue
+        mapping = {id(row): text for row, text in cache.get(k, ())}
+        for row, text in zip(chunk, view):
+            if hasattr(row, "ocr_box"):
+                mapping[id(row)] = text
+        aligned = [mapping.get(id(row), row) for row in lines]
+        cache[k] = [(row, text) for row, text in zip(lines, aligned)
+                    if hasattr(row, "ocr_box")]
+        yield view if len(lines) == len(chunk) and all(a is b for a, b in zip(lines, chunk)) else aligned
+
+
+def _wrapped_tail(view, anchor, context, now, marker, stop):
+    """Find the complete last message across line breaks within one verified time block."""
+    tail = normalize(anchor[-1])
+    if len(tail) < 16 or len(set(tail)) < 8:
+        return None
+    hits = set()
+    rows = list(map(normalize, view))
+    for j in range(marker + 1, stop):
+        for end in range(j + 1, min(stop, j + 4) + 1):
+            joined = "".join(rows[j:end])
+            if len(joined) != len(tail) or _critical(joined) != _critical(tail):
+                continue
+            if joined == tail or (sum(a != b for a, b in zip(joined, tail)) <= 2
+                                  and any(len(ref) >= 8 and normalize(ref) in rows[marker+1:j]
+                                          for ref in anchor[:-1])):
+                hits.add(end)
+    if len(hits) == 1:
+        end = hits.pop()
+        if _context_confirms(context, anchor, view, end, now):
+            return end
+    return None
+
+
+def _timed_tail(view, anchor, context, now, marker, stop):
+    """Verify a short final row with independent evidence across the separator."""
+    if len(anchor) < 3 or stop - marker < 3:
+        return None
+    refs = list(map(normalize, anchor))
+    before, tail = refs[-2:]
+    if len(before) < 8 or len(tail) < 2 or len(set(before)) < 5:
+        return None
+    rows = list(map(normalize, view))
+    hits = [i for i in range(marker + 2, stop) if rows[i] == tail]
+    if len(hits) > 1 and len(refs) == 5 and refs[-3] == tail:
+        # Identical replies by different senders require the whole sequence.
+        # A clipped sender label is not enough to choose the later reply.
+        hits = [j for j in hits if j - 4 > marker and rows[j - 4] == refs[0]
+                and rows[j - 2] == tail and len(refs[1]) >= 8
+                and _same_ocr_line(rows[j - 3], refs[1])]
+    if len(hits) != 1:
+        return None
+    j = hits[0]
+    near = rows[j - 1]
+    if (len(near) != len(before) or _critical(near) != _critical(before)
+            or sum(a != b for a, b in zip(near, before)) > 2
+            or not _context_confirms(context, anchor, view, j + 1, now)):
+        return None
+    # A timestamp and two short lines can repeat. Also require a distinct
+    # unique exact row from the saved prefix, close to this pair.
+    if not any(len(ref) >= 8 and ref not in (before, tail) and rows.count(ref) == 1
+               and ref in rows[max(0, j - 7):j - 1] for ref in refs[:-2]):
+        return None
+    return j + 1
+
+
 def history_consensus(views,anchor,context,now):
     """Only use agreement on one row boundary. Keep primary text for import."""
     results=[]
@@ -724,6 +798,16 @@ def history_consensus(views,anchor,context,now):
                 if (boundary and candidate.get("context_verified") and candidate["matched"]>=2
                         and sum(len(normalize(t)) for t in anchor[-candidate["matched"]:])>=12):
                     end,hit=i+boundary,candidate
+                elif not boundary and not candidate.get("ambiguous"):
+                    end = _timed_tail(view, anchor, context, now, i, stop)
+                    if end is not None:
+                        hit = dict(grade="suffix", matched=2, candidates=1, ambiguous=False,
+                                   context_verified=True, prefix_verified=True)
+                    else:
+                        end = _wrapped_tail(view, anchor, context, now, i, stop)
+                        if end is not None:
+                            hit = dict(grade="single", matched=1, candidates=1, ambiguous=False,
+                                       context_verified=True, rewrapped=True)
         if end is None:
             continue
         if (hit.get("ambiguous") or
@@ -843,6 +927,7 @@ def _read_attempt(
         if progress is not None:
             progress(text)
 
+    history_cache = {}
     try:
         limit = getattr(screen, "max_pages", MAX_PAGES) if anchor else MAX_PAGES
         for page in range(page_start, limit):
@@ -959,8 +1044,9 @@ def _read_attempt(
                 diagnostic["stage"] = "定位上次进度"
                 diagnostic["matches"] = len(set(map(normalize,lines)) & set(map(normalize,anchor)))
                 start = resume_index(lines, anchor, now, diagnostic, anchor_context=anchor_context)
-                if start is None and page==0 and callable(getattr(screen,"history_views",None)):
-                    result=history_consensus(screen.history_views(lines,now),anchor,anchor_context,now)
+                if start is None and callable(getattr(screen,"history_views",None)):
+                    views = _history_pages(lines, chunk, screen.history_views(chunk, now), history_cache)
+                    result = history_consensus(views, anchor, anchor_context, now)
                     if result:
                         start,diagnostic["anchor_match"]=result
                         diagnostic["history_recheck"]=True

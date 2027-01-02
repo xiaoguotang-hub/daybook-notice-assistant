@@ -268,6 +268,22 @@ def detect_message_bottom_ratio(
         eligible = (coverage >= 0.55) & (mean_delta >= 3.0)
         if not bool(eligible.any()):
             return fallback
+        # Dense text and image edges can be much darker than the input
+        # divider. Prefer a continuous, uniform rule reaching both sides.
+        edge = max(1, pixels.shape[1] // 10)
+        continuous = (eligible & (coverage >= .90)
+                      & ((row_delta[:, :edge] > 6).mean(axis=1) >= .85)
+                      & ((row_delta[:, -edge:] > 6).mean(axis=1) >= .85))
+        if continuous.any():
+            # A thin rule has a matching return to the background within
+            # a few pixels. Reject the one-sided edge of a large rectangle.
+            for index in np.flatnonzero(continuous):
+                for offset in (1, 2, 3, 4):
+                    j = index + offset
+                    if (j < len(continuous) and continuous[j]
+                            and (np.abs(pixels[index] - pixels[j+1]) < 5).mean() > .90):
+                        return float(index + y0 - top) / height
+            eligible = continuous
         score = np.where(eligible, mean_delta, -1.0)
         index = int(np.argmax(score))
         # `index` is the last row before the boundary delta; use it as bottom.
@@ -2580,22 +2596,41 @@ class WeChatScreen:
         image=self._last_page_image
         if image is None:
             return
-        for extra in (0,1,2):
-            view=list(rows)
-            for i in range(len(rows)-1,max(-1,len(rows)-17),-1):
-                row=rows[i]
-                if day_time(row,now):
+        def read(indices, extra, horizontal=0):
+            view = list(rows)
+            for i in indices:
+                row = rows[i]
+                if day_time(row, now):
                     continue
-                l,t,r,b=row.ocr_box
-                h=b-t
-                if h<6 or r-l>36*h:
+                l, t, r, b = row.ocr_box
+                h = b - t
+                if h < 6 or r - l > 36 * h:
                     continue
                 self._check_foreground()
-                p=max(3,round(h*.45))+extra
-                txt,score=recognize(image,(l-p,t-p,r+p,b+p))
-                if score>=.95 and txt and not day_time(txt,now):
-                    view[i]=txt
-            yield view
+                p = max(3, round(h * .45)) + extra
+                x = max(1, p + horizontal)
+                txt, score = recognize(image, (l-x, t-p, r+x, b+p))
+                if score >= .95 and txt and not day_time(txt, now):
+                    view[i] = txt
+            return view
+
+        variants = [read(reversed(range(len(rows))), pad) for pad in (0, 1, 2)]
+        unstable = [i for i, row in enumerate(rows)
+                    if len({normalize(v[i]) for v in variants}) > 1]
+        if unstable:
+            # Retry only disputed lines. Do not turn copied rows into votes.
+            from collections import Counter
+            extra = [read(unstable, 1, dx) for dx in (-2, 2, -1, 1)]
+            for i in unstable:
+                samples = [v[i] for v in variants + extra if v[i] is not rows[i]]
+                votes = Counter(map(normalize, samples)).most_common()
+                if not votes or votes[0][1] < 3 or votes[0][1] * 2 <= len(samples):
+                    continue
+                winner = votes[0][0]
+                agreeing = [text for text in samples if normalize(text) == winner]
+                for k, text in enumerate(agreeing[:3]):
+                    variants[k][i] = text
+        yield from variants
 
     def dump_page_debug(self) -> list[str]:
         """Save the last two full screenshots after a page-gap for diagnosis."""
@@ -2751,6 +2786,13 @@ class WeChatScreen:
         x,y,width,height=self._client_geometry()
         if width<1250 or height<760:
             return False
+        if height < 940 and ctypes.windll.user32.IsZoomed(hwnd):
+            # Keep the available message area and restart at finer steps.
+            # Narrowing an already short window hides the tail of long posts.
+            self._fine_scroll = True
+            self._sleep(.5)
+            self._check_foreground()
+            return True
         placement=win32gui.GetWindowPlacement(hwnd)
         if ctypes.windll.user32.IsZoomed(hwnd):
             win32gui.ShowWindow(hwnd,win32con.SW_RESTORE)
@@ -2759,7 +2801,9 @@ class WeChatScreen:
         a,b,r,d=win32gui.GetWindowRect(hwnd)
         cx,cy,cw,ch=self._client_geometry()
         tw=max(1200,min(1680,round(width*.88)))
-        th=min(height,round(height*.96))
+        # A short pane needs its full height to retain enough overlap.
+        th = height if height < 940 else round(height * .96)
+        self._fine_scroll = height < 940
         win32gui.SetWindowPos(hwnd,0,x+(width-tw)//2-(cx-a),y+(height-th)//2-(cy-b),
                               tw+r-a-cw,th+d-b-ch,win32con.SWP_NOACTIVATE|win32con.SWP_NOZORDER)
         old=getattr(self,"_overlay_restore",None)
@@ -2769,15 +2813,18 @@ class WeChatScreen:
         return True
 
     def registered_join(self, older, previous, accumulated):
-        from .vision_frames import register, splice
+        from .vision_frames import register, splice, pixel_prefix
         if not getattr(self,"_accepted_pane",None):
             return None
         box, old = self._accepted_pane
         lay=self._layout
         if box!=self._box(lay.content_left, lay.content_top, lay.content_right, lay.content_bottom):
             return None
-        dy=register(old,self._last_page_image.crop(box).convert("L"))
-        return splice(list(older),list(previous),accumulated,dy,normalize)
+        new = self._last_page_image.crop(box).convert("L")
+        dy = register(old, new)
+        return (splice(list(older), list(previous), accumulated, dy, normalize)
+                or pixel_prefix(list(older), list(previous), accumulated, dy,
+                                normalize, old, new, box))
 
     def pixel_overlap(self, older, previous):
         """Validate a sparse, exact boundary line with independently moving pixels."""
@@ -2820,6 +2867,8 @@ class WeChatScreen:
     def _page_step(self, count):
         # Dense timestamps, short replies and emojis inflate the line count.
         # Bound movement by actual available message height and font size.
+        if getattr(self, "_fine_scroll", False) and self._client_geometry()[3] < 940:
+            return 1
         step = wheel_notches_for_visible_lines(count)
         if self._layout.source == "screenshot":
             height = self._client_geometry()[3]
